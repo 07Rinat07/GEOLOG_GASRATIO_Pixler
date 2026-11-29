@@ -42,6 +42,13 @@ def test_profile_preview_uses_actual_rows_even_when_scalar_row_is_missing(qapp, 
         assert model.data(model.index(1, 2), Qt.ItemDataRole.ToolTipRole) == "—"
         assert preview.table.horizontalScrollMode() == QAbstractItemView.ScrollMode.ScrollPerPixel
         assert model.data(model.index(1, 3)) == "—"
+        assert model.data(model.index(1, 3), Qt.ItemDataRole.ToolTipRole) == "—"
+        for row in (0, 2):
+            estimate = profile.rows[row].estimate
+            assert estimate is not None
+            tooltip = model.data(model.index(row, 3), Qt.ItemDataRole.ToolTipRole)
+            assert float(tooltip) == estimate.value
+            assert model.data(model.index(row, 3)) == format(estimate.value, ".12g")
         assert model.data(model.index(1, 4)) == dialog._t("profile_missing_source")
         assert float(model.data(model.index(0, 3))) == pytest.approx(
             (2.71 - 2.42) / 1.71 if density else 0.4,

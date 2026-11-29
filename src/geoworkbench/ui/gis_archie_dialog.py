@@ -98,6 +98,8 @@ class _ArchiePreviewModel(QAbstractTableModel):
             return format_round_trip_number(row.md_m)
         if role == Qt.ItemDataRole.ToolTipRole and column == 5:
             return row.issue
+        if role == Qt.ItemDataRole.ToolTipRole and column == 4:
+            return "—" if row.estimate is None else format_round_trip_number(row.estimate.value)
         if role != Qt.ItemDataRole.DisplayRole:
             return None
         if column == 0:
