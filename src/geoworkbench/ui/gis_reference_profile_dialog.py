@@ -6,9 +6,11 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QObject, QPersistentModelIndex, QSize, Qt
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QHeaderView, QLabel, QPushButton, QSplitter, QTableView, QVBoxLayout, QWidget,
+    QAbstractItemView, QDialog, QDialogButtonBox, QHeaderView, QLabel, QPushButton,
+    QSplitter, QTableView, QVBoxLayout, QWidget,
 )
 
+from geoworkbench.data.number_format import format_round_trip_number
 from geoworkbench.services.gis_reference_calibration import CalibratedGisProfile, GisProfileRowStatus
 from geoworkbench.services.gis_vsh_profile import GisVshProfile
 from geoworkbench.services.localization import AppLanguage, Localizer
@@ -68,14 +70,13 @@ class _ProfileModel(QAbstractTableModel):
         row = self.profile.rows[index.row()]
         if role == Qt.ItemDataRole.ToolTipRole and index.column() == 4:
             return row.issue
+        if index.column() in (1, 2) and role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
+            value = row.md_m if index.column() == 1 else row.source_value
+            return "—" if value is None else format_round_trip_number(value)
         if role != Qt.ItemDataRole.DisplayRole:
             return None
         if index.column() == 0:
             return str(row.sample_index + 1)
-        if index.column() == 1:
-            return format(row.md_m, ".17g")
-        if index.column() == 2:
-            return "—" if row.source_value is None else format(row.source_value, ".17g")
         if index.column() == 3:
             return "—" if row.estimate is None else format(row.estimate.value, ".12g")
         if row.status is GisProfileRowStatus.ESTIMATED and row.estimate is not None:
@@ -86,6 +87,15 @@ class _ProfileModel(QAbstractTableModel):
         if not index.isValid():
             return Qt.ItemFlag.NoItemFlags
         return Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+
+
+def _configure_profile_table(table: QTableView) -> None:
+    table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    header = table.horizontalHeader()
+    header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+    for column in (1, 2):
+        table.resizeColumnToContents(column)
+    header.setStretchLastSection(True)
 
 
 class GisReferenceProfileDialog(QDialog):
@@ -103,8 +113,8 @@ class GisReferenceProfileDialog(QDialog):
         source = calibration.source
         context = QLabel(self.localizer.text(
             "petro_reference.profile_context", method=source.method_id, curve=source.curve_key,
-            calibration=calibration.calibration_id, top=format(profile.md_bounds[0], ".17g"),
-            base=format(profile.md_bounds[1], ".17g"),
+            calibration=calibration.calibration_id, top=format_round_trip_number(profile.md_bounds[0]),
+            base=format_round_trip_number(profile.md_bounds[1]),
         ), self)
         context.setTextFormat(Qt.TextFormat.PlainText)
         context.setWordWrap(True)
@@ -124,8 +134,7 @@ class GisReferenceProfileDialog(QDialog):
         self.table.setObjectName("gis-reference-profile-table")
         self.model = _ProfileModel(profile, self.localizer, self.table)
         self.table.setModel(self.model)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        self.table.horizontalHeader().setStretchLastSection(True)
+        _configure_profile_table(self.table)
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         splitter.setChildrenCollapsible(False)
         self.track = GisReferenceProfileTrack(profile, self.localizer, splitter)
@@ -192,7 +201,7 @@ class GisVshProfileDialog(QDialog):
             "petro_reference.profile_context", method=profile.method_id,
             curve=profile.calibration.source.curve_key,
             calibration=profile.calibration.calibration_id,
-            top=format(profile.md_bounds[0], ".17g"), base=format(profile.md_bounds[1], ".17g"),
+            top=format_round_trip_number(profile.md_bounds[0]), base=format_round_trip_number(profile.md_bounds[1]),
         ), self)
         context.setTextFormat(Qt.TextFormat.PlainText)
         context.setWordWrap(True)
@@ -213,7 +222,7 @@ class GisVshProfileDialog(QDialog):
         self.table.setObjectName("gis-vsh-profile-table")
         self.model = _ProfileModel(profile, localizer, self.table)
         self.table.setModel(self.model)
-        self.table.horizontalHeader().setStretchLastSection(True)
+        _configure_profile_table(self.table)
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         splitter.setChildrenCollapsible(False)
         self.track = GisReferenceProfileTrack(profile, localizer, splitter)
