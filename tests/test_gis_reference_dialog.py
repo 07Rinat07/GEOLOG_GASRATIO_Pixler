@@ -694,15 +694,17 @@ def test_operator_calibration_distinguishes_close_sample_depths(qapp):
         dialog.close()
 
 
-def test_source_preview_and_result_preserve_distinct_measured_values(qapp):
+@pytest.mark.parametrize("language", tuple(AppLanguage))
+def test_source_preview_and_result_preserve_distinct_measured_values(qapp, language):
     dataset = _dataset()
     values = [65.000000002, np.nan, 65.000000004]
     dataset.curves["selected"].values[:] = values
-    dialog = GisReferenceDialog(dataset, language=AppLanguage.EN)
+    dialog = GisReferenceDialog(dataset, language=language)
     try:
         _fill(dialog)
         rendered = []
         expected = []
+        tooltips = []
         for row, depth, value in ((1, "100", "65.000000002"), (3, "102", "65.000000004")):
             dialog.row.setValue(row)
             dialog.review_source.click()
@@ -714,7 +716,14 @@ def test_source_preview_and_result_preserve_distinct_measured_values(qapp):
             assert sample is not None and sample.sample_index == row - 1
             assert sample.md_m == float(depth)
             assert sample.source_value == float(value)
-            assert sample.estimate.value == (float(value) - 25.0) / 100.0
+            estimate = (float(value) - 25.0) / 100.0
+            assert sample.estimate.value == estimate
+            tooltip = dialog.result_label.toolTip()
+            assert tooltip == dialog._t(
+                "result", md=depth, value=value, unit="API", estimate=str(estimate),
+                quality=dialog._t("valid"), calibration="cal-1",
+            )
+            tooltips.append(tooltip)
             rendered.append((preview, dialog.result_label.text()))
             expected.append((
                 dialog._t("source_sample", row=row, md=depth, value=value, unit="API"),
@@ -725,10 +734,15 @@ def test_source_preview_and_result_preserve_distinct_measured_values(qapp):
             ))
 
         assert rendered == expected
+        assert tooltips[0] != tooltips[1]
         dialog.row.setValue(2)
+        assert not dialog.result_label.toolTip()
         dialog.review_source.click()
         assert dialog.source_sample_label.text() == dialog._t("sample_unavailable")
         assert dialog.sample is None and not dialog.result_label.text()
+        dialog.calculate.click()
+        assert dialog.result_label.text() == dialog._t("invalid")
+        assert not dialog.result_label.toolTip()
         np.testing.assert_array_equal(dataset.active_index.values, [100, 101, 102])
         np.testing.assert_array_equal(dataset.curves["selected"].values, values)
     finally:

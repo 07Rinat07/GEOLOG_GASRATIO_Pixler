@@ -337,8 +337,9 @@ class GisReferenceDialog(QDialog):
             )
         self.interval_review_label.setText(summary)
 
-    def _set_result_text(self, text: str) -> None:
+    def _set_result_text(self, text: str, *, tooltip: str = "") -> None:
         self.result_label.setText(text)
+        self.result_label.setToolTip(tooltip)
         self.result_scroll.setVisible(bool(text))
         self.result_scroll.horizontalScrollBar().setValue(0)
         self.result_scroll.verticalScrollBar().setValue(0)
@@ -677,11 +678,14 @@ class GisReferenceDialog(QDialog):
             return
         self.sample = sample
         self.save_parameters.setEnabled(True)
-        self._set_result_text(self._t(
-            "result", md=format_round_trip_number(sample.md_m),
+        result_fields = dict(
+            md=format_round_trip_number(sample.md_m),
             value=format_round_trip_number(sample.source_value),
             unit=calibration.source.curve.unit if calibration.source.curve else "",
-            estimate=f"{sample.estimate.value:.9g}",
             quality=self._t(sample.estimate.quality.value),
             calibration=calibration.calibration_id,
-        ))
+        )
+        self._set_result_text(
+            self._t("result", estimate=f"{sample.estimate.value:.9g}", **result_fields),
+            tooltip=self._t("result", estimate=format_round_trip_number(sample.estimate.value), **result_fields),
+        )
