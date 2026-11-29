@@ -1434,6 +1434,11 @@ def test_vsh_preview_requires_separate_evidence_and_preserves_source(qapp, monke
     def preview(window):
         seen.append(window.profile)
         assert window.model.rowCount() == 3
+        for row, column, expected in ((0, 1, "100"), (0, 2, "65"), (1, 2, "—")):
+            index = window.model.index(row, column)
+            assert window.model.data(index) == expected
+            assert window.model.data(index, Qt.ItemDataRole.ToolTipRole) == expected
+        assert window.table.horizontalScrollMode() == QAbstractItemView.ScrollMode.ScrollPerPixel
         assert window.model.data(window.model.index(0, 3)) == "0.4"
         assert window.model.data(window.model.index(1, 3)) == "—"
         assert window.model.data(window.model.index(2, 3)) == "1.2"

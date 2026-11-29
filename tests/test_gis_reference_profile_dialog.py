@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QAbstractItemView, QDialog
 
 from geoworkbench.services.gis_reference_calibration import (
     GisProfileRowLimitExceeded, evaluate_gis_reference_profile,
@@ -20,6 +20,8 @@ from test_gis_reference_calibration import _calibration
 @pytest.mark.parametrize("density", (False, True))
 def test_profile_preview_uses_actual_rows_even_when_scalar_row_is_missing(qapp, monkeypatch, language, density):
     dataset = _dataset(density)
+    dataset.active_index.values[1] = 101.12345678901234
+    dataset.curves["selected"].values[0] = np.nextafter(dataset.curves["selected"].values[0], np.inf)
     before = dataset.curves["selected"].values.copy()
     axis_before = dataset.active_index.values.copy()
     dialog = GisReferenceDialog(dataset, language=language)
@@ -32,8 +34,13 @@ def test_profile_preview_uses_actual_rows_even_when_scalar_row_is_missing(qapp, 
         model = preview.model
         assert model.rowCount() == 3 and model.columnCount() == 5
         assert model.data(model.index(0, 0)) == "1"
-        assert model.data(model.index(1, 1)) == "101"
+        assert model.data(model.index(1, 1)) == str(float(axis_before[1]))
+        assert model.data(model.index(1, 1), Qt.ItemDataRole.ToolTipRole) == str(float(axis_before[1]))
+        assert model.data(model.index(0, 2)) == str(float(before[0]))
+        assert model.data(model.index(0, 2), Qt.ItemDataRole.ToolTipRole) == str(float(before[0]))
         assert model.data(model.index(1, 2)) == "—"
+        assert model.data(model.index(1, 2), Qt.ItemDataRole.ToolTipRole) == "—"
+        assert preview.table.horizontalScrollMode() == QAbstractItemView.ScrollMode.ScrollPerPixel
         assert model.data(model.index(1, 3)) == "—"
         assert model.data(model.index(1, 4)) == dialog._t("profile_missing_source")
         assert float(model.data(model.index(0, 3))) == pytest.approx(
