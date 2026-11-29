@@ -94,14 +94,14 @@ class _ArchiePreviewModel(QAbstractTableModel):
             value = self.source_pairs[index.row()][column - 2]
             return "—" if not isfinite(value) else format_round_trip_number(value)
         row = self.profile.rows[index.row()]
+        if column == 1 and role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
+            return format_round_trip_number(row.md_m)
         if role == Qt.ItemDataRole.ToolTipRole and column == 5:
             return row.issue
         if role != Qt.ItemDataRole.DisplayRole:
             return None
         if column == 0:
             return str(row.sample_index + 1)
-        if column == 1:
-            return format(row.md_m, ".17g")
         if column == 4:
             return "—" if row.estimate is None else format(row.estimate.value, ".12g")
         if row.status is ArchieRowStatus.ESTIMATED and row.estimate is not None:
@@ -163,7 +163,7 @@ class GisArchieProfileDialog(QDialog):
         self.table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        for column in (2, 3):
+        for column in (1, 2, 3):
             self.table.resizeColumnToContents(column)
         header.setStretchLastSection(True)
         # Reuse the read-only exact-row renderer; it neither creates a tablet

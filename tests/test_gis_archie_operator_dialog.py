@@ -88,6 +88,8 @@ def test_explicit_operator_archie_preview_shows_exact_qc_and_preserves_source(
 
 def test_archie_preview_distinguishes_adjacent_source_values(qapp, monkeypatch):
     dataset = _dataset(descending=True)
+    dataset.active_index.values[1] = 102.12345678901234
+    dataset.active_index.values[2] = 101.12345678901234
     phi, rt = 0.2345678901234567, 12.345678901234567
     next_phi, next_rt = float(np.nextafter(phi, np.inf)), float(np.nextafter(rt, np.inf))
     dataset.curves["phi"].values[::2] = (phi, next_phi)
@@ -108,8 +110,10 @@ def test_archie_preview_distinguishes_adjacent_source_values(qapp, monkeypatch):
             tuple(model.data(model.index(row, col), Qt.ItemDataRole.ToolTipRole) for col in (2, 3))
             for row in (0, 2)
         )
+        md_tooltips = tuple(model.data(model.index(row, 1), Qt.ItemDataRole.ToolTipRole)
+                            for row in range(model.rowCount()))
         headers = tuple(model.headerData(col, Qt.Orientation.Horizontal) for col in (2, 3))
-        captured.append((preview.profile, display, tooltips, headers,
+        captured.append((preview.profile, display, tooltips, md_tooltips, headers,
                          preview.parameters_label.text(), preview.parameters_label.wordWrap()))
         return QDialog.DialogCode.Rejected
 
@@ -122,7 +126,7 @@ def test_archie_preview_distinguishes_adjacent_source_values(qapp, monkeypatch):
                               (rw, a, m, n), strict=True):
             dlg.fields[key].setText(str(value))
         dlg.evaluate.click()
-        (profile, display, tooltips, headers, parameters, wraps), = captured
+        (profile, display, tooltips, md_tooltips, headers, parameters, wraps), = captured
         assert wraps
         assert parameters == (
             f"Calculation parameters (all entered by the operator): Rw={rw} ohm·m; "
@@ -135,8 +139,11 @@ def test_archie_preview_distinguishes_adjacent_source_values(qapp, monkeypatch):
         assert dlg.status.text() == dlg._t("snapshot")
         assert headers == ("φ, v/v", "Rt, ohm·m")
         assert tuple(row[:2] for row in display) == (
-            ("1", "103"), ("2", "102"), ("3", "101"), ("4", "100"),
+            ("1", "103"), ("2", "102.12345678901234"),
+            ("3", "101.12345678901234"), ("4", "100"),
         )
+        assert md_tooltips == tuple(row[1] for row in display)
+        assert tuple(float(value) for value in md_tooltips) == tuple(depths)
         pairs = ((str(phi), str(rt)), (str(next_phi), str(next_rt)))
         assert (display[0][2:4], display[2][2:4]) == pairs
         assert tooltips == pairs
