@@ -70,6 +70,8 @@ class _ProfileModel(QAbstractTableModel):
         row = self.profile.rows[index.row()]
         if role == Qt.ItemDataRole.ToolTipRole and index.column() == 4:
             return row.issue
+        if role == Qt.ItemDataRole.ToolTipRole and index.column() == 3:
+            return "—" if row.estimate is None else format_round_trip_number(row.estimate.value)
         if index.column() in (1, 2) and role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
             value = row.md_m if index.column() == 1 else row.source_value
             return "—" if value is None else format_round_trip_number(value)

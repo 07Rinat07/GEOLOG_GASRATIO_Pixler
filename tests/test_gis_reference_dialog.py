@@ -1442,6 +1442,11 @@ def test_vsh_preview_requires_separate_evidence_and_preserves_source(qapp, monke
         assert window.model.data(window.model.index(0, 3)) == "0.4"
         assert window.model.data(window.model.index(1, 3)) == "—"
         assert window.model.data(window.model.index(2, 3)) == "1.2"
+        assert window.model.data(window.model.index(1, 3), Qt.ItemDataRole.ToolTipRole) == "—"
+        for row in (0, 2):
+            estimate = window.profile.rows[row].estimate
+            assert estimate is not None
+            assert float(window.model.data(window.model.index(row, 3), Qt.ItemDataRole.ToolTipRole)) == estimate.value
         return QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(GisVshProfileDialog, "exec", preview)

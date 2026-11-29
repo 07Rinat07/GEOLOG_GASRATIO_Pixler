@@ -112,8 +112,10 @@ def test_archie_preview_distinguishes_adjacent_source_values(qapp, monkeypatch):
         )
         md_tooltips = tuple(model.data(model.index(row, 1), Qt.ItemDataRole.ToolTipRole)
                             for row in range(model.rowCount()))
+        sw_tooltips = tuple(model.data(model.index(row, 4), Qt.ItemDataRole.ToolTipRole)
+                            for row in range(model.rowCount()))
         headers = tuple(model.headerData(col, Qt.Orientation.Horizontal) for col in (2, 3))
-        captured.append((preview.profile, display, tooltips, md_tooltips, headers,
+        captured.append((preview.profile, display, tooltips, md_tooltips, sw_tooltips, headers,
                          preview.parameters_label.text(), preview.parameters_label.wordWrap()))
         return QDialog.DialogCode.Rejected
 
@@ -126,7 +128,7 @@ def test_archie_preview_distinguishes_adjacent_source_values(qapp, monkeypatch):
                               (rw, a, m, n), strict=True):
             dlg.fields[key].setText(str(value))
         dlg.evaluate.click()
-        (profile, display, tooltips, md_tooltips, headers, parameters, wraps), = captured
+        (profile, display, tooltips, md_tooltips, sw_tooltips, headers, parameters, wraps), = captured
         assert wraps
         assert parameters == (
             f"Calculation parameters (all entered by the operator): Rw={rw} ohm·m; "
@@ -151,12 +153,14 @@ def test_archie_preview_distinguishes_adjacent_source_values(qapp, monkeypatch):
         assert display[3][2:] == ("0.2", "-1", "—")
         assert profile.rows[1].status is ArchieRowStatus.MISSING_INPUT
         assert profile.rows[3].status is ArchieRowStatus.INVALID_INPUT
+        assert sw_tooltips[1] == sw_tooltips[3] == "—"
         for index, inputs in zip((0, 2), ((phi, rt), (next_phi, next_rt)), strict=True):
             estimate = profile.rows[index].estimate
             assert estimate is not None
             measured_phi, measured_rt = inputs
             assert estimate.value == pytest.approx((a * rw / (measured_phi**m * measured_rt))**(1 / n))
             assert display[index][4] == format(estimate.value, ".12g")
+            assert float(sw_tooltips[index]) == estimate.value
         np.testing.assert_array_equal(dataset.active_index.values, depths)
         for key, values in source_values.items():
             np.testing.assert_array_equal(dataset.curves[key].values, values)
