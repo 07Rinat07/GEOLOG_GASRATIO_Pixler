@@ -150,9 +150,17 @@ class GisReferenceProfileTrack(QWidget, Generic[_ProfileT]):
             painter.setPen(foreground)
             painter.drawText(QPointF(8, line_height), self._title())
             lower, upper = self.projection.value_bounds
-            low_text, high_text = format(lower, ".6g"), format(upper, ".6g")
-            painter.drawText(QPointF(plot.left(), plot.top() - 5), low_text)
-            painter.drawText(QPointF(plot.right() - metrics.horizontalAdvance(high_text), plot.top() - 5), high_text)
+            low_text, high_text = format_round_trip_number(lower), format_round_trip_number(upper)
+            low_width = max(1, metrics.horizontalAdvance(low_text))
+            high_width = max(1, metrics.horizontalAdvance(high_text))
+            scale = min(1.0, max(1.0, plot.width() - 8) / (low_width + high_width))
+            # Keep both exact endpoint labels apart without changing the plotted scale.
+            for text, x in ((low_text, plot.left()), (high_text, plot.right() - high_width * scale)):
+                painter.save()
+                painter.translate(x, 0)
+                painter.scale(scale, 1.0)
+                painter.drawText(QPointF(0, plot.top() - 5), text)
+                painter.restore()
             # Fit both depth labels without narrowing or shifting the estimate scale.
             label_width = max(metrics.horizontalAdvance(top_text), metrics.horizontalAdvance(base_text))
             painter.save()

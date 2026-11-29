@@ -244,11 +244,20 @@ def test_real_track_fits_md_labels_at_minimum_size(qapp, monkeypatch):
     dataset = _dataset()
     top, base = 1500.0000002000002, 1500.0000002000004
     dataset.active_index.values[:] = [base, top, 1500.0]
+    dataset.curves["selected"].values[1] = 65.0
     profile = evaluate_gis_reference_profile(
         dataset, _calibration(dataset, md_top_m=top, md_base_m=base),
         md_top_m=top, md_base_m=base,
     )
+    low, high = -1.2345678901234567e100, 1.2345678901234567e100
+    first, last = profile.rows
+    assert first.estimate is not None and last.estimate is not None
+    profile = replace(profile, rows=(
+        replace(first, estimate=replace(first.estimate, value=low)),
+        replace(last, estimate=replace(last.estimate, value=high)),
+    ))
     depth_labels = []
+    scale_labels = []
     plots = []
 
     class GeometryPainter(QPainter):
@@ -257,6 +266,10 @@ def test_real_track_fits_md_labels_at_minimum_size(qapp, monkeypatch):
                 glyphs = self.fontMetrics().tightBoundingRect(text)
                 bounds = QRectF(glyphs).translated(point)
                 depth_labels.append((float(text), self.worldTransform().mapRect(bounds)))
+            elif text in (str(low), str(high)):
+                glyphs = self.fontMetrics().tightBoundingRect(text)
+                bounds = QRectF(glyphs).translated(point)
+                scale_labels.append((float(text), self.worldTransform().mapRect(bounds)))
             return super().drawText(point, text)
 
         def drawRect(self, rect):
@@ -281,5 +294,12 @@ def test_real_track_fits_md_labels_at_minimum_size(qapp, monkeypatch):
         plot, = plots
         assert available.contains(plot) and plot.width() > available.width() / 2
         assert top_text.bottom() <= plot.top() < plot.bottom() <= base_text.top()
+        (painted_low, low_text), (painted_high, high_text) = scale_labels
+        assert (painted_low, painted_high) == (low, high)
+        assert available.contains(low_text) and available.contains(high_text)
+        assert low_text.right() < high_text.left()
+        assert low_text.bottom() <= plot.top() and high_text.bottom() <= plot.top()
+        assert track.projection.value_bounds == (low, high)
+        assert tuple(point.value_fraction for point in track.projection.points) == (0.0, 1.0)
     finally:
         track.close()
