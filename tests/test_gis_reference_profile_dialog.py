@@ -191,3 +191,56 @@ def test_profile_failure_keeps_scalar_result_and_original_unit_alias(qapp, monke
         assert dialog.sample is sample and dialog.result_label.text() == scalar_text
     finally:
         dialog.close()
+
+
+@pytest.mark.parametrize("density", (False, True))
+def test_long_profile_context_keeps_exact_provenance_and_results_accessible(qapp, monkeypatch, density):
+    dataset = _dataset(density)
+    before = dataset.curves["selected"].values.copy()
+    depths = dataset.active_index.values.copy()
+    dialog = GisReferenceDialog(dataset, language=AppLanguage.EN)
+    calibration_id = ("Field calibration <literal> & reference " * 30) + "END-OF-ID"
+    seen = []
+
+    def inspect(preview):
+        preview.resize(preview.minimumSize())
+        preview.show()
+        try:
+            qapp.processEvents()
+            scroll = preview.context_scroll
+            label = scroll.widget()
+            assert preview.profile.calibration.calibration_id == calibration_id
+            assert calibration_id in label.text()
+            assert label.textFormat() == Qt.TextFormat.PlainText
+            assert label.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse
+            bar = scroll.verticalScrollBar()
+            assert scroll.isVisible() and bar.maximum() > 0
+            height = label.heightForWidth(label.width())
+            assert label.height() >= height
+            bar.setValue(bar.maximum())
+            assert scroll.viewport().height() + bar.value() >= height
+            assert preview.table.isVisible() and preview.track.isVisible()
+            assert preview.table.viewport().height() >= preview.table.rowHeight(0)
+            assert preview.model.rowCount() == 3
+            assert float(preview.model.data(preview.model.index(0, 3))) == pytest.approx(
+                (2.71 - 2.42) / 1.71 if density else 0.4,
+            )
+            assert preview.model.data(preview.model.index(1, 3)) == "—"
+            preview.table.setCurrentIndex(preview.model.index(2, 3))
+            assert preview.track.selected_row == 2
+            seen.append(True)
+            return QDialog.DialogCode.Rejected
+        finally:
+            preview.close()
+
+    monkeypatch.setattr(GisReferenceProfileDialog, "exec", inspect)
+    try:
+        _fill(dialog, density)
+        dialog.fields["calibration_id"].setText(calibration_id)
+        dialog.calculate_profile.click()
+        assert seen == [True]
+        assert dialog.sample is None and dialog.tablet_request is None
+        np.testing.assert_array_equal(dataset.curves["selected"].values, before)
+        np.testing.assert_array_equal(dataset.active_index.values, depths)
+    finally:
+        dialog.close()
