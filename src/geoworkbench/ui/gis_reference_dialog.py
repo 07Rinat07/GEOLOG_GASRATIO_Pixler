@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from html import escape
 from pathlib import Path
 
 import numpy as np
@@ -339,7 +340,10 @@ class GisReferenceDialog(QDialog):
 
     def _set_result_text(self, text: str, *, tooltip: str = "") -> None:
         self.result_label.setText(text)
-        self.result_label.setToolTip(tooltip)
+        # QToolTip auto-detects rich text; operator evidence is always literal.
+        self.result_label.setToolTip(
+            '<qt>' + escape(tooltip).replace('\n', '<br>') + '</qt>' if tooltip else ''
+        )
         self.result_scroll.setVisible(bool(text))
         self.result_scroll.horizontalScrollBar().setValue(0)
         self.result_scroll.verticalScrollBar().setValue(0)
