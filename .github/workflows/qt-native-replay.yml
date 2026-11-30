@@ -4,13 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: "Use the default scenarios or the adaptive geology sequence"
+        description: "Choose the default, adaptive geology or workspace focus sequence"
         required: true
         default: default
         type: choice
         options:
           - default
           - adaptive-geology
+          - workspace-focus
       mode:
         description: "Run standalone selectors, a shared-process sequence, or both"
         required: true

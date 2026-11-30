@@ -1,3 +1,9 @@
+## Windows Qt #544 — воспроизведение workspace focus, 30 ноября 2026
+
+- В первой попытке Release Gate PR #969 [run 46376305950](https://github.com/07Rinat07/GEOLOG_GASRATIO_Pixler/actions/runs/46376305950/attempts/1) варианты `[ru]` и `[kk]` теста `test_tablet_workspace_focus_restores_chrome_and_keeps_form_editing` прошли, затем создание `MainWindow` завершилось `0xC0000005` в `ViewBoxMenu.py:32`. Повтор того же SHA прошёл; первопричина не установлена.
+- Добавить ручной профиль `workspace-focus`: точные RU/KK/EN селекторы по отдельности и в исходном порядке в одном процессе. Это сокращённое воспроизведение, не полный исходный шард. Сохранять exit code, логи и native dump, не менять обязательный Release Gate.
+- Локальный Windows: `python tools/replay_windows_qt_native.py --output-dir build/ci-artifacts/qt-workspace-focus --profile workspace-focus --mode both --repetitions 2`. Issue [#544](https://github.com/07Rinat07/GEOLOG_GASRATIO_Pixler/issues/544) остаётся открытым до подтверждения первопричины.
+
 ## Windows Qt #544 — отдельные процессы для сценариев навигации ГИС, 26 ноября 2026
 
 - В первой попытке Windows Release Gate на `main` после PR #945 вариант с неверным номером

@@ -75,6 +75,10 @@ COMPOSITION_COLLISION = (
     "tests/test_adaptive_geology_dialogs.py::"
     "test_tablet_filling_new_composition_retries_exact_collision_with_entered_values"
 )
+WORKSPACE_FOCUS = (
+    "tests/test_tablet_workspace_focus.py::"
+    "test_tablet_workspace_focus_restores_chrome_and_keeps_form_editing"
+)
 DEFAULT_PROFILE = "default"
 REPLAY_PROFILES = {
     DEFAULT_PROFILE: SCENARIOS,
@@ -84,6 +88,11 @@ REPLAY_PROFILES = {
         ("composition-edit-russian-lba", f"{COMPOSITION_SAMPLE}[edit-russian-lba-only]"),
         ("composition-edit-occupied-interval", f"{COMPOSITION_COLLISION}[edited-onto-sample]"),
         ("composition-legacy-duplicates", f"{COMPOSITION_COLLISION}[legacy-duplicates]"),
+    ),
+    "workspace-focus": (
+        ("workspace-focus-ru", f"{WORKSPACE_FOCUS}[ru]"),
+        ("workspace-focus-kk", f"{WORKSPACE_FOCUS}[kk]"),
+        ("workspace-focus-en", f"{WORKSPACE_FOCUS}[en]"),
     ),
 }
 MODES = ("isolated", "sequence", "both")
