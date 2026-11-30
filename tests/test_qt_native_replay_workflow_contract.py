@@ -31,7 +31,7 @@ def test_native_replay_passes_only_the_fixed_profile_choices_to_the_cli() -> Non
     assert "        type: choice\n" in field
     assert re.search(r'(?m)^        default: ["\']?default["\']?$', field)
     assert re.findall(r'(?m)^          - ["\']?([\w-]+)["\']?$', field) == [
-        "default", "adaptive-geology",
+        "default", "adaptive-geology", "workspace-focus",
     ]
     assert "GEOLOG_REPLAY_PROFILE: ${{ inputs.profile }}" in workflow
     assert re.search(r'--profile\s+"?\$env:GEOLOG_REPLAY_PROFILE"?', workflow)
@@ -79,3 +79,6 @@ def test_maximum_replay_budget_fits_workflow_timeout_with_headroom() -> None:
     focused_children = len(replay_plan(MAX_REPETITIONS, "both", profile="adaptive-geology"))
     assert focused_children == 4 * (5 + 1)
     assert focused_children * CHILD_TIMEOUT_SECONDS <= 60 * 60
+    workspace_children = len(replay_plan(MAX_REPETITIONS, "both", profile="workspace-focus"))
+    assert workspace_children == 4 * (3 + 1)
+    assert workspace_children * CHILD_TIMEOUT_SECONDS <= 40 * 60

@@ -56,7 +56,7 @@ def test_replay_plan_is_bounded_and_only_uses_known_selectors() -> None:
 
 def test_adaptive_geology_replays_exact_cases_alone_and_in_observed_order() -> None:
     assert replay_module.DEFAULT_PROFILE == "default"
-    assert set(replay_module.REPLAY_PROFILES) == {"default", ADAPTIVE_PROFILE}
+    assert set(replay_module.REPLAY_PROFILES) == {"default", ADAPTIVE_PROFILE, "workspace-focus"}
     assert replay_plan(1, "both", profile="default") == replay_plan(1, "both")
 
     plan = replay_plan(1, "both", profile=ADAPTIVE_PROFILE)
@@ -68,6 +68,38 @@ def test_adaptive_geology_replays_exact_cases_alone_and_in_observed_order() -> N
     assert plan[-1] == (1, "combined", ADAPTIVE_SELECTORS)
     assert replay_plan(1, "isolated", profile=ADAPTIVE_PROFILE) == plan[:-1]
     assert replay_plan(1, "sequence", profile=ADAPTIVE_PROFILE) == plan[-1:]
+
+
+def test_workspace_focus_replays_language_cases_in_order_and_preserves_crash(tmp_path) -> None:
+    base = ("tests/test_tablet_workspace_focus.py::"
+            "test_tablet_workspace_focus_restores_chrome_and_keeps_form_editing")
+    selectors = tuple(f"{base}[{language}]" for language in ("ru", "kk", "en"))
+    plan = replay_plan(1, "both", profile="workspace-focus")
+    assert plan == (
+        (1, "workspace-focus-ru", (selectors[0],)),
+        (1, "workspace-focus-kk", (selectors[1],)),
+        (1, "workspace-focus-en", (selectors[2],)),
+        (1, "combined", selectors),
+    )
+    assert replay_plan(1, "isolated", profile="workspace-focus") == plan[:-1]
+    assert replay_plan(1, "sequence", profile="workspace-focus") == plan[-1:]
+    commands = []
+
+    def run(command, **kwargs):
+        commands.append(command[4:])
+        return subprocess.CompletedProcess(
+            command, 0xC0000005 if len(commands) == 4 else 0, stdout="child", stderr=""
+        )
+
+    assert not execute_replay(tmp_path, repetitions=1, mode="both",
+                              profile="workspace-focus", runner=run)
+    assert commands == [(selector,) for selector in selectors] + [selectors]
+    report = json.loads((tmp_path / "results.json").read_text(encoding="utf-8"))
+    assert report["profile"] == "workspace-focus"
+    assert report["completed"] == report["expected"] == 4
+    assert report["all_passed"] is False
+    assert [item["status"] for item in report["results"]] == ["passed"] * 3 + ["native_crash"]
+    assert report["results"][-1]["windows_exit_hex"] == "0xC0000005"
 
 
 @pytest.mark.parametrize("profile", ["unlisted", "", None, {"adaptive-geology": []}])
