@@ -147,8 +147,20 @@ class GisReferenceProfileTrack(QWidget, Generic[_ProfileT]):
             base_text = format_round_trip_number(base_md)
             plot = QRectF(22, line_height * 3 + 12, max(1, self.width() - 36),
                           max(1.0, self.height() - line_height * 5 - 24))
+            def draw_fitted_text(text: str, x: float, baseline: float, width: float) -> None:
+                # Include glyph overhangs, not only the logical advance.
+                ink = metrics.tightBoundingRect(text)
+                left = min(0, ink.left())
+                right = max(metrics.horizontalAdvance(text), ink.right() + 1)
+                scale = min(1.0, max(1.0, width) / max(1, right - left))
+                painter.save()
+                painter.translate(x - left * scale, baseline)
+                painter.scale(scale, 1.0)
+                painter.drawText(QPointF(0, 0), text)
+                painter.restore()
+
             painter.setPen(foreground)
-            painter.drawText(QPointF(8, line_height), self._title())
+            draw_fitted_text(self._title(), 8, line_height, self.width() - 16)
             lower, upper = self.projection.value_bounds
             low_text, high_text = format_round_trip_number(lower), format_round_trip_number(upper)
             low_width = max(1, metrics.horizontalAdvance(low_text))
@@ -170,8 +182,10 @@ class GisReferenceProfileTrack(QWidget, Generic[_ProfileT]):
             if top_md != base_md:
                 painter.drawText(QPointF(0, plot.bottom() + line_height + 4), base_text)
             painter.restore()
-            painter.drawText(QPointF(8, self.height() - 7),
-                             self.localizer.text("petro_reference.profile_track_axis"))
+            draw_fitted_text(
+                self.localizer.text("petro_reference.profile_track_axis"),
+                8, self.height() - 7, self.width() - 16,
+            )
             painter.setPen(QPen(muted, 1.0))
             painter.drawRect(plot)
             for reference in (0.0, 1.0):
@@ -205,7 +219,9 @@ class GisReferenceProfileTrack(QWidget, Generic[_ProfileT]):
                     painter.drawLine(QPointF(x - 3, y + 3), QPointF(x + 3, y - 3))
             if not self.projection.points:
                 painter.setPen(foreground)
-                painter.drawText(QPointF(plot.left() + 4, plot.center().y()),
-                                 self.localizer.text("petro_reference.profile_track_empty"))
+                draw_fitted_text(
+                    self.localizer.text("petro_reference.profile_track_empty"),
+                    plot.left() + 4, plot.center().y(), plot.width() - 8,
+                )
         finally:
             painter.end()
