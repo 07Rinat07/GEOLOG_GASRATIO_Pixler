@@ -1489,6 +1489,59 @@ def test_vsh_preview_requires_separate_evidence_and_preserves_source(qapp, monke
         dialog.close()
 
 
+def test_vsh_preview_long_evidence_keeps_data_accessible(qapp, monkeypatch):
+    from geoworkbench.ui.gis_reference_profile_dialog import GisVshProfileDialog
+
+    dataset = _dataset()
+    before = dataset.curves["selected"].values.copy()
+    depths = dataset.active_index.values.copy()
+    dialog = GisReferenceDialog(dataset, language=AppLanguage.EN, allow_tablet_navigation=True)
+    evidence = ("Reviewed linear model <literal> & field notes. " * 30) + "END-OF-EVIDENCE"
+    seen = []
+
+    def preview(window):
+        window.resize(window.minimumSize())
+        window.show()
+        try:
+            qapp.processEvents()
+            scroll = window.evidence_scroll
+            label = scroll.widget()
+            assert window.profile.applicability_reference == evidence
+            assert "Separate reviewer" in label.text() and evidence in label.text()
+            assert label.textFormat() is Qt.TextFormat.PlainText
+            assert label.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse
+            bar = scroll.verticalScrollBar()
+            assert scroll.isVisible() and bar.maximum() > 0
+            height = label.heightForWidth(label.width())
+            assert label.height() >= height
+            bar.setValue(bar.maximum())
+            assert scroll.viewport().height() + bar.value() >= height
+            assert window.track.isVisible() and window.table.isVisible()
+            assert window.table.viewport().height() >= window.table.rowHeight(0)
+            assert window.model.rowCount() == 3
+            assert window.model.data(window.model.index(0, 3)) == "0.4"
+            assert window.model.data(window.model.index(1, 3)) == "—"
+            window.table.setCurrentIndex(window.model.index(2, 3))
+            assert window.track.selected_row == 2 and window.show_in_tablet.isEnabled()
+            seen.append(True)
+            return QDialog.DialogCode.Rejected
+        finally:
+            window.close()
+
+    monkeypatch.setattr(GisVshProfileDialog, "exec", preview)
+    try:
+        _fill(dialog)
+        dialog.vsh_reviewer.setText("Separate reviewer")
+        dialog.vsh_evidence.setText(evidence)
+        dialog.calculate_vsh.click()
+        assert seen == [True]
+        assert dialog.tablet_request is None and dialog.sample is None
+        np.testing.assert_array_equal(dataset.curves["selected"].values, before)
+        np.testing.assert_array_equal(dataset.active_index.values, depths)
+    finally:
+        dialog.close()
+
+
 def test_vsh_preview_rejects_source_change_during_modal(qapp, monkeypatch):
     from geoworkbench.ui.gis_reference_profile_dialog import GisVshProfileDialog
 

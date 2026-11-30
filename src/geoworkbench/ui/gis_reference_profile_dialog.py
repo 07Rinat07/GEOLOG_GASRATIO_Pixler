@@ -6,8 +6,8 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QObject, QPersistentModelIndex, QSize, Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QDialogButtonBox, QHeaderView, QLabel, QPushButton,
-    QSplitter, QTableView, QVBoxLayout, QWidget,
+    QAbstractItemView, QDialog, QDialogButtonBox, QFrame, QHeaderView, QLabel, QPushButton,
+    QScrollArea, QSizePolicy, QSplitter, QTableView, QVBoxLayout, QWidget,
 )
 
 from geoworkbench.data.number_format import format_round_trip_number
@@ -208,15 +208,23 @@ class GisVshProfileDialog(QDialog):
         context.setTextFormat(Qt.TextFormat.PlainText)
         context.setWordWrap(True)
         layout.addWidget(context)
+        self.evidence_scroll = QScrollArea(self)
+        self.evidence_scroll.setObjectName("gis-vsh-evidence-scroll")
+        self.evidence_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.evidence_scroll.setWidgetResizable(True)
+        self.evidence_scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         evidence = QLabel(
             localizer.text("petro_reference.vsh_reviewer") + ": " + profile.reviewer
             + "\n" + localizer.text("petro_reference.vsh_evidence") + ": "
-            + profile.applicability_reference, self,
+            + profile.applicability_reference, self.evidence_scroll,
         )
+        evidence.setObjectName("gis-vsh-evidence-text")
         evidence.setTextFormat(Qt.TextFormat.PlainText)
         evidence.setWordWrap(True)
         evidence.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(evidence)
+        self.evidence_scroll.setWidget(evidence)
+        self.evidence_scroll.setMaximumHeight(evidence.fontMetrics().lineSpacing() * 6)
+        layout.addWidget(self.evidence_scroll)
         notice = QLabel(localizer.text("petro_reference.vsh_notice"), self)
         notice.setWordWrap(True)
         layout.addWidget(notice)
