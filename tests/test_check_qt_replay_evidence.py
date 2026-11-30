@@ -158,6 +158,45 @@ def test_incomplete_progress_is_never_success(tmp_path):
     assert report["expected"] == len(replay_plan(1, "both"))
 
 
+@pytest.mark.parametrize(
+    ("option", "value", "message"),
+    [
+        ("--expected-profile", "adaptive-geology", "expected profile"),
+        ("--expected-mode", "sequence", "expected mode"),
+        ("--expected-repetitions", "1", "expected repetitions"),
+    ],
+)
+def test_valid_but_wrong_replay_settings_cannot_certify_requested_run(
+    tmp_path, capsys, option, value, message,
+):
+    _write_artifacts(tmp_path, profile="workspace-focus", mode="both", repetitions=2)
+    before = {item.name: item.read_bytes() for item in tmp_path.iterdir()}
+    assert check_qt_replay_evidence.main([
+        "--artifact-dir", str(tmp_path), "--commit", SHA, option, value,
+    ]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert message in captured.err
+    assert {item.name: item.read_bytes() for item in tmp_path.iterdir()} == before
+
+
+@pytest.mark.parametrize("crash", [False, True])
+def test_matching_workspace_focus_settings_preserve_diagnostic_outcome(tmp_path, capsys, crash):
+    _write_artifacts(tmp_path, profile="workspace-focus", mode="both", repetitions=1,
+                     statuses=["passed"] * 3 + ["native_crash" if crash else "passed"])
+    assert check_qt_replay_evidence.main([
+        "--artifact-dir", str(tmp_path), "--commit", SHA,
+        "--expected-profile", "workspace-focus", "--expected-mode", "both",
+        "--expected-repetitions", "1",
+    ]) == int(crash)
+    report = json.loads(capsys.readouterr().out)
+    assert report["profile"] == "workspace-focus"
+    assert report["completed"] == report["expected"] == 4
+    assert report["native_crash_scenarios"] == (["combined"] if crash else [])
+    assert report["root_cause_confirmed"] is False
+    assert report["qt_issue_544_resolved"] is False
+
+
 def test_wrong_runtime_sha_is_rejected(tmp_path):
     _write_artifacts(tmp_path, sha="b" * 40)
     with pytest.raises(ValueError, match="source commit"):

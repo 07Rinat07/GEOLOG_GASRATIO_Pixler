@@ -99,6 +99,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Replay known native-heavy Qt selectors
+        id: replay
         shell: pwsh
         env:
           GEOLOG_REPLAY_PROFILE: ${{ inputs.profile }}
@@ -106,6 +107,18 @@ jobs:
           GEOLOG_REPLAY_REPETITIONS: ${{ inputs.repetitions }}
         run: |
           .\.venv\Scripts\python.exe tools/replay_windows_qt_native.py --output-dir build/ci-artifacts/qt-replay --profile $env:GEOLOG_REPLAY_PROFILE --mode $env:GEOLOG_REPLAY_MODE --repetitions $env:GEOLOG_REPLAY_REPETITIONS
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify replay evidence against requested settings
+        if: ${{ !cancelled() && (steps.replay.outcome == 'success' || steps.replay.outcome == 'failure') }}
+        shell: pwsh
+        env:
+          GEOLOG_REPLAY_PROFILE: ${{ inputs.profile }}
+          GEOLOG_REPLAY_MODE: ${{ inputs.mode }}
+          GEOLOG_REPLAY_REPETITIONS: ${{ inputs.repetitions }}
+          GEOLOG_REPLAY_SHA: ${{ github.sha }}
+        run: |
+          .\.venv\Scripts\python.exe -m tools.check_qt_replay_evidence --artifact-dir build/ci-artifacts/qt-replay --commit $env:GEOLOG_REPLAY_SHA --expected-profile $env:GEOLOG_REPLAY_PROFILE --expected-mode $env:GEOLOG_REPLAY_MODE --expected-repetitions $env:GEOLOG_REPLAY_REPETITIONS > build/ci-artifacts/qt-replay/verification.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload replay logs and version evidence

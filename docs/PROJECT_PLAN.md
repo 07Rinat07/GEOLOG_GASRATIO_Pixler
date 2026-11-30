@@ -1,3 +1,9 @@
+## Windows Qt #544 — проверка параметров диагностического прогона, 30 ноября 2026 (на проверке)
+
+- Проверять артефакты не только по SHA и внутреннему плану, но и по независимо заданным profile/mode/repetitions. Согласованный отчёт другого сценария не подтверждает требуемый запуск.
+- Ручной workflow проверяет evidence после успешного или аварийного replay, сохраняет verification.json вместе с исходными логами и сохраняет ненулевой exit code. Обязательный Release Gate не изменяется.
+- Регрессии: согласованные и несовпадающие параметры, сохранение native crash как failure, отсутствие ложного подтверждения устранения #544.
+
 ## Windows Qt #544 — воспроизведение workspace focus, 30 ноября 2026
 
 - В первой попытке Release Gate PR #969 [run 46376305950](https://github.com/07Rinat07/GEOLOG_GASRATIO_Pixler/actions/runs/46376305950/attempts/1) варианты `[ru]` и `[kk]` теста `test_tablet_workspace_focus_restores_chrome_and_keeps_form_editing` прошли, затем создание `MainWindow` завершилось `0xC0000005` в `ViewBoxMenu.py:32`. Повтор того же SHA прошёл; первопричина не установлена.
