@@ -4,6 +4,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QTextDocument
 from PySide6.QtWidgets import QAbstractItemView, QDialog, QFileDialog, QMessageBox, QScrollArea
 
 from geoworkbench.domain.models import (
@@ -705,6 +706,8 @@ def test_source_preview_and_result_preserve_distinct_measured_values(qapp, langu
         rendered = []
         expected = []
         tooltips = []
+        calibration_id = "cal-1 <b>field</b> &amp; <img src=missing.png>"
+        dialog.fields["calibration_id"].setText(calibration_id)
         for row, depth, value in ((1, "100", "65.000000002"), (3, "102", "65.000000004")):
             dialog.row.setValue(row)
             dialog.review_source.click()
@@ -719,17 +722,21 @@ def test_source_preview_and_result_preserve_distinct_measured_values(qapp, langu
             estimate = (float(value) - 25.0) / 100.0
             assert sample.estimate.value == estimate
             tooltip = dialog.result_label.toolTip()
-            assert tooltip == dialog._t(
+            document = QTextDocument()
+            document.setHtml(tooltip)
+            assert document.toPlainText() == dialog._t(
                 "result", md=depth, value=value, unit="API", estimate=str(estimate),
-                quality=dialog._t("valid"), calibration="cal-1",
+                quality=dialog._t("valid"), calibration=calibration_id,
             )
-            tooltips.append(tooltip)
+            assert "<img" not in tooltip and "<b>" not in tooltip
+            assert sample.calibration.calibration_id == calibration_id
+            tooltips.append(document.toPlainText())
             rendered.append((preview, dialog.result_label.text()))
             expected.append((
                 dialog._t("source_sample", row=row, md=depth, value=value, unit="API"),
                 dialog._t(
                     "result", md=depth, value=value, unit="API", estimate="0.4",
-                    quality=dialog._t("valid"), calibration="cal-1",
+                    quality=dialog._t("valid"), calibration=calibration_id,
                 ),
             ))
 
