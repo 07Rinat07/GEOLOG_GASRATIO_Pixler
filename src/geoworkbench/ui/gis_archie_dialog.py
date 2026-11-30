@@ -11,8 +11,8 @@ from math import isfinite
 import numpy as np
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, QSize, Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHeaderView, QLabel,
-    QLineEdit, QPushButton, QScrollArea, QSplitter, QTableView, QVBoxLayout, QWidget,
+    QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QHeaderView, QLabel,
+    QLineEdit, QPushButton, QScrollArea, QSizePolicy, QSplitter, QTableView, QVBoxLayout, QWidget,
 )
 
 from geoworkbench.data.number_format import format_round_trip_number
@@ -126,6 +126,11 @@ class GisArchieProfileDialog(QDialog):
         localizer = Localizer.create(language)
         self.setWindowTitle(localizer.text("petro_reference.archie_title"))
         root = QVBoxLayout(self)
+        self.evidence_scroll = QScrollArea(self)
+        self.evidence_scroll.setObjectName("gis-archie-evidence-scroll")
+        self.evidence_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.evidence_scroll.setWidgetResizable(True)
+        self.evidence_scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         evidence = QLabel(
             localizer.text("petro_reference.archie_evidence_summary",
                            reviewer=profile.reviewer, method=profile.method_id,
@@ -133,12 +138,15 @@ class GisArchieProfileDialog(QDialog):
                            alignment=profile.alignment_reference or "",
                            water=profile.water_resistivity_reference,
                            applicability=profile.applicability_reference),
-            self,
+            self.evidence_scroll,
         )
+        evidence.setObjectName("gis-archie-evidence-text")
         evidence.setTextFormat(Qt.TextFormat.PlainText)
         evidence.setWordWrap(True)
         evidence.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        root.addWidget(evidence)
+        self.evidence_scroll.setWidget(evidence)
+        self.evidence_scroll.setMaximumHeight(evidence.fontMetrics().lineSpacing() * 6)
+        root.addWidget(self.evidence_scroll)
         parameters = profile.coefficients
         self.parameters_label = QLabel(
             localizer.text(

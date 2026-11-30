@@ -65,9 +65,7 @@ def test_explicit_operator_archie_preview_shows_exact_qc_and_preserves_source(
         assert preview.model.data(preview.model.index(3, 3)) == "-1"
         assert preview.model.data(preview.model.index(3, 4)) == "—"
         assert preview.model.headerData(5, Qt.Orientation.Horizontal)
-        assert "Exact same-run MD rows review" in preview.findChild(
-            type(preview.layout().itemAt(0).widget())
-        ).text()
+        assert "Exact same-run MD rows review" in preview.evidence_scroll.widget().text()
         assert [row.md_m for row in preview.profile.rows] == list(old_md)
         return QDialog.DialogCode.Rejected
     monkeypatch.setattr(GisArchieProfileDialog, "exec", inspect)
@@ -82,6 +80,48 @@ def test_explicit_operator_archie_preview_shows_exact_qc_and_preserves_source(
         for key in before:
             np.testing.assert_array_equal(dataset.curves[key].values, before[key])
         np.testing.assert_array_equal(dataset.active_index.values, old_md)
+    finally:
+        dlg.close()
+
+
+def test_archie_preview_long_evidence_is_readable_without_hiding_table(qapp, monkeypatch):
+    dataset = _dataset()
+    before = {key: curve.values.copy() for key, curve in dataset.curves.items()}
+    depths = dataset.active_index.values.copy()
+    dlg = GisArchieDialog(dataset, language=AppLanguage.EN)
+    evidence = ("Reviewed formation evidence <literal> & field notes. " * 30) + "END-OF-EVIDENCE"
+
+    def inspect(preview):
+        preview.resize(preview.minimumSize())
+        preview.show()
+        qapp.processEvents()
+        scroll = preview.evidence_scroll
+        label = scroll.widget()
+        assert preview.profile.applicability_reference == evidence
+        assert evidence in label.text()
+        assert label.textFormat() is Qt.TextFormat.PlainText
+        assert label.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse
+        bar = scroll.verticalScrollBar()
+        assert scroll.isVisible() and bar.maximum() > 0
+        height = label.heightForWidth(label.width())
+        assert label.height() >= height
+        bar.setValue(bar.maximum())
+        assert scroll.viewport().height() + bar.value() >= height
+        assert preview.table.isVisible() and preview.track.isVisible()
+        assert preview.table.viewport().height() >= preview.table.rowHeight(0)
+        assert preview.table.model().rowCount() == 4
+        assert preview.model.data(preview.model.index(0, 4)) == "0.5"
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(GisArchieProfileDialog, "exec", inspect)
+    try:
+        _fill(dlg)
+        dlg.fields["applicability_reference"].setText(evidence)
+        dlg.evaluate.click()
+        assert dlg.status.text() == dlg._t("snapshot")
+        np.testing.assert_array_equal(dataset.active_index.values, depths)
+        for key, values in before.items():
+            np.testing.assert_array_equal(dataset.curves[key].values, values)
     finally:
         dlg.close()
 
