@@ -303,3 +303,63 @@ def test_real_track_fits_md_labels_at_minimum_size(qapp, monkeypatch):
         assert tuple(point.value_fraction for point in track.projection.points) == (0.0, 1.0)
     finally:
         track.close()
+
+
+@pytest.mark.parametrize("language", tuple(AppLanguage))
+def test_real_track_fits_localized_captions_without_changing_projection(qapp, monkeypatch, language):
+    dataset = _dataset()
+    profile = evaluate_gis_reference_profile(
+        dataset, _calibration(dataset), md_top_m=100, md_base_m=102,
+    )
+    localizer = Localizer.create(language)
+    track = GisReferenceProfileTrack(profile, localizer)
+    title = localizer.text("petro_reference.profile_track_title")
+    axis = localizer.text("petro_reference.profile_track_axis")
+    empty = localizer.text("petro_reference.profile_track_empty")
+    captions = {}
+    plots = []
+
+    class GeometryPainter(QPainter):
+        def drawText(self, point, text):
+            if text in (title, axis, empty):
+                ink = QRectF(self.fontMetrics().tightBoundingRect(text)).translated(point)
+                captions[text] = self.worldTransform().mapRect(ink)
+            return super().drawText(point, text)
+
+        def drawRect(self, rect):
+            plots.append(self.worldTransform().mapRect(rect))
+            return super().drawRect(rect)
+
+    monkeypatch.setattr(gis_reference_profile_track, "QPainter", GeometryPainter)
+    try:
+        font = track.font()
+        font.setPixelSize(20)
+        font.setStretch(QFont.Stretch.UltraExpanded)
+        track.setFont(font)
+        track.resize(track.minimumSize())
+        original = track.projection
+        assert not track.grab().isNull()
+        available = QRectF(track.rect())
+        assert set(captions) == {title, axis}
+        assert all(available.contains(bounds) for bounds in captions.values())
+        original_plot, = plots
+        assert captions[title].bottom() < original_plot.top()
+        assert captions[axis].top() > original_plot.bottom()
+        assert track.projection == original
+
+        captions.clear()
+        plots.clear()
+        track.set_visible_md_bounds((90, 99))
+        assert not track.grab().isNull()
+        assert set(captions) == {title, axis, empty}
+        assert all(available.contains(bounds) for bounds in captions.values())
+        empty_plot, = plots
+        assert empty_plot == original_plot
+        assert empty_plot.contains(captions[empty])
+        assert track.projection.points == ()
+        assert track.projection.value_bounds == original.value_bounds
+
+        track.set_visible_md_bounds(None)
+        assert track.projection == original
+    finally:
+        track.close()
