@@ -18,6 +18,9 @@ from typing import Any
 from tools.capture_windows_native_runtime import NATIVE_PACKAGES
 from tools.replay_windows_qt_native import (
     DEFAULT_PROFILE,
+    MAX_REPETITIONS,
+    MODES,
+    REPLAY_PROFILES,
     WINDOWS_NATIVE_CRASH_CODES,
     replay_plan,
 )
@@ -101,7 +104,10 @@ def _read_json(path: Path) -> dict[str, Any]:
         raise ValueError(f"Cannot read valid JSON from {path.name}: {exc}") from exc
 
 
-def verify_replay_evidence(directory: Path, commit: str) -> tuple[dict[str, Any], int]:
+def verify_replay_evidence(
+    directory: Path, commit: str, *, expected_profile: str | None = None,
+    expected_mode: str | None = None, expected_repetitions: int | None = None,
+) -> tuple[dict[str, Any], int]:
     """Validate the saved run against the trusted selector plan and runtime SHA.
 
     Return (report, exit_code): 0 complete/pass, 1 complete/failure,
@@ -151,6 +157,16 @@ def verify_replay_evidence(directory: Path, commit: str) -> tuple[dict[str, Any]
     repetitions = evidence.get("repetitions")
     profile = evidence.get("profile", DEFAULT_PROFILE)
     plan = replay_plan(repetitions, mode, profile=profile)
+    # The report cannot attest that the requested external run was performed
+    # unless its settings agree with the independently supplied expectations.
+    if expected_profile is not None and profile != expected_profile:
+        raise ValueError("Replay profile does not match expected profile")
+    if expected_mode is not None and mode != expected_mode:
+        raise ValueError("Replay mode does not match expected mode")
+    if expected_repetitions is not None and (
+        not _integer(expected_repetitions) or repetitions != expected_repetitions
+    ):
+        raise ValueError("Replay repetitions do not match expected repetitions")
     completed, expected = evidence.get("completed"), evidence.get("expected")
     entries = evidence.get("results")
     if (
@@ -240,9 +256,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify Windows Qt #544 replay artifacts")
     parser.add_argument("--artifact-dir", type=Path, required=True)
     parser.add_argument("--commit", required=True, help="Expected exact lowercase 40-character Git SHA")
+    parser.add_argument("--expected-profile", choices=tuple(REPLAY_PROFILES))
+    parser.add_argument("--expected-mode", choices=MODES)
+    parser.add_argument("--expected-repetitions", type=int, choices=range(1, MAX_REPETITIONS + 1))
     args = parser.parse_args(argv)
     try:
-        report, code = verify_replay_evidence(args.artifact_dir, args.commit)
+        report, code = verify_replay_evidence(
+            args.artifact_dir, args.commit, expected_profile=args.expected_profile,
+            expected_mode=args.expected_mode, expected_repetitions=args.expected_repetitions,
+        )
     except ValueError as exc:
         print(f"Replay evidence rejected: {exc}", file=sys.stderr)
         return 2

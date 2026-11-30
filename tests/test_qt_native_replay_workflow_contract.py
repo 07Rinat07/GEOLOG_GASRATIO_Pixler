@@ -82,3 +82,21 @@ def test_maximum_replay_budget_fits_workflow_timeout_with_headroom() -> None:
     workspace_children = len(replay_plan(MAX_REPETITIONS, "both", profile="workspace-focus"))
     assert workspace_children == 4 * (3 + 1)
     assert workspace_children * CHILD_TIMEOUT_SECONDS <= 40 * 60
+
+
+def test_manual_replay_verifies_requested_settings_even_after_failed_child() -> None:
+    workflow = MANUAL.read_text(encoding="utf-8")
+    step = workflow.split("      - name: Verify replay evidence against requested settings\n", 1)[1]
+    step = step.split("      - name: Upload replay logs and version evidence", 1)[0]
+    assert "steps.replay.outcome == 'success'" in step
+    assert "steps.replay.outcome == 'failure'" in step
+    assert "GEOLOG_REPLAY_SHA: ${{ github.sha }}" in step
+    assert "-m tools.check_qt_replay_evidence" in step
+    for flag, variable in (
+        ("commit", "SHA"), ("expected-profile", "PROFILE"),
+        ("expected-mode", "MODE"), ("expected-repetitions", "REPETITIONS"),
+    ):
+        assert f"--{flag} $env:GEOLOG_REPLAY_{variable}" in step
+    assert "> build/ci-artifacts/qt-replay/verification.json" in step
+    assert "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }" in step
+    assert "continue-on-error" not in step
