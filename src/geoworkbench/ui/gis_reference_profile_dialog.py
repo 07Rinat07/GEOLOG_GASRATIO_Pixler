@@ -100,6 +100,23 @@ def _configure_profile_table(table: QTableView) -> None:
     header.setStretchLastSection(True)
 
 
+def _profile_context_text(
+    profile: CalibratedGisProfile | GisVshProfile, localizer: Localizer, *, method: str,
+) -> str:
+    calibration = profile.calibration
+    return "\n".join((
+        localizer.text(
+            "petro_reference.profile_context", method=method,
+            curve=calibration.source.curve_key, calibration=calibration.calibration_id,
+            top=format_round_trip_number(profile.md_bounds[0]),
+            base=format_round_trip_number(profile.md_bounds[1]),
+        ),
+        localizer.text("petro_reference.tool_id") + ": " + calibration.tool_id,
+        localizer.text("petro_reference.reviewer") + ": " + calibration.reviewer,
+        localizer.text("petro_reference.evidence") + ": " + calibration.applicability_reference,
+    ))
+
+
 def _profile_context_scroll(parent: QWidget, text: str) -> QScrollArea:
     """Keep original profile provenance readable without displacing the table."""
     scroll = QScrollArea(parent)
@@ -128,12 +145,8 @@ class GisReferenceProfileDialog(QDialog):
         self.setObjectName("gis-reference-profile-dialog")
         self.setWindowTitle(self.localizer.text("petro_reference.calculate_profile"))
         layout = QVBoxLayout(self)
-        calibration = profile.calibration
-        source = calibration.source
-        self.context_scroll = _profile_context_scroll(self, self.localizer.text(
-            "petro_reference.profile_context", method=source.method_id, curve=source.curve_key,
-            calibration=calibration.calibration_id, top=format_round_trip_number(profile.md_bounds[0]),
-            base=format_round_trip_number(profile.md_bounds[1]),
+        self.context_scroll = _profile_context_scroll(self, _profile_context_text(
+            profile, self.localizer, method=profile.calibration.source.method_id,
         ))
         layout.addWidget(self.context_scroll)
         notice = QLabel(self.localizer.text("petro_reference.profile_notice"), self)
@@ -213,11 +226,8 @@ class GisVshProfileDialog(QDialog):
         self.setObjectName("gis-vsh-profile-dialog")
         self.setWindowTitle(localizer.text("petro_reference.vsh_calculate"))
         layout = QVBoxLayout(self)
-        self.context_scroll = _profile_context_scroll(self, localizer.text(
-            "petro_reference.profile_context", method=profile.method_id,
-            curve=profile.calibration.source.curve_key,
-            calibration=profile.calibration.calibration_id,
-            top=format_round_trip_number(profile.md_bounds[0]), base=format_round_trip_number(profile.md_bounds[1]),
+        self.context_scroll = _profile_context_scroll(self, _profile_context_text(
+            profile, localizer, method=profile.method_id,
         ))
         layout.addWidget(self.context_scroll)
         self.evidence_scroll = QScrollArea(self)

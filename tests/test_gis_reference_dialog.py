@@ -1497,6 +1497,7 @@ def test_vsh_preview_long_evidence_keeps_data_accessible(qapp, monkeypatch):
     depths = dataset.active_index.values.copy()
     dialog = GisReferenceDialog(dataset, language=AppLanguage.EN, allow_tablet_navigation=True)
     evidence = ("Reviewed linear model <literal> & field notes. " * 30) + "END-OF-EVIDENCE"
+    calibration_evidence = ("IGR calibration <literal> & source notes. " * 30) + "END-OF-CALIBRATION"
     seen = []
 
     def preview(window):
@@ -1504,8 +1505,20 @@ def test_vsh_preview_long_evidence_keeps_data_accessible(qapp, monkeypatch):
         window.show()
         try:
             qapp.processEvents()
+            context_scroll = window.context_scroll
+            context = context_scroll.widget()
+            assert window.profile.calibration.applicability_reference == calibration_evidence
+            assert context.text().endswith(dialog._t("evidence") + ": " + calibration_evidence)
+            assert context.textFormat() == Qt.TextFormat.PlainText
+            assert context.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse
+            context_bar = context_scroll.verticalScrollBar()
+            assert context_scroll.isVisible() and context_bar.maximum() > 0
+            context_height = context.heightForWidth(context.width())
+            context_bar.setValue(context_bar.maximum())
+            assert context_scroll.viewport().height() + context_bar.value() >= context_height
             scroll = window.evidence_scroll
             label = scroll.widget()
+            assert calibration_evidence not in label.text()
             assert window.profile.applicability_reference == evidence
             assert "Separate reviewer" in label.text() and evidence in label.text()
             assert label.textFormat() is Qt.TextFormat.PlainText
@@ -1531,6 +1544,8 @@ def test_vsh_preview_long_evidence_keeps_data_accessible(qapp, monkeypatch):
     monkeypatch.setattr(GisVshProfileDialog, "exec", preview)
     try:
         _fill(dialog)
+        dialog.fields["evidence"].setText(calibration_evidence)
+        assert dialog.fields["evidence"].text() == calibration_evidence
         dialog.vsh_reviewer.setText("Separate reviewer")
         dialog.vsh_evidence.setText(evidence)
         dialog.calculate_vsh.click()

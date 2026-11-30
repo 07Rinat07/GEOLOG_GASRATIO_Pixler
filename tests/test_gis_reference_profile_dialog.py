@@ -29,6 +29,19 @@ def test_profile_preview_uses_actual_rows_even_when_scalar_row_is_missing(qapp, 
 
     def inspect(preview):
         profile = preview.profile
+        calibration = profile.calibration
+        context = preview.context_scroll.widget()
+        assert context.text() == "\n".join((
+            dialog._t(
+                "profile_context", method=calibration.source.method_id,
+                curve=calibration.source.curve_key, calibration=calibration.calibration_id,
+                top="100", base="102",
+            ),
+            dialog._t("tool_id") + ": " + calibration.tool_id,
+            dialog._t("reviewer") + ": " + calibration.reviewer,
+            dialog._t("evidence") + ": " + calibration.applicability_reference,
+        ))
+        assert context.textFormat() == Qt.TextFormat.PlainText
         assert profile.sample_count == 3
         assert profile.estimated_count == 2 and profile.missing_count == 1
         model = preview.model
@@ -205,6 +218,7 @@ def test_long_profile_context_keeps_exact_provenance_and_results_accessible(qapp
 
     curve_key = bounded_identifier("WIDE SOURCE <literal> & FIELD ", "END-OF-SOURCE")
     calibration_id = bounded_identifier("WIDE CALIBRATION <literal> & FIELD ", "END-OF-ID")
+    evidence = ("Formation review <literal> & supporting observations. " * 30) + "END-OF-EVIDENCE"
     dataset.curves[curve_key] = dataset.curves.pop("selected")
     before = dataset.curves[curve_key].values.copy()
     depths = dataset.active_index.values.copy()
@@ -221,6 +235,8 @@ def test_long_profile_context_keeps_exact_provenance_and_results_accessible(qapp
             assert preview.profile.calibration.calibration_id == calibration_id
             assert preview.profile.calibration.source.curve_key == curve_key
             assert calibration_id in label.text() and curve_key in label.text()
+            assert preview.profile.calibration.applicability_reference == evidence
+            assert label.text().endswith(dialog._t("evidence") + ": " + evidence)
             assert label.textFormat() == Qt.TextFormat.PlainText
             assert label.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse
             bar = scroll.verticalScrollBar()
@@ -251,6 +267,8 @@ def test_long_profile_context_keeps_exact_provenance_and_results_accessible(qapp
         assert len(calibration_id) == len(curve_key) == MAX_ID_CHARS
         field.setText(calibration_id)
         assert field.text() == calibration_id
+        dialog.fields["evidence"].setText(evidence)
+        assert dialog.fields["evidence"].text() == evidence
         assert dialog.channel.currentData() == curve_key
         dialog.calculate_profile.click()
         assert seen == [True]
