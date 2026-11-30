@@ -100,6 +100,23 @@ def _configure_profile_table(table: QTableView) -> None:
     header.setStretchLastSection(True)
 
 
+def _profile_context_scroll(parent: QWidget, text: str) -> QScrollArea:
+    """Keep original profile provenance readable without displacing the table."""
+    scroll = QScrollArea(parent)
+    scroll.setObjectName("gis-profile-context-scroll")
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    scroll.setWidgetResizable(True)
+    scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+    label = QLabel(text, scroll)
+    label.setObjectName("gis-profile-context-text")
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    label.setWordWrap(True)
+    label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    scroll.setWidget(label)
+    scroll.setMaximumHeight(label.fontMetrics().lineSpacing() * 4)
+    return scroll
+
+
 class GisReferenceProfileDialog(QDialog):
     def __init__(self, profile: CalibratedGisProfile, parent: QWidget | None = None,
                  *, language: AppLanguage = AppLanguage.RU,
@@ -113,15 +130,12 @@ class GisReferenceProfileDialog(QDialog):
         layout = QVBoxLayout(self)
         calibration = profile.calibration
         source = calibration.source
-        context = QLabel(self.localizer.text(
+        self.context_scroll = _profile_context_scroll(self, self.localizer.text(
             "petro_reference.profile_context", method=source.method_id, curve=source.curve_key,
             calibration=calibration.calibration_id, top=format_round_trip_number(profile.md_bounds[0]),
             base=format_round_trip_number(profile.md_bounds[1]),
-        ), self)
-        context.setTextFormat(Qt.TextFormat.PlainText)
-        context.setWordWrap(True)
-        context.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(context)
+        ))
+        layout.addWidget(self.context_scroll)
         notice = QLabel(self.localizer.text("petro_reference.profile_notice"), self)
         notice.setWordWrap(True)
         layout.addWidget(notice)
@@ -199,15 +213,13 @@ class GisVshProfileDialog(QDialog):
         self.setObjectName("gis-vsh-profile-dialog")
         self.setWindowTitle(localizer.text("petro_reference.vsh_calculate"))
         layout = QVBoxLayout(self)
-        context = QLabel(localizer.text(
+        self.context_scroll = _profile_context_scroll(self, localizer.text(
             "petro_reference.profile_context", method=profile.method_id,
             curve=profile.calibration.source.curve_key,
             calibration=profile.calibration.calibration_id,
             top=format_round_trip_number(profile.md_bounds[0]), base=format_round_trip_number(profile.md_bounds[1]),
-        ), self)
-        context.setTextFormat(Qt.TextFormat.PlainText)
-        context.setWordWrap(True)
-        layout.addWidget(context)
+        ))
+        layout.addWidget(self.context_scroll)
         self.evidence_scroll = QScrollArea(self)
         self.evidence_scroll.setObjectName("gis-vsh-evidence-scroll")
         self.evidence_scroll.setFrameShape(QFrame.Shape.NoFrame)
