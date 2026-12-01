@@ -47,6 +47,13 @@ def test_explicit_operator_archie_preview_shows_exact_qc_and_preserves_source(
         captured.append(preview.profile)
         assert preview.table.objectName() == "gis-archie-profile-table"
         assert preview.model.rowCount() == 4
+        summary = dlg.localizer.text(
+            "petro_reference.profile_summary", total=4, estimated=2, missing=1, invalid=1,
+        )
+        assert preview.evidence_scroll.widget().text().startswith(summary + "\n")
+        assert preview.model.data(preview.model.index(2, 5)) == dlg.localizer.text(
+            "petro_reference.outside_physical_range",
+        )
         assert preview.track.profile is preview.profile
         assert preview.track.projection.value_bounds[1] > 1
         assert preview.track.projection.points[1].value_fraction is None
@@ -98,6 +105,9 @@ def test_archie_preview_long_evidence_is_readable_without_hiding_table(qapp, mon
         scroll = preview.evidence_scroll
         label = scroll.widget()
         assert preview.profile.applicability_reference == evidence
+        assert label.text().startswith(dlg.localizer.text(
+            "petro_reference.profile_summary", total=4, estimated=2, missing=1, invalid=1,
+        ) + "\n")
         assert evidence in label.text()
         assert label.textFormat() is Qt.TextFormat.PlainText
         assert label.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse
@@ -298,3 +308,40 @@ def test_archie_entrypoint_is_separate_and_does_not_mutate_igr_draft(qapp, monke
         assert dialog.method.currentData() is None
     finally:
         dialog.close()
+
+
+@pytest.mark.parametrize("md,missing,invalid", (("101", 1, 0), ("103", 0, 1)))
+def test_archie_summary_distinguishes_missing_and_invalid_singleton(qapp, monkeypatch, md, missing, invalid):
+    dataset = _dataset()
+    before = {key: curve.values.copy() for key, curve in dataset.curves.items()}
+    depths = dataset.active_index.values.copy()
+    dlg = GisArchieDialog(dataset, language=AppLanguage.EN)
+    seen = []
+
+    def inspect(preview):
+        assert preview.model.rowCount() == 1
+        assert preview.evidence_scroll.widget().text().startswith(dlg.localizer.text(
+            "petro_reference.profile_summary", total=1, estimated=0, missing=missing, invalid=invalid,
+        ) + "\n")
+        assert preview.model.data(preview.model.index(0, 1)) == md
+        assert preview.model.data(preview.model.index(0, 4)) == "—"
+        expected = ArchieRowStatus.MISSING_INPUT if missing else ArchieRowStatus.INVALID_INPUT
+        assert preview.profile.rows[0].status is expected
+        assert preview.model.data(preview.model.index(0, 5)) == dlg._t(expected.value)
+        seen.append(True)
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(GisArchieProfileDialog, "exec", inspect)
+    try:
+        _fill(dlg)
+        dlg.fields["md_top_m"].setText(md)
+        dlg.fields["md_base_m"].setText(md)
+        dlg.evaluate.click()
+        assert seen == [True]
+        assert dlg.status.text() == dlg._t("snapshot")
+        assert dlg.tablet_request is None
+        np.testing.assert_array_equal(dataset.active_index.values, depths)
+        for key, values in before.items():
+            np.testing.assert_array_equal(dataset.curves[key].values, values)
+    finally:
+        dlg.close()
