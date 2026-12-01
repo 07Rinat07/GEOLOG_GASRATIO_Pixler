@@ -1455,6 +1455,10 @@ def test_vsh_preview_requires_separate_evidence_and_preserves_source(qapp, monke
     def preview(window):
         seen.append(window.profile)
         assert window.model.rowCount() == 3
+        assert window.summary.text() == dialog._t(
+            "profile_summary", total=3, estimated=2, missing=1, invalid=0,
+        )
+        assert window.model.data(window.model.index(2, 4)) == dialog._t("outside_reference_range")
         for row, column, expected in ((0, 1, "100"), (0, 2, "65"), (1, 2, "—")):
             index = window.model.index(row, column)
             assert window.model.data(index) == expected
@@ -1531,6 +1535,12 @@ def test_vsh_preview_long_evidence_keeps_data_accessible(qapp, monkeypatch):
             assert label.height() >= height
             bar.setValue(bar.maximum())
             assert scroll.viewport().height() + bar.value() >= height
+            assert window.summary.isVisible()
+            assert window.summary.text() == dialog._t(
+                "profile_summary", total=3, estimated=2, missing=1, invalid=0,
+            )
+            assert context_scroll.viewport().height() > 0 and scroll.viewport().height() > 0
+            assert context_scroll.geometry().right() < scroll.geometry().left()
             assert window.track.isVisible() and window.table.isVisible()
             assert window.table.viewport().height() >= window.table.rowHeight(0)
             assert window.model.rowCount() == 3
@@ -1577,5 +1587,46 @@ def test_vsh_preview_rejects_source_change_during_modal(qapp, monkeypatch):
         dialog.calculate_vsh.click()
         assert dialog.profile_status.text() == dialog._t("vsh_invalid")
         assert dialog.tablet_request is None
+    finally:
+        dialog.close()
+
+
+@pytest.mark.parametrize("top,base,total,missing", (
+    ("100.1", "100.9", 0, 0),
+    ("101", "101", 1, 1),
+))
+def test_vsh_summary_distinguishes_empty_interval_and_missing_row(qapp, monkeypatch, top, base, total, missing):
+    from geoworkbench.ui.gis_reference_profile_dialog import GisVshProfileDialog
+
+    dataset = _dataset()
+    before = dataset.curves["selected"].values.copy()
+    depths = dataset.active_index.values.copy()
+    dialog = GisReferenceDialog(dataset, language=AppLanguage.EN)
+    seen = []
+
+    def preview(window):
+        assert window.model.rowCount() == total
+        assert window.summary.text() == dialog._t(
+            "profile_summary", total=total, estimated=0, missing=missing, invalid=0,
+        )
+        if missing:
+            assert window.model.data(window.model.index(0, 1)) == "101"
+            assert window.model.data(window.model.index(0, 3)) == "—"
+            assert window.model.data(window.model.index(0, 4)) == dialog._t("profile_missing_source")
+        seen.append(True)
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(GisVshProfileDialog, "exec", preview)
+    try:
+        _fill(dialog)
+        dialog.fields["top"].setText(top)
+        dialog.fields["base"].setText(base)
+        dialog.vsh_reviewer.setText("Reviewer")
+        dialog.vsh_evidence.setText("Synthetic linear model evidence")
+        dialog.calculate_vsh.click()
+        assert seen == [True]
+        assert dialog.sample is None and dialog.tablet_request is None
+        np.testing.assert_array_equal(dataset.curves["selected"].values, before)
+        np.testing.assert_array_equal(dataset.active_index.values, depths)
     finally:
         dialog.close()
