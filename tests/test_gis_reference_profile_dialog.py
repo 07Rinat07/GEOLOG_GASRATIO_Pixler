@@ -39,6 +39,8 @@ def test_profile_preview_uses_actual_rows_even_when_scalar_row_is_missing(qapp, 
             ),
             dialog._t("tool_id") + ": " + calibration.tool_id,
             dialog._t("reviewer") + ": " + calibration.reviewer,
+            dialog._t("matrix" if density else "clean") + (": 2.71" if density else ": 25"),
+            dialog._t("fluid" if density else "shale") + (": 1" if density else ": 125"),
             dialog._t("evidence") + ": " + calibration.applicability_reference,
         ))
         assert context.textFormat() == Qt.TextFormat.PlainText
@@ -274,6 +276,47 @@ def test_long_profile_context_keeps_exact_provenance_and_results_accessible(qapp
         assert seen == [True]
         assert dialog.sample is None and dialog.tablet_request is None
         np.testing.assert_array_equal(dataset.curves[curve_key].values, before)
+        np.testing.assert_array_equal(dataset.active_index.values, depths)
+    finally:
+        dialog.close()
+
+
+@pytest.mark.parametrize("density", (False, True))
+def test_profile_context_preserves_full_precision_calibration_inputs(qapp, monkeypatch, density):
+    dataset = _dataset(density)
+    before = dataset.curves["selected"].values.copy()
+    depths = dataset.active_index.values.copy()
+    dialog = GisReferenceDialog(dataset, language=AppLanguage.EN)
+    first, second = (
+        (2.7100000000000004, 1.0000000000000002) if density
+        else (25.000000000000004, 125.00000000000001)
+    )
+    seen = []
+
+    def inspect(preview):
+        context = preview.context_scroll.widget().text().splitlines()
+        assert dialog._t("matrix" if density else "clean") + ": " + str(first) in context
+        assert dialog._t("fluid" if density else "shale") + ": " + str(second) in context
+        expected = (
+            (first - before[0]) / (first - second) if density
+            else (before[0] - first) / (second - first)
+        )
+        row = preview.profile.rows[0]
+        assert row.estimate is not None
+        assert row.estimate.value == pytest.approx(expected)
+        assert preview.profile.rows[1].estimate is None
+        seen.append(True)
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(GisReferenceProfileDialog, "exec", inspect)
+    try:
+        _fill(dialog, density)
+        for field, value in zip(dialog.parameters, (first, second), strict=True):
+            field.setText(str(value))
+        dialog.calculate_profile.click()
+        assert seen == [True]
+        assert dialog.sample is None and dialog.tablet_request is None
+        np.testing.assert_array_equal(dataset.curves["selected"].values, before)
         np.testing.assert_array_equal(dataset.active_index.values, depths)
     finally:
         dialog.close()
