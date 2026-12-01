@@ -62,6 +62,9 @@ def test_explicit_operator_archie_preview_shows_exact_qc_and_preserves_source(
                                      "archie_invalid_input")):
             status = dlg.localizer.text("petro_reference." + key)
             issue = preview.profile.rows[index].issue
+            if index == 1:
+                assert issue == "missing_phi"
+                issue = dlg._t("missing_phi")
             doc = QTextDocument()
             doc.setHtml(preview.model.data(preview.model.index(index, 5), Qt.ItemDataRole.ToolTipRole))
             assert doc.toPlainText() == (status + "\n" + issue if issue else status)
@@ -348,6 +351,52 @@ def test_archie_summary_distinguishes_missing_and_invalid_singleton(qapp, monkey
         _fill(dlg)
         dlg.fields["md_top_m"].setText(md)
         dlg.fields["md_base_m"].setText(md)
+        dlg.evaluate.click()
+        assert seen == [True]
+        assert dlg.status.text() == dlg._t("snapshot")
+        assert dlg.tablet_request is None
+        np.testing.assert_array_equal(dataset.active_index.values, depths)
+        for key, values in before.items():
+            np.testing.assert_array_equal(dataset.curves[key].values, values)
+    finally:
+        dlg.close()
+
+
+@pytest.mark.parametrize("language", tuple(AppLanguage))
+def test_archie_missing_channels_have_distinct_localized_diagnostics(qapp, monkeypatch, language):
+    dataset = _dataset()
+    dataset.curves["rt"].values[0] = np.nan
+    dataset.curves["phi"].values[2] = np.nan
+    dataset.curves["rt"].values[2] = np.nan
+    before = {key: curve.values.copy() for key, curve in dataset.curves.items()}
+    depths = dataset.active_index.values.copy()
+    dlg = GisArchieDialog(dataset, language=language)
+    seen = []
+
+    def inspect(preview):
+        assert preview.model.rowCount() == 4
+        expected = ("missing_rt", "missing_phi", "missing_phi_rt")
+        details = []
+        for index, code in enumerate(expected):
+            row = preview.profile.rows[index]
+            assert row.status is ArchieRowStatus.MISSING_INPUT
+            assert row.issue == code and row.estimate is None
+            assert preview.model.data(preview.model.index(index, 4)) == "—"
+            assert preview.model.data(preview.model.index(index, 5)) == dlg._t("missing_input")
+            detail = dlg.localizer.catalog["petro_reference.archie_" + code]
+            details.append(detail)
+            doc = QTextDocument()
+            doc.setHtml(preview.model.data(preview.model.index(index, 5), Qt.ItemDataRole.ToolTipRole))
+            assert doc.toPlainText() == dlg._t("missing_input") + "\n" + detail
+        assert len(set(details)) == 3
+        assert preview.profile.rows[3].status is ArchieRowStatus.INVALID_INPUT
+        assert preview.profile.rows[3].issue
+        seen.append(True)
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(GisArchieProfileDialog, "exec", inspect)
+    try:
+        _fill(dlg)
         dlg.evaluate.click()
         assert seen == [True]
         assert dlg.status.text() == dlg._t("snapshot")

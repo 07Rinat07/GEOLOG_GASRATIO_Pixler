@@ -102,3 +102,19 @@ def test_profile_stores_exact_calculation_parameters_for_audit(coefficients):
         "formation_water_resistivity_ohm_m"
     ]
     assert dict(direct.parameters)["saturation_exponent"] == coefficients["saturation_exponent"]
+
+
+@pytest.mark.parametrize(("phi", "rt", "issue"), (
+    (None, 10.0, "missing_phi"),
+    (0.2, None, "missing_rt"),
+    (None, None, "missing_phi_rt"),
+))
+def test_missing_archie_input_identifies_unavailable_channel(phi, rt, issue):
+    row = ArchieInputRow(7, 123.45, phi, rt)
+    profile = _evaluate((row,))
+    result, = profile.rows
+    assert result.sample_index == 7
+    assert result.md_m == 123.45
+    assert result.status is ArchieRowStatus.MISSING_INPUT
+    assert result.estimate is None
+    assert result.issue == issue

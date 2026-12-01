@@ -103,7 +103,14 @@ class _ArchiePreviewModel(QAbstractTableModel):
                 status = self.localizer.text("petro_reference." + row.estimate.quality.value)
             else:
                 status = self.localizer.text("petro_reference.archie_" + row.status.value)
-            return profile_qc_tooltip(status, row.issue) if role == Qt.ItemDataRole.ToolTipRole else status
+            if role == Qt.ItemDataRole.DisplayRole:
+                return status
+            issue = row.issue
+            if row.status is ArchieRowStatus.MISSING_INPUT and issue in (
+                "missing_phi", "missing_rt", "missing_phi_rt",
+            ):
+                issue = self.localizer.text("petro_reference.archie_" + issue)
+            return profile_qc_tooltip(status, issue)
         if role == Qt.ItemDataRole.ToolTipRole and column == 4:
             return "—" if row.estimate is None else format_round_trip_number(row.estimate.value)
         if role != Qt.ItemDataRole.DisplayRole:
