@@ -2627,7 +2627,7 @@
   "petro_reference.profile_qc": "QC",
   "petro_reference.profile_context": "Method: {method}; curve: {curve}; calibration: {calibration}; MD {top}–{base} m.",
   "petro_reference.profile_notice": "Snapshot at calculation time. Actual source rows only; IGR is not Vsh and the result does not establish saturation or productivity. Recalculate after source edits. Project and LAS are unchanged.",
-  "petro_reference.profile_summary": "Rows: {total}; estimated (including out of range): {estimated}; missing: {missing}; invalid measurements: {invalid}.",
+  "petro_reference.profile_summary": "Rows: {total}; estimated: {estimated} (out of range: {out_of_range}); missing: {missing}; invalid: {invalid}.",
   "petro_reference.profile_missing_source": "Missing source value",
   "petro_reference.profile_invalid_measurement": "Invalid source measurement",
   "petro_reference.profile_limit": "The interval exceeds {limit} rows. Narrow the MD bounds and recalculate; no partial profile was built.",

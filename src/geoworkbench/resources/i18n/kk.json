@@ -2627,7 +2627,7 @@
   "petro_reference.profile_qc": "QC",
   "petro_reference.profile_context": "Әдіс: {method}; қисық: {curve}; калибрлеу: {calibration}; MD {top}–{base} м.",
   "petro_reference.profile_notice": "Есептеу сәтіндегі деректер. Тек бастапқы жолдар; IGR Vsh емес, нәтиже қанығуды немесе өнімділікті дәлелдемейді. Дерек өзгерсе, қайта есептеңіз. Жоба мен LAS өзгермейді.",
-  "petro_reference.profile_summary": "Жолдар: {total}; есептелген (диапазоннан тыс мәндерді қоса): {estimated}; бос: {missing}; жарамсыз өлшемдер: {invalid}.",
+  "petro_reference.profile_summary": "Жолдар: {total}; есептелген: {estimated} (ауқымнан тыс: {out_of_range}); бос: {missing}; жарамсыз: {invalid}.",
   "petro_reference.profile_missing_source": "Бастапқы мән жоқ",
   "petro_reference.profile_invalid_measurement": "Жарамсыз бастапқы өлшем",
   "petro_reference.profile_limit": "Интервал {limit} жолдан асады. MD шекарасын тарылтып, қайта есептеңіз; ішінара профиль жасалмады.",

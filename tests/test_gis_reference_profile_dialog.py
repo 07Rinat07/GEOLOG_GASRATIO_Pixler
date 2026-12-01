@@ -46,6 +46,9 @@ def test_profile_preview_uses_actual_rows_even_when_scalar_row_is_missing(qapp, 
         assert context.textFormat() == Qt.TextFormat.PlainText
         assert profile.sample_count == 3
         assert profile.estimated_count == 2 and profile.missing_count == 1
+        assert preview.summary.text() == dialog._t(
+            "profile_summary", total=3, estimated=2, missing=1, invalid=0, out_of_range=1,
+        )
         model = preview.model
         assert model.rowCount() == 3 and model.columnCount() == 5
         assert model.data(model.index(0, 0)) == "1"

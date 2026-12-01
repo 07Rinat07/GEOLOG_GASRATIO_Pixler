@@ -1456,7 +1456,7 @@ def test_vsh_preview_requires_separate_evidence_and_preserves_source(qapp, monke
         seen.append(window.profile)
         assert window.model.rowCount() == 3
         assert window.summary.text() == dialog._t(
-            "profile_summary", total=3, estimated=2, missing=1, invalid=0,
+            "profile_summary", total=3, estimated=2, missing=1, invalid=0, out_of_range=1,
         )
         assert window.model.data(window.model.index(2, 4)) == dialog._t("outside_reference_range")
         for row, column, expected in ((0, 1, "100"), (0, 2, "65"), (1, 2, "—")):
@@ -1537,7 +1537,7 @@ def test_vsh_preview_long_evidence_keeps_data_accessible(qapp, monkeypatch):
             assert scroll.viewport().height() + bar.value() >= height
             assert window.summary.isVisible()
             assert window.summary.text() == dialog._t(
-                "profile_summary", total=3, estimated=2, missing=1, invalid=0,
+                "profile_summary", total=3, estimated=2, missing=1, invalid=0, out_of_range=1,
             )
             assert context_scroll.viewport().height() > 0 and scroll.viewport().height() > 0
             assert context_scroll.geometry().right() < scroll.geometry().left()
@@ -1607,7 +1607,7 @@ def test_vsh_summary_distinguishes_empty_interval_and_missing_row(qapp, monkeypa
     def preview(window):
         assert window.model.rowCount() == total
         assert window.summary.text() == dialog._t(
-            "profile_summary", total=total, estimated=0, missing=missing, invalid=0,
+            "profile_summary", total=total, estimated=0, missing=missing, invalid=0, out_of_range=0,
         )
         if missing:
             assert window.model.data(window.model.index(0, 1)) == "101"
