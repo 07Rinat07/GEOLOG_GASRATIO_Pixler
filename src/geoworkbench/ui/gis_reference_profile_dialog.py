@@ -261,6 +261,15 @@ class GisVshProfileDialog(QDialog):
         notice = QLabel(localizer.text("petro_reference.vsh_notice"), self)
         notice.setWordWrap(True)
         layout.addWidget(notice)
+        self.summary = QLabel(localizer.text(
+            "petro_reference.profile_summary", total=len(profile.rows),
+            estimated=sum(row.status is GisProfileRowStatus.ESTIMATED for row in profile.rows),
+            missing=sum(row.status is GisProfileRowStatus.MISSING_SOURCE for row in profile.rows),
+            invalid=sum(row.status is GisProfileRowStatus.INVALID_MEASUREMENT for row in profile.rows),
+        ), self)
+        self.summary.setObjectName("gis-vsh-profile-summary")
+        self.summary.setWordWrap(True)
+        layout.addWidget(self.summary)
         self.table = QTableView(self)
         self.table.setObjectName("gis-vsh-profile-table")
         self.model = _ProfileModel(profile, localizer, self.table)
