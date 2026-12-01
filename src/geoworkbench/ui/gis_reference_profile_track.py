@@ -103,6 +103,9 @@ class GisReferenceProfileTrack(QWidget, Generic[_ProfileT]):
         self.setObjectName("gis-reference-profile-track")
         self.setMinimumSize(220, 180)
         self.setAccessibleName(self._title())
+        legend = localizer.text("petro_reference.profile_track_legend")
+        self.setAccessibleDescription(legend)
+        self.setToolTip(legend)
 
     def _title(self) -> str:
         return self.localizer.text(

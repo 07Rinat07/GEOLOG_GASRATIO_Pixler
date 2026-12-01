@@ -258,7 +258,8 @@ class GisVshProfileDialog(QDialog):
         self.evidence_scroll.setWidgetResizable(True)
         self.evidence_scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         evidence = QLabel(
-            localizer.text("petro_reference.vsh_reviewer") + ": " + profile.reviewer
+            localizer.text("petro_reference.profile_track_legend") + "\n"
+            + localizer.text("petro_reference.vsh_reviewer") + ": " + profile.reviewer
             + "\n" + localizer.text("petro_reference.vsh_evidence") + ": "
             + profile.applicability_reference, self.evidence_scroll,
         )
