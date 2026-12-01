@@ -124,7 +124,7 @@ def test_sealed_source_never_creates_or_fills_missing_measured_rows():
 
 
 @pytest.mark.parametrize("change", (
-    "missing_now_valid", "invalid_now_valid", "missing_marked_invalid",
+    "missing_now_valid", "invalid_now_valid", "missing_marked_invalid", "forged_missing_channel",
     "forged_saturation", "forged_quality", "changed_coefficients",
     "skipped_row", "expanded_bounds",
 ))
@@ -146,6 +146,11 @@ def test_seal_rejects_stale_qc_or_forged_snapshot(change):
                 *profile.rows[2:],
             ),
         )
+    elif change == "forged_missing_channel":
+        assert profile.rows[1].issue == "missing_phi"
+        profile = replace(profile, rows=(
+            profile.rows[0], replace(profile.rows[1], issue="missing_rt"), *profile.rows[2:],
+        ))
     elif change == "forged_saturation":
         first = profile.rows[0]
         assert first.estimate is not None

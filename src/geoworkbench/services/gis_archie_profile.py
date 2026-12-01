@@ -126,7 +126,15 @@ def evaluate_archie_rows(
             direction = 1 if delta > 0 else -1
         previous_md = md
         if row.porosity_fraction is None or row.true_resistivity_ohm_m is None:
-            output.append(ArchieProfileRow(row.sample_index, md, ArchieRowStatus.MISSING_INPUT, None))
+            if row.porosity_fraction is None and row.true_resistivity_ohm_m is None:
+                issue = "missing_phi_rt"
+            elif row.porosity_fraction is None:
+                issue = "missing_phi"
+            else:
+                issue = "missing_rt"
+            output.append(ArchieProfileRow(
+                row.sample_index, md, ArchieRowStatus.MISSING_INPUT, None, issue,
+            ))
             continue
         try:
             estimate = archie_water_saturation(
