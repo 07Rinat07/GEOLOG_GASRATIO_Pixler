@@ -104,6 +104,12 @@ def _profile_context_text(
     profile: CalibratedGisProfile | GisVshProfile, localizer: Localizer, *, method: str,
 ) -> str:
     calibration = profile.calibration
+    parameters = dict(calibration.parameters)
+    parameter_fields = (
+        (("matrix", "matrix_density_g_cm3"), ("fluid", "fluid_density_g_cm3"))
+        if calibration.source.method_id == "density-porosity-1"
+        else (("clean", "clean_reference_api"), ("shale", "shale_reference_api"))
+    )
     return "\n".join((
         localizer.text(
             "petro_reference.profile_context", method=method,
@@ -113,6 +119,11 @@ def _profile_context_text(
         ),
         localizer.text("petro_reference.tool_id") + ": " + calibration.tool_id,
         localizer.text("petro_reference.reviewer") + ": " + calibration.reviewer,
+        *(
+            localizer.text("petro_reference." + label) + ": "
+            + format_round_trip_number(parameters[key])
+            for label, key in parameter_fields
+        ),
         localizer.text("petro_reference.evidence") + ": " + calibration.applicability_reference,
     ))
 

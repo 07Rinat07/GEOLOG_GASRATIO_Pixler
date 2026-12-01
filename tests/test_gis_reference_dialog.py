@@ -1508,6 +1508,8 @@ def test_vsh_preview_long_evidence_keeps_data_accessible(qapp, monkeypatch):
             context_scroll = window.context_scroll
             context = context_scroll.widget()
             assert window.profile.calibration.applicability_reference == calibration_evidence
+            assert dialog._t("clean") + ": 25" in context.text().splitlines()
+            assert dialog._t("shale") + ": 125" in context.text().splitlines()
             assert context.text().endswith(dialog._t("evidence") + ": " + calibration_evidence)
             assert context.textFormat() == Qt.TextFormat.PlainText
             assert context.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse
