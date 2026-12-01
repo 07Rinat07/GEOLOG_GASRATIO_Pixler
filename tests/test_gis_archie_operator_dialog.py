@@ -48,7 +48,7 @@ def test_explicit_operator_archie_preview_shows_exact_qc_and_preserves_source(
         assert preview.table.objectName() == "gis-archie-profile-table"
         assert preview.model.rowCount() == 4
         summary = dlg.localizer.text(
-            "petro_reference.profile_summary", total=4, estimated=2, missing=1, invalid=1,
+            "petro_reference.profile_summary", total=4, estimated=2, missing=1, invalid=1, out_of_range=1,
         )
         assert preview.evidence_scroll.widget().text().startswith(summary + "\n")
         assert preview.model.data(preview.model.index(2, 5)) == dlg.localizer.text(
@@ -106,7 +106,7 @@ def test_archie_preview_long_evidence_is_readable_without_hiding_table(qapp, mon
         label = scroll.widget()
         assert preview.profile.applicability_reference == evidence
         assert label.text().startswith(dlg.localizer.text(
-            "petro_reference.profile_summary", total=4, estimated=2, missing=1, invalid=1,
+            "petro_reference.profile_summary", total=4, estimated=2, missing=1, invalid=1, out_of_range=1,
         ) + "\n")
         assert evidence in label.text()
         assert label.textFormat() is Qt.TextFormat.PlainText
@@ -321,7 +321,7 @@ def test_archie_summary_distinguishes_missing_and_invalid_singleton(qapp, monkey
     def inspect(preview):
         assert preview.model.rowCount() == 1
         assert preview.evidence_scroll.widget().text().startswith(dlg.localizer.text(
-            "petro_reference.profile_summary", total=1, estimated=0, missing=missing, invalid=invalid,
+            "petro_reference.profile_summary", total=1, estimated=0, missing=missing, invalid=invalid, out_of_range=0,
         ) + "\n")
         assert preview.model.data(preview.model.index(0, 1)) == md
         assert preview.model.data(preview.model.index(0, 4)) == "—"

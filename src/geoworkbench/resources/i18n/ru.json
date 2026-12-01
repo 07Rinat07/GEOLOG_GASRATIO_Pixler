@@ -2627,7 +2627,7 @@
   "petro_reference.profile_qc": "QC",
   "petro_reference.profile_context": "Метод: {method}; кривая: {curve}; калибровка: {calibration}; MD {top}–{base} м.",
   "petro_reference.profile_notice": "Снимок на момент расчёта. Только исходные строки; IGR не Vsh, результат не подтверждает насыщение или продуктивность. После изменения данных рассчитайте заново. Проект и LAS не изменяются.",
-  "petro_reference.profile_summary": "Строк: {total}; рассчитано (включая вне диапазона): {estimated}; пропусков: {missing}; невалидных измерений: {invalid}.",
+  "petro_reference.profile_summary": "Строк: {total}; рассчитано: {estimated} (вне диапазона: {out_of_range}); пропусков: {missing}; невалидных: {invalid}.",
   "petro_reference.profile_missing_source": "Пропуск исходного значения",
   "petro_reference.profile_invalid_measurement": "Недопустимое исходное измерение",
   "petro_reference.profile_limit": "Интервал превышает {limit} строк. Сузьте границы MD и повторите расчёт; частичный профиль не построен.",

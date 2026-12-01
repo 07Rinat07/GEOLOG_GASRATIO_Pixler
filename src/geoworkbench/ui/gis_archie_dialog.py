@@ -24,6 +24,7 @@ from geoworkbench.services.gis_archie_handoff import (
 from geoworkbench.services.gis_archie_source_profile import evaluate_gis_archie_sources
 from geoworkbench.services.gis_input_inventory import inventory_gis_inputs
 from geoworkbench.services.localization import AppLanguage, Localizer
+from geoworkbench.services.petrophysical_reference_models import PetrophysicalQuality
 from geoworkbench.ui.gis_reference_profile_track import GisReferenceProfileTrack
 from geoworkbench.ui.window_geometry import fit_window_to_screen
 
@@ -136,6 +137,10 @@ class GisArchieProfileDialog(QDialog):
             estimated=sum(row.status is ArchieRowStatus.ESTIMATED for row in profile.rows),
             missing=sum(row.status is ArchieRowStatus.MISSING_INPUT for row in profile.rows),
             invalid=sum(row.status is ArchieRowStatus.INVALID_INPUT for row in profile.rows),
+            out_of_range=sum(
+                row.estimate is not None and row.estimate.quality is not PetrophysicalQuality.VALID
+                for row in profile.rows
+            ),
         )
         # Keep the summary at the start of the existing bounded scroll area
         # instead of consuming another row of the compact table layout.

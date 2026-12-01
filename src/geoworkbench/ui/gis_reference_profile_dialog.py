@@ -14,6 +14,7 @@ from geoworkbench.data.number_format import format_round_trip_number
 from geoworkbench.services.gis_reference_calibration import CalibratedGisProfile, GisProfileRowStatus
 from geoworkbench.services.gis_vsh_profile import GisVshProfile
 from geoworkbench.services.localization import AppLanguage, Localizer
+from geoworkbench.services.petrophysical_reference_models import PetrophysicalQuality
 from geoworkbench.ui.gis_reference_profile_track import GisReferenceProfileTrack
 from geoworkbench.ui.window_geometry import fit_window_to_screen
 
@@ -167,6 +168,10 @@ class GisReferenceProfileDialog(QDialog):
             "petro_reference.profile_summary", total=profile.sample_count,
             estimated=profile.estimated_count, missing=profile.missing_count,
             invalid=profile.invalid_count,
+            out_of_range=sum(
+                row.estimate is not None and row.estimate.quality is not PetrophysicalQuality.VALID
+                for row in profile.rows
+            ),
         ), self)
         self.summary.setWordWrap(True)
         layout.addWidget(self.summary)
@@ -270,6 +275,10 @@ class GisVshProfileDialog(QDialog):
             estimated=sum(row.status is GisProfileRowStatus.ESTIMATED for row in profile.rows),
             missing=sum(row.status is GisProfileRowStatus.MISSING_SOURCE for row in profile.rows),
             invalid=sum(row.status is GisProfileRowStatus.INVALID_MEASUREMENT for row in profile.rows),
+            out_of_range=sum(
+                row.estimate is not None and row.estimate.quality is not PetrophysicalQuality.VALID
+                for row in profile.rows
+            ),
         ), self)
         self.summary.setObjectName("gis-vsh-profile-summary")
         self.summary.setWordWrap(True)
