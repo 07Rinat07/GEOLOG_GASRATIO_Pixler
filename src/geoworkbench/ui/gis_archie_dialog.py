@@ -131,8 +131,16 @@ class GisArchieProfileDialog(QDialog):
         self.evidence_scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.evidence_scroll.setWidgetResizable(True)
         self.evidence_scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        summary = localizer.text(
+            "petro_reference.profile_summary", total=len(profile.rows),
+            estimated=sum(row.status is ArchieRowStatus.ESTIMATED for row in profile.rows),
+            missing=sum(row.status is ArchieRowStatus.MISSING_INPUT for row in profile.rows),
+            invalid=sum(row.status is ArchieRowStatus.INVALID_INPUT for row in profile.rows),
+        )
+        # Keep the summary at the start of the existing bounded scroll area
+        # instead of consuming another row of the compact table layout.
         evidence = QLabel(
-            localizer.text("petro_reference.archie_evidence_summary",
+            summary + "\n" + localizer.text("petro_reference.archie_evidence_summary",
                            reviewer=profile.reviewer, method=profile.method_id,
                            phi=profile.porosity_source, rt=profile.resistivity_source,
                            alignment=profile.alignment_reference or "",
