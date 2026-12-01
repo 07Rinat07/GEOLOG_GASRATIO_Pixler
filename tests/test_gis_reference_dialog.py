@@ -1535,6 +1535,12 @@ def test_vsh_preview_long_evidence_keeps_data_accessible(qapp, monkeypatch):
             assert label.height() >= height
             bar.setValue(bar.maximum())
             assert scroll.viewport().height() + bar.value() >= height
+            assert window.summary.isVisible()
+            assert window.summary.text() == dialog._t(
+                "profile_summary", total=3, estimated=2, missing=1, invalid=0,
+            )
+            assert context_scroll.viewport().height() > 0 and scroll.viewport().height() > 0
+            assert context_scroll.geometry().right() < scroll.geometry().left()
             assert window.track.isVisible() and window.table.isVisible()
             assert window.table.viewport().height() >= window.table.rowHeight(0)
             assert window.model.rowCount() == 3

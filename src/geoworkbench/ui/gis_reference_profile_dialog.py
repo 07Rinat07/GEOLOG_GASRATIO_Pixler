@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QObject, QPersistentModelIndex, QSize, Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QDialogButtonBox, QFrame, QHeaderView, QLabel, QPushButton,
+    QAbstractItemView, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QPushButton,
     QScrollArea, QSizePolicy, QSplitter, QTableView, QVBoxLayout, QWidget,
 )
 
@@ -237,10 +237,13 @@ class GisVshProfileDialog(QDialog):
         self.setObjectName("gis-vsh-profile-dialog")
         self.setWindowTitle(localizer.text("petro_reference.vsh_calculate"))
         layout = QVBoxLayout(self)
+        # Keep the two independent evidence areas beside each other instead
+        # of spending the compact window height on two stacked text blocks.
+        provenance = QHBoxLayout()
         self.context_scroll = _profile_context_scroll(self, _profile_context_text(
             profile, localizer, method=profile.method_id,
         ))
-        layout.addWidget(self.context_scroll)
+        provenance.addWidget(self.context_scroll, 1)
         self.evidence_scroll = QScrollArea(self)
         self.evidence_scroll.setObjectName("gis-vsh-evidence-scroll")
         self.evidence_scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -257,7 +260,8 @@ class GisVshProfileDialog(QDialog):
         evidence.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.evidence_scroll.setWidget(evidence)
         self.evidence_scroll.setMaximumHeight(evidence.fontMetrics().lineSpacing() * 6)
-        layout.addWidget(self.evidence_scroll)
+        provenance.addWidget(self.evidence_scroll, 1)
+        layout.addLayout(provenance)
         notice = QLabel(localizer.text("petro_reference.vsh_notice"), self)
         notice.setWordWrap(True)
         layout.addWidget(notice)
@@ -284,7 +288,7 @@ class GisVshProfileDialog(QDialog):
         splitter.setStretchFactor(1, 2)
         splitter.setSizes([300, 620])
         self.table.selectionModel().currentRowChanged.connect(self._select_track_row)
-        layout.addWidget(splitter)
+        layout.addWidget(splitter, 1)
         self.show_in_tablet = QPushButton(localizer.text("petro_reference.profile_show_tablet"), self)
         self.show_in_tablet.setObjectName("gis-vsh-show-tablet")
         self.show_in_tablet.setEnabled(False)
