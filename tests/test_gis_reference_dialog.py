@@ -1459,6 +1459,10 @@ def test_vsh_preview_requires_separate_evidence_and_preserves_source(qapp, monke
             "profile_summary", total=3, estimated=2, missing=1, invalid=0, out_of_range=1,
         )
         assert window.model.data(window.model.index(2, 4)) == dialog._t("outside_reference_range")
+        legend = dialog._t("profile_track_legend")
+        assert window.evidence_scroll.widget().text().startswith(legend + "\n")
+        assert window.track.accessibleDescription() == legend
+        assert window.track.toolTip() == legend
         for index, key in enumerate(("valid", "profile_missing_source", "outside_reference_range")):
             status = dialog._t(key)
             issue = window.profile.rows[index].issue
@@ -1533,6 +1537,8 @@ def test_vsh_preview_long_evidence_keeps_data_accessible(qapp, monkeypatch):
             assert calibration_evidence not in label.text()
             assert window.profile.applicability_reference == evidence
             assert "Separate reviewer" in label.text() and evidence in label.text()
+            assert label.text().startswith(dialog._t("profile_track_legend") + "\n")
+            assert label.text().endswith(evidence)
             assert label.textFormat() is Qt.TextFormat.PlainText
             assert label.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse
             bar = scroll.verticalScrollBar()

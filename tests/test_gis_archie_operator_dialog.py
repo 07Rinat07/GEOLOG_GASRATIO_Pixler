@@ -51,7 +51,10 @@ def test_explicit_operator_archie_preview_shows_exact_qc_and_preserves_source(
         summary = dlg.localizer.text(
             "petro_reference.profile_summary", total=4, estimated=2, missing=1, invalid=1, out_of_range=1,
         )
-        assert preview.evidence_scroll.widget().text().startswith(summary + "\n")
+        legend = dlg.localizer.text("petro_reference.profile_track_legend")
+        assert preview.evidence_scroll.widget().text().startswith(summary + "\n" + legend + "\n")
+        assert preview.track.accessibleDescription() == legend
+        assert preview.track.toolTip() == legend
         assert preview.model.data(preview.model.index(2, 5)) == dlg.localizer.text(
             "petro_reference.outside_physical_range",
         )
@@ -116,7 +119,8 @@ def test_archie_preview_long_evidence_is_readable_without_hiding_table(qapp, mon
         assert label.text().startswith(dlg.localizer.text(
             "petro_reference.profile_summary", total=4, estimated=2, missing=1, invalid=1, out_of_range=1,
         ) + "\n")
-        assert evidence in label.text()
+        assert dlg.localizer.text("petro_reference.profile_track_legend") in label.text().splitlines()
+        assert label.text().endswith(evidence)
         assert label.textFormat() is Qt.TextFormat.PlainText
         assert label.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse
         bar = scroll.verticalScrollBar()

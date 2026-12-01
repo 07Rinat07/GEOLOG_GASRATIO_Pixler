@@ -148,7 +148,8 @@ class GisArchieProfileDialog(QDialog):
         # Keep the summary at the start of the existing bounded scroll area
         # instead of consuming another row of the compact table layout.
         evidence = QLabel(
-            summary + "\n" + localizer.text("petro_reference.archie_evidence_summary",
+            summary + "\n" + localizer.text("petro_reference.profile_track_legend")
+            + "\n" + localizer.text("petro_reference.archie_evidence_summary",
                            reviewer=profile.reviewer, method=profile.method_id,
                            phi=profile.porosity_source, rt=profile.resistivity_source,
                            alignment=profile.alignment_reference or "",
