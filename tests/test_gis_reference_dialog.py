@@ -1459,6 +1459,12 @@ def test_vsh_preview_requires_separate_evidence_and_preserves_source(qapp, monke
             "profile_summary", total=3, estimated=2, missing=1, invalid=0, out_of_range=1,
         )
         assert window.model.data(window.model.index(2, 4)) == dialog._t("outside_reference_range")
+        for index, key in enumerate(("valid", "profile_missing_source", "outside_reference_range")):
+            status = dialog._t(key)
+            issue = window.profile.rows[index].issue
+            doc = QTextDocument()
+            doc.setHtml(window.model.data(window.model.index(index, 4), Qt.ItemDataRole.ToolTipRole))
+            assert doc.toPlainText() == (status + "\n" + issue if issue else status)
         for row, column, expected in ((0, 1, "100"), (0, 2, "65"), (1, 2, "—")):
             index = window.model.index(row, column)
             assert window.model.data(index) == expected

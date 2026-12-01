@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QTextDocument
 from PySide6.QtWidgets import QAbstractItemView, QDialog
 
 from geoworkbench.services.gis_reference_calibration import (
@@ -74,6 +75,14 @@ def test_profile_preview_uses_actual_rows_even_when_scalar_row_is_missing(qapp, 
         assert model.data(model.index(2, 4)) == dialog._t(
             "outside_physical_range" if density else "outside_reference_range",
         )
+        qc_keys = ("valid", "profile_missing_source",
+                   "outside_physical_range" if density else "outside_reference_range")
+        for index, key in enumerate(qc_keys):
+            status = dialog._t(key)
+            issue = profile.rows[index].issue
+            doc = QTextDocument()
+            doc.setHtml(model.data(model.index(index, 4), Qt.ItemDataRole.ToolTipRole))
+            assert doc.toPlainText() == (status + "\n" + issue if issue else status)
         assert not model.flags(model.index(0, 0)) & Qt.ItemFlag.ItemIsEditable
         assert model.headerData(2, Qt.Orientation.Horizontal) == dialog._t(
             "profile_source", unit="g/cm3" if density else "API",
@@ -323,3 +332,15 @@ def test_profile_context_preserves_full_precision_calibration_inputs(qapp, monke
         np.testing.assert_array_equal(dataset.active_index.values, depths)
     finally:
         dialog.close()
+
+
+def test_profile_qc_tooltip_renders_literal_diagnostic_text(qapp):
+    from geoworkbench.ui.gis_profile_qc import profile_qc_tooltip
+
+    status = "QC <valid> & status"
+    issue = 'Raw <img src="file:///untrusted"> & notes\nSecond line'
+    doc = QTextDocument()
+    doc.setHtml(profile_qc_tooltip(status, issue))
+    assert doc.toPlainText() == status + "\n" + issue
+    doc.setHtml(profile_qc_tooltip(status, None))
+    assert doc.toPlainText() == status

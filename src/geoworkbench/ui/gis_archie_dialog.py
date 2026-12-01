@@ -25,6 +25,7 @@ from geoworkbench.services.gis_archie_source_profile import evaluate_gis_archie_
 from geoworkbench.services.gis_input_inventory import inventory_gis_inputs
 from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.services.petrophysical_reference_models import PetrophysicalQuality
+from geoworkbench.ui.gis_profile_qc import profile_qc_tooltip
 from geoworkbench.ui.gis_reference_profile_track import GisReferenceProfileTrack
 from geoworkbench.ui.window_geometry import fit_window_to_screen
 
@@ -97,8 +98,12 @@ class _ArchiePreviewModel(QAbstractTableModel):
         row = self.profile.rows[index.row()]
         if column == 1 and role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
             return format_round_trip_number(row.md_m)
-        if role == Qt.ItemDataRole.ToolTipRole and column == 5:
-            return row.issue
+        if column == 5 and role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
+            if row.status is ArchieRowStatus.ESTIMATED and row.estimate is not None:
+                status = self.localizer.text("petro_reference." + row.estimate.quality.value)
+            else:
+                status = self.localizer.text("petro_reference.archie_" + row.status.value)
+            return profile_qc_tooltip(status, row.issue) if role == Qt.ItemDataRole.ToolTipRole else status
         if role == Qt.ItemDataRole.ToolTipRole and column == 4:
             return "—" if row.estimate is None else format_round_trip_number(row.estimate.value)
         if role != Qt.ItemDataRole.DisplayRole:
@@ -107,9 +112,7 @@ class _ArchiePreviewModel(QAbstractTableModel):
             return str(row.sample_index + 1)
         if column == 4:
             return "—" if row.estimate is None else format(row.estimate.value, ".12g")
-        if row.status is ArchieRowStatus.ESTIMATED and row.estimate is not None:
-            return self.localizer.text("petro_reference." + row.estimate.quality.value)
-        return self.localizer.text("petro_reference.archie_" + row.status.value)
+        return None
 
 
 class GisArchieProfileDialog(QDialog):
