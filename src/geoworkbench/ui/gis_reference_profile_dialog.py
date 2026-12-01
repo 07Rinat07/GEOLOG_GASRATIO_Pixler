@@ -15,6 +15,7 @@ from geoworkbench.services.gis_reference_calibration import CalibratedGisProfile
 from geoworkbench.services.gis_vsh_profile import GisVshProfile
 from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.services.petrophysical_reference_models import PetrophysicalQuality
+from geoworkbench.ui.gis_profile_qc import profile_qc_tooltip
 from geoworkbench.ui.gis_reference_profile_track import GisReferenceProfileTrack
 from geoworkbench.ui.window_geometry import fit_window_to_screen
 
@@ -69,8 +70,12 @@ class _ProfileModel(QAbstractTableModel):
         ):
             return None
         row = self.profile.rows[index.row()]
-        if role == Qt.ItemDataRole.ToolTipRole and index.column() == 4:
-            return row.issue
+        if index.column() == 4 and role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
+            if row.status is GisProfileRowStatus.ESTIMATED and row.estimate is not None:
+                status = self.localizer.text("petro_reference." + row.estimate.quality.value)
+            else:
+                status = self.localizer.text("petro_reference.profile_" + row.status.value)
+            return profile_qc_tooltip(status, row.issue) if role == Qt.ItemDataRole.ToolTipRole else status
         if role == Qt.ItemDataRole.ToolTipRole and index.column() == 3:
             return "—" if row.estimate is None else format_round_trip_number(row.estimate.value)
         if index.column() in (1, 2) and role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
@@ -82,9 +87,7 @@ class _ProfileModel(QAbstractTableModel):
             return str(row.sample_index + 1)
         if index.column() == 3:
             return "—" if row.estimate is None else format(row.estimate.value, ".12g")
-        if row.status is GisProfileRowStatus.ESTIMATED and row.estimate is not None:
-            return self.localizer.text("petro_reference." + row.estimate.quality.value)
-        return self.localizer.text("petro_reference.profile_" + row.status.value)
+        return None
 
     def flags(self, index: QModelIndex | QPersistentModelIndex) -> Qt.ItemFlag:
         if not index.isValid():

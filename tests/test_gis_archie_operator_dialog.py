@@ -4,6 +4,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QTextDocument
 from PySide6.QtWidgets import QDialog
 
 from geoworkbench.domain.models import DatasetKind
@@ -54,6 +55,13 @@ def test_explicit_operator_archie_preview_shows_exact_qc_and_preserves_source(
         assert preview.model.data(preview.model.index(2, 5)) == dlg.localizer.text(
             "petro_reference.outside_physical_range",
         )
+        for index, key in enumerate(("valid", "archie_missing_input", "outside_physical_range",
+                                     "archie_invalid_input")):
+            status = dlg.localizer.text("petro_reference." + key)
+            issue = preview.profile.rows[index].issue
+            doc = QTextDocument()
+            doc.setHtml(preview.model.data(preview.model.index(index, 5), Qt.ItemDataRole.ToolTipRole))
+            assert doc.toPlainText() == (status + "\n" + issue if issue else status)
         assert preview.track.profile is preview.profile
         assert preview.track.projection.value_bounds[1] > 1
         assert preview.track.projection.points[1].value_fraction is None
