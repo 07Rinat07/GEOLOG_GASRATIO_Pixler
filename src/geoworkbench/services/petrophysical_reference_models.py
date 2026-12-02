@@ -49,7 +49,17 @@ def gamma_ray_index(
     shale = _finite("shale_reference_api", shale_reference_api)
     if shale <= clean:
         raise ValueError("shale_reference_api must exceed clean_reference_api")
-    result = (measured - clean) / (shale - clean)
+    numerator = measured - clean
+    span = shale - clean
+    if not (isfinite(numerator) and isfinite(span)):
+        # Finite opposite-signed operands can overflow during subtraction.
+        # Scale both differences by the same power of two BEFORE subtracting.
+        # The ordinary path retains the original precision for nearby values.
+        numerator = measured * 0.5 - clean * 0.5
+        span = shale * 0.5 - clean * 0.5
+    if span == 0.0:
+        raise ValueError("gamma-ray index overflows the calibrated reference span")
+    result = numerator / span
     if not isfinite(result):
         raise ValueError("gamma-ray index overflows the calibrated reference span")
     quality = (
