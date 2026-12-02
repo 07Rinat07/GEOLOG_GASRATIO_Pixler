@@ -584,3 +584,20 @@ def test_nonfinite_json_evidence_is_rejected_without_mutation_or_success_report(
     assert captured.out == ""
     assert "Non-finite JSON evidence constant" in captured.err
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("crash", [False, True])
+def test_archie_stale_context_evidence_preserves_exact_requested_profile(tmp_path, capsys, crash):
+    profile = "archie-stale-context"
+    _write_artifacts(tmp_path, profile=profile, mode="both", repetitions=1,
+                     statuses=["passed"] * 5 + ["native_crash" if crash else "passed"])
+    assert check_qt_replay_evidence.main([
+        "--artifact-dir", str(tmp_path), "--commit", SHA,
+        "--expected-profile", profile, "--expected-mode", "both",
+        "--expected-repetitions", "1",
+    ]) == int(crash)
+    report = json.loads(capsys.readouterr().out)
+    assert report["profile"] == profile
+    assert report["completed"] == report["expected"] == 6
+    assert report["native_crash_scenarios"] == (["combined"] if crash else [])
+    assert report["root_cause_confirmed"] is False

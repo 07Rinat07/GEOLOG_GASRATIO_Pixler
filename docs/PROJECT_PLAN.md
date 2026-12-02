@@ -1,3 +1,9 @@
+## Windows Qt #544 / P0 — воспроизведение stale-context Archie, 2 декабря 2026 (диагностика)
+
+- Post-merge main `9c87ff333b663ff2565e851180fe878bac3594d0`: [Release Gate 46827826789](https://github.com/07Rinat07/GEOLOG_GASRATIO_Pixler/actions/runs/46827826789), Quality job 143277189181, batch 168/753. После успешных `outside_interval` и `axis` вариант `dataset` теста `test_transient_archie_panel_discards_stale_source_or_context` аварийно завершился с 0xC0000005 в ViewBoxMenu.py:32 при создании MainWindow. PySide6/shiboken6 6.11.1, pyqtgraph 0.14.0, NumPy 2.3.4, Python 3.11.9. WER minidump отсутствует. Это повторяющийся симптом, а не доказательство конкретной причины.
+- Ручной профиль `archie-stale-context`: все пять исходных параметров в прежнем порядке, отдельно и в одном общем процессе. Четыре повтора — не более 24 детей по 150 секунд. Сохранить точные exit codes, логи, проверку evidence и существующий обязательный Release Gate. Никакого skip, xfail или дополнительной изоляции обязательного теста.
+- Windows: `python tools/replay_windows_qt_native.py --output-dir build/ci-artifacts/qt-archie-stale --profile archie-stale-context --mode both --repetitions 4`. Требуется реальный Windows replay и анализ нативного стека; даже зелёный повтор не закрывает [#544](https://github.com/07Rinat07/GEOLOG_GASRATIO_Pixler/issues/544). Слияние только после всех обязательных gates на exact main и PR HEAD.
+
 ## Windows Qt #544 — проверка параметров диагностического прогона, 30 ноября 2026 (на проверке)
 
 - Проверять артефакты не только по SHA и внутреннему плану, но и по независимо заданным profile/mode/repetitions. Согласованный отчёт другого сценария не подтверждает требуемый запуск.
