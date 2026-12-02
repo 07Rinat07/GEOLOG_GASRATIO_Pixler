@@ -1,6 +1,7 @@
 """Archie exact-row data-only contract, independent of GUI and real LAS."""
 from decimal import Decimal
 from math import nan
+import numpy as np
 import pytest
 
 from geoworkbench.services.gis_archie_profile import (
@@ -166,3 +167,31 @@ def test_normalized_md_validation_still_rejects_bad_axes(raw_depths):
     rows = tuple(ArchieInputRow(i, md, 0.2, 10.0) for i, md in enumerate(raw_depths))
     with pytest.raises(ValueError):
         _evaluate(rows)
+
+
+@pytest.mark.parametrize("md", (np.bool_(False), np.bool_(True)))
+def test_numpy_boolean_md_rejected_even_for_missing_row(md):
+    with pytest.raises(ValueError, match="Finite MD required"):
+        _evaluate((ArchieInputRow(0, md, None, None),))
+
+
+@pytest.mark.parametrize(("phi", "rt", "field"), (
+    (np.bool_(True), 10., "porosity_fraction"),
+    (0.2, np.bool_(True), "true_resistivity_ohm_m"),
+))
+def test_numpy_boolean_archie_input_is_invalid_not_an_estimate(phi, rt, field):
+    profile = _evaluate((ArchieInputRow(0, np.float64(100.), phi, rt),))
+    row, = profile.rows
+    assert row.md_m == 100.
+    assert row.status is ArchieRowStatus.INVALID_INPUT
+    assert row.estimate is None
+    assert row.issue == f"{field} must be a finite numeric measurement"
+
+
+@pytest.mark.parametrize("field", (
+    "formation_water_resistivity_ohm_m", "tortuosity_factor",
+    "cementation_exponent", "saturation_exponent",
+))
+def test_numpy_boolean_coefficients_rejected_even_when_all_rows_missing(field):
+    with pytest.raises(ValueError, match=f"{field} must be a finite numeric measurement"):
+        _evaluate((ArchieInputRow(0, 100., None, None),), **{field: np.bool_(True)})

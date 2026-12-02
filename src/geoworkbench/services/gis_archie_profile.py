@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from enum import Enum
 from math import isfinite
 
+import numpy as np
+
 from geoworkbench.services.petrophysical_reference_models import (
     PetrophysicalEstimate, archie_water_saturation,
 )
@@ -111,7 +113,7 @@ def evaluate_archie_rows(
         if row.sample_index <= previous_index:
             raise ValueError("Source row indices must be strictly increasing")
         previous_index = row.sample_index
-        if isinstance(row.md_m, bool):
+        if isinstance(row.md_m, (bool, np.bool_)):
             raise ValueError("Finite MD required")
         try:
             md = float(row.md_m)
