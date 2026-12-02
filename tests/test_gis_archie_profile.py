@@ -195,3 +195,17 @@ def test_numpy_boolean_archie_input_is_invalid_not_an_estimate(phi, rt, field):
 def test_numpy_boolean_coefficients_rejected_even_when_all_rows_missing(field):
     with pytest.raises(ValueError, match=f"{field} must be a finite numeric measurement"):
         _evaluate((ArchieInputRow(0, 100., None, None),), **{field: np.bool_(True)})
+
+
+@pytest.mark.parametrize("imaginary", (0., 2.))
+@pytest.mark.parametrize("make_complex", (complex, np.complex64, np.complex128))
+def test_complex_md_and_measurements_cannot_become_real_archie_rows(make_complex, imaginary):
+    md = make_complex(complex(100., imaginary))
+    with pytest.raises(ValueError, match="Finite MD required"):
+        _evaluate((ArchieInputRow(0, md, None, None),))
+    rt = make_complex(complex(10., imaginary))
+    profile = _evaluate((ArchieInputRow(0, 100., 0.2, rt),))
+    row, = profile.rows
+    assert row.status is ArchieRowStatus.INVALID_INPUT
+    assert row.estimate is None
+    assert row.issue == "true_resistivity_ohm_m must be a finite numeric measurement"

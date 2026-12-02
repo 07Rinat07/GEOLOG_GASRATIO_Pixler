@@ -235,3 +235,24 @@ def test_parameters_are_copied_and_descending_md_uses_exact_source_row():
     parameters["clean_reference_api"] = 50.0
     result = evaluate_gis_reference_sample(dataset, calibration, sample_index=0)
     assert result.md_m == 102.0 and result.estimate.value == pytest.approx(0.4)
+
+
+@pytest.mark.parametrize("make_complex", (complex, np.complex64, np.complex128))
+@pytest.mark.parametrize("imaginary", (0., 2.))
+def test_complex_calibration_values_and_md_are_rejected(make_complex, imaginary):
+    dataset = _dataset()
+    before = dataset.curves["selected"].values.copy()
+    top = make_complex(complex(100., imaginary))
+    with pytest.raises(ValueError, match="finite numeric value"):
+        _calibration(dataset, md_top_m=top)
+    with pytest.raises(ValueError, match="finite numeric value"):
+        _calibration(dataset, parameters={
+            "clean_reference_api": make_complex(complex(25., imaginary)),
+            "shale_reference_api": 125.,
+        })
+    from geoworkbench.services.gis_reference_calibration import evaluate_gis_reference_profile
+
+    calibration = _calibration(dataset)
+    with pytest.raises(ValueError, match="finite numeric value"):
+        evaluate_gis_reference_profile(dataset, calibration, md_top_m=top, md_base_m=102.)
+    np.testing.assert_array_equal(dataset.curves["selected"].values, before)

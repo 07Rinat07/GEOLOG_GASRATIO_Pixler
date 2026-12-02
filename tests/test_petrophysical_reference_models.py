@@ -217,3 +217,18 @@ def test_numpy_numeric_scalars_remain_valid_measurements():
     assert igr.value == pytest.approx(0.4)
     assert _archie(porosity_fraction=np.float64(0.2),
                    true_resistivity_ohm_m=np.int64(10)).value == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("make_complex", (complex, np.complex64, np.complex128))
+@pytest.mark.parametrize("imaginary", (0., 2.))
+def test_complex_scalars_never_become_real_petrophysical_measurements(make_complex, imaginary):
+    with pytest.raises(ValueError, match="gamma_api must be a finite numeric measurement"):
+        gamma_ray_index(gamma_api=make_complex(complex(65., imaginary)),
+                        clean_reference_api=25., shale_reference_api=125.)
+    with pytest.raises(ValueError, match="fluid_density_g_cm3 must be a finite numeric measurement"):
+        density_porosity(bulk_density_g_cm3=2.42, matrix_density_g_cm3=2.71,
+                         fluid_density_g_cm3=make_complex(complex(1., imaginary)))
+    with pytest.raises(ValueError, match="porosity_fraction must be a finite numeric measurement"):
+        _archie(porosity_fraction=make_complex(complex(0.2, imaginary)))
+    with pytest.raises(ValueError, match="saturation_exponent must be a finite numeric measurement"):
+        _archie(saturation_exponent=make_complex(complex(2., imaginary)))

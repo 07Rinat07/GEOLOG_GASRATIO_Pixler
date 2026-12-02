@@ -156,3 +156,14 @@ def test_live_source_changes_during_evaluation_are_rejected(monkeypatch, change)
     monkeypatch.setattr(module, "evaluate_archie_rows", changed)
     with pytest.raises(ValueError, match="changed"):
         _evaluate(dataset, md_top_m=100., md_base_m=100.)
+
+
+@pytest.mark.parametrize("field,real", (("md_top_m", 100.), ("md_base_m", 103.)))
+@pytest.mark.parametrize("imaginary", (0., 2.))
+@pytest.mark.parametrize("make_complex", (complex, np.complex64, np.complex128))
+def test_complex_interval_bounds_rejected_without_selecting_real_rows(field, real, imaginary, make_complex):
+    dataset = _dataset()
+    before = dataset.active_index.values.copy()
+    with pytest.raises(ValueError, match="Finite ordered metre-MD bounds required"):
+        _evaluate(dataset, **{field: make_complex(complex(real, imaginary))})
+    np.testing.assert_array_equal(dataset.active_index.values, before)
