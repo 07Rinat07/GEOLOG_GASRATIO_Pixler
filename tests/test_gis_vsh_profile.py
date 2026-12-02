@@ -118,3 +118,30 @@ def test_source_rechecked_after_interpretation(monkeypatch):
     monkeypatch.setattr(service, "evaluate_gis_reference_profile", changed)
     with pytest.raises(ValueError):
         _vsh(dataset, calibration)
+
+
+@pytest.mark.parametrize("descending", (False, True))
+def test_igr_and_linear_vsh_preserve_finite_ratio_with_extreme_reference_span(descending):
+    dataset = _dataset()
+    values = dataset.curves["selected"].values
+    values[:] = [0.0, np.nan, 1.5e308]
+    depths = dataset.active_index.values
+    if descending:
+        depths[:] = depths[::-1].copy()
+    before_values, before_depths = values.copy(), depths.copy()
+    calibration = _calibration(dataset, parameters={
+        "clean_reference_api": -1e308, "shale_reference_api": 1e308,
+    })
+    igr = evaluate_gis_reference_profile(dataset, calibration, md_top_m=100, md_base_m=102)
+    vsh = _vsh(dataset, calibration)
+    for profile in (igr, vsh):
+        first, missing, last = profile.rows
+        assert first.estimate is not None and first.estimate.value == pytest.approx(0.5)
+        assert first.estimate.quality is PetrophysicalQuality.VALID
+        assert missing.status is GisProfileRowStatus.MISSING_SOURCE and missing.estimate is None
+        assert last.estimate is not None and last.estimate.value == pytest.approx(1.25)
+        assert last.estimate.quality is PetrophysicalQuality.OUTSIDE_REFERENCE_RANGE
+        assert tuple(row.md_m for row in profile.rows) == tuple(depths)
+    assert dataset.curves["selected"].values is values and dataset.active_index.values is depths
+    np.testing.assert_array_equal(values, before_values)
+    np.testing.assert_array_equal(depths, before_depths)

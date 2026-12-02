@@ -150,3 +150,31 @@ def test_non_numeric_and_boolean_inputs_fail_closed() -> None:
             matrix_density_g_cm3=2.71,
             fluid_density_g_cm3=float("nan"),
         )
+
+
+@pytest.mark.parametrize(("gamma", "clean", "shale", "expected"), (
+    (0.0, -1e308, 1e308, 0.5),
+    (-1e308, -1e308, 1e308, 0.0),
+    (1e308, -1e308, 1e308, 1.0),
+    (1e308, -1e308, -5e307, 4.0),
+    (-1e308, 1e308, 1.5e308, -4.0),
+    (1.5e308, -1e308, 1e308, 1.25),
+))
+def test_igr_finite_ratio_survives_intermediate_subtraction_overflow(gamma, clean, shale, expected):
+    result = gamma_ray_index(
+        gamma_api=gamma, clean_reference_api=clean, shale_reference_api=shale,
+    )
+    assert result.value == pytest.approx(expected)
+    quality = (PetrophysicalQuality.VALID if 0 <= expected <= 1
+               else PetrophysicalQuality.OUTSIDE_REFERENCE_RANGE)
+    assert result.quality is quality
+    assert dict(result.parameters) == {
+        "gamma_api": gamma, "clean_reference_api": clean, "shale_reference_api": shale,
+    }
+
+
+def test_igr_rejects_genuinely_unrepresentable_ratio():
+    with pytest.raises(ValueError, match="overflows"):
+        gamma_ray_index(
+            gamma_api=1e308, clean_reference_api=0.0, shale_reference_api=1e-308,
+        )
