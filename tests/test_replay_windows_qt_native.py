@@ -56,7 +56,9 @@ def test_replay_plan_is_bounded_and_only_uses_known_selectors() -> None:
 
 def test_adaptive_geology_replays_exact_cases_alone_and_in_observed_order() -> None:
     assert replay_module.DEFAULT_PROFILE == "default"
-    assert set(replay_module.REPLAY_PROFILES) == {"default", ADAPTIVE_PROFILE, "workspace-focus"}
+    assert set(replay_module.REPLAY_PROFILES) == {
+        "default", ADAPTIVE_PROFILE, "workspace-focus", "archie-stale-context",
+    }
     assert replay_plan(1, "both", profile="default") == replay_plan(1, "both")
 
     plan = replay_plan(1, "both", profile=ADAPTIVE_PROFILE)
@@ -515,3 +517,36 @@ def test_atomic_result_replace_failure_preserves_last_complete_snapshot(
 
     assert report_path.read_text(encoding="utf-8") == previous
     assert list(tmp_path.glob(".results-*.tmp")) == []
+
+
+def test_archie_stale_context_replays_all_five_cases_and_preserves_native_crash(tmp_path):
+    # Main run 46827826789: outside_interval and axis passed before dataset crashed.
+    base = (
+        "tests/test_gis_archie_tablet_handoff.py::"
+        "test_transient_archie_panel_discards_stale_source_or_context"
+    )
+    selectors = tuple(f"{base}[{case}]" for case in (
+        "outside_interval", "axis", "dataset", "well", "layout",
+    ))
+    profile = "archie-stale-context"
+    plan = replay_plan(1, "both", profile=profile)
+    assert tuple(item[2] for item in plan[:-1]) == tuple((selector,) for selector in selectors)
+    assert plan[-1] == (1, "combined", selectors)
+    assert replay_plan(1, "isolated", profile=profile) == plan[:-1]
+    assert replay_plan(1, "sequence", profile=profile) == plan[-1:]
+    commands = []
+
+    def run(command, **kwargs):
+        commands.append(command[4:])
+        return subprocess.CompletedProcess(
+            command, 0xC0000005 if len(commands) == 6 else 0, stdout="child", stderr=""
+        )
+
+    assert not execute_replay(tmp_path, repetitions=1, mode="both", profile=profile, runner=run)
+    assert commands == [(selector,) for selector in selectors] + [selectors]
+    report = json.loads((tmp_path / "results.json").read_text(encoding="utf-8"))
+    assert report["profile"] == profile
+    assert report["completed"] == report["expected"] == 6
+    assert report["all_passed"] is False
+    assert [item["status"] for item in report["results"]] == ["passed"] * 5 + ["native_crash"]
+    assert report["results"][-1]["windows_exit_hex"] == "0xC0000005"

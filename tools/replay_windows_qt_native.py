@@ -79,6 +79,10 @@ WORKSPACE_FOCUS = (
     "tests/test_tablet_workspace_focus.py::"
     "test_tablet_workspace_focus_restores_chrome_and_keeps_form_editing"
 )
+ARCHIE_STALE_CONTEXT = (
+    "tests/test_gis_archie_tablet_handoff.py::"
+    "test_transient_archie_panel_discards_stale_source_or_context"
+)
 DEFAULT_PROFILE = "default"
 REPLAY_PROFILES = {
     DEFAULT_PROFILE: SCENARIOS,
@@ -93,6 +97,13 @@ REPLAY_PROFILES = {
         ("workspace-focus-ru", f"{WORKSPACE_FOCUS}[ru]"),
         ("workspace-focus-kk", f"{WORKSPACE_FOCUS}[kk]"),
         ("workspace-focus-en", f"{WORKSPACE_FOCUS}[en]"),
+    ),
+    "archie-stale-context": (
+        ("archie-outside-interval", f"{ARCHIE_STALE_CONTEXT}[outside_interval]"),
+        ("archie-axis", f"{ARCHIE_STALE_CONTEXT}[axis]"),
+        ("archie-dataset", f"{ARCHIE_STALE_CONTEXT}[dataset]"),
+        ("archie-well", f"{ARCHIE_STALE_CONTEXT}[well]"),
+        ("archie-layout", f"{ARCHIE_STALE_CONTEXT}[layout]"),
     ),
 }
 MODES = ("isolated", "sequence", "both")

@@ -1,3 +1,13 @@
+## Qt #544 — воспроизведение stale-context Archie (02.12.2026)
+
+Main Release Gate 46827826789 завершился с `0xC0000005` при создании MainWindow в третьем параметре теста stale-context Archie. Запустить на Windows с закреплённым окружением:
+
+```powershell
+.\.venv\Scripts\python.exe tools/replay_windows_qt_native.py --output-dir build/ci-artifacts/qt-archie-stale --profile archie-stale-context --mode both --repetitions 4
+```
+
+Профиль сравнивает все пять неизменённых сценариев отдельно и в общей последовательности: outside_interval, axis, dataset, well, layout. Максимум 24 дочерних процесса, 60 минут timeout-бюджета. Проверить native-runtime.json, results.json, verification.json (для workflow), дочерние журналы и WER minidump при наличии. Успешный повтор не устанавливает первопричину. Обязательный Release Gate и исходные тесты не изменены.
+
 ## WELL-04 — description/composition shared depth acceptance (21.11.2026)
 
 Run `python -m pytest -p no:cacheprovider tests/test_cuttings_composition_translation_readiness.py -q`.

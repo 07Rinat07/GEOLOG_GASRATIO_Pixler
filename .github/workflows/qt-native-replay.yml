@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: "Choose the default, adaptive geology or workspace focus sequence"
+        description: "Choose a fixed native-crash replay profile"
         required: true
         default: default
         type: choice
@@ -12,6 +12,7 @@ on:
           - default
           - adaptive-geology
           - workspace-focus
+          - archie-stale-context
       mode:
         description: "Run standalone selectors, a shared-process sequence, or both"
         required: true
