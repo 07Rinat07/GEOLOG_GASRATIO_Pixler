@@ -151,7 +151,11 @@ def evaluate_archie_rows(
             ))
         else:
             output.append(ArchieProfileRow(row.sample_index, md, ArchieRowStatus.ESTIMATED, estimate))
-    bounds = (min(rows[0].md_m, rows[-1].md_m), max(rows[0].md_m, rows[-1].md_m))
+    # Derive the interval from the same validated metre-MD values stored in
+    # the result. Legacy callers can supply float-convertible inputs; ordering
+    # the original objects can compare strings lexically or raise TypeError.
+    first_md, last_md = output[0].md_m, output[-1].md_m
+    bounds = (min(first_md, last_md), max(first_md, last_md))
     return ArchieProfile(
         method_id=ARCHIE_PROFILE_METHOD_ID,
         reviewer=reviewer.strip(),

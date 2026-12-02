@@ -1,4 +1,5 @@
 """Archie exact-row data-only contract, independent of GUI and real LAS."""
+from decimal import Decimal
 from math import nan
 import pytest
 
@@ -118,3 +119,50 @@ def test_missing_archie_input_identifies_unavailable_channel(phi, rt, issue):
     assert result.status is ArchieRowStatus.MISSING_INPUT
     assert result.estimate is None
     assert result.issue == issue
+
+
+@pytest.mark.parametrize(("raw_depths", "expected"), (
+    (("9.25", "10.125", "100.5"), (9.25, 10.125, 100.5)),
+    (("100.5", "10.125", "9.25"), (100.5, 10.125, 9.25)),
+    ((Decimal("9.25"), 10, "100.5"), (9.25, 10.0, 100.5)),
+    (("100.5", 10, Decimal("9.25")), (100.5, 10.0, 9.25)),
+))
+def test_profile_bounds_use_validated_md_even_with_mixed_legacy_inputs(raw_depths, expected):
+    rows = (
+        ArchieInputRow(2, raw_depths[0], None, 10.0),
+        ArchieInputRow(3, raw_depths[1], 0.2, 10.0),
+        ArchieInputRow(4, raw_depths[2], 0.2, -1.0),
+    )
+    profile = _evaluate(rows)
+    assert profile.md_bounds == (min(expected), max(expected))
+    assert all(type(md) is float for md in profile.md_bounds)
+    assert tuple(row.md_m for row in profile.rows) == expected
+    assert tuple(row.sample_index for row in profile.rows) == (2, 3, 4)
+    assert tuple(row.status for row in profile.rows) == (
+        ArchieRowStatus.MISSING_INPUT, ArchieRowStatus.ESTIMATED, ArchieRowStatus.INVALID_INPUT,
+    )
+    assert profile.rows[1].estimate.value == pytest.approx(0.5)
+    assert tuple(row.md_m for row in rows) == raw_depths
+
+
+@pytest.mark.parametrize("raw_md", ("123.125", Decimal("123.125")))
+def test_single_missing_row_has_numeric_exact_md_bounds(raw_md):
+    profile = _evaluate((ArchieInputRow(7, raw_md, None, None),))
+    assert profile.md_bounds == (123.125, 123.125)
+    assert all(type(md) is float for md in profile.md_bounds)
+    assert profile.rows[0].md_m == 123.125
+    assert profile.rows[0].status is ArchieRowStatus.MISSING_INPUT
+
+
+@pytest.mark.parametrize("raw_depths", (
+    ("9.25", Decimal("9.25")),
+    ("9.25", 100, "10.125"),
+    ("9.25", "nan"),
+    ("9.25", "inf"),
+    ("9.25", "invalid"),
+    ("9.25", True),
+))
+def test_normalized_md_validation_still_rejects_bad_axes(raw_depths):
+    rows = tuple(ArchieInputRow(i, md, 0.2, 10.0) for i, md in enumerate(raw_depths))
+    with pytest.raises(ValueError):
+        _evaluate(rows)
