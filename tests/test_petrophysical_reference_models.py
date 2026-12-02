@@ -3,6 +3,7 @@
 from dataclasses import FrozenInstanceError
 from math import inf, nan, sqrt
 
+import numpy as np
 import pytest
 
 from geoworkbench.services.petrophysical_reference_models import (
@@ -178,3 +179,41 @@ def test_igr_rejects_genuinely_unrepresentable_ratio():
         gamma_ray_index(
             gamma_api=1e308, clean_reference_api=0.0, shale_reference_api=1e-308,
         )
+
+
+@pytest.mark.parametrize("value", (np.bool_(True), np.bool_(False)))
+@pytest.mark.parametrize(("method", "params", "field"), (
+    (gamma_ray_index, {"gamma_api": 65., "clean_reference_api": 25.,
+                       "shale_reference_api": 125.}, "gamma_api"),
+    (gamma_ray_index, {"gamma_api": 65., "clean_reference_api": 25.,
+                       "shale_reference_api": 125.}, "clean_reference_api"),
+    (gamma_ray_index, {"gamma_api": 0.5, "clean_reference_api": -1.,
+                       "shale_reference_api": 125.}, "shale_reference_api"),
+    (density_porosity, {"bulk_density_g_cm3": 2.42, "matrix_density_g_cm3": 2.71,
+                        "fluid_density_g_cm3": 0.5}, "bulk_density_g_cm3"),
+    (density_porosity, {"bulk_density_g_cm3": 0.8, "matrix_density_g_cm3": 2.71,
+                        "fluid_density_g_cm3": 0.5}, "matrix_density_g_cm3"),
+    (density_porosity, {"bulk_density_g_cm3": 2.42, "matrix_density_g_cm3": 2.71,
+                        "fluid_density_g_cm3": 0.5}, "fluid_density_g_cm3"),
+))
+def test_numpy_boolean_is_not_a_scalar_measurement(method, params, field, value):
+    with pytest.raises(ValueError, match=f"{field} must be a finite numeric measurement"):
+        method(**{**params, field: value})
+
+
+@pytest.mark.parametrize("field", (
+    "porosity_fraction", "true_resistivity_ohm_m", "formation_water_resistivity_ohm_m",
+    "tortuosity_factor", "cementation_exponent", "saturation_exponent",
+))
+@pytest.mark.parametrize("value", (np.bool_(True), np.bool_(False)))
+def test_archie_rejects_numpy_boolean_in_each_parameter(field, value):
+    with pytest.raises(ValueError, match=f"{field} must be a finite numeric measurement"):
+        _archie(**{field: value})
+
+
+def test_numpy_numeric_scalars_remain_valid_measurements():
+    igr = gamma_ray_index(gamma_api=np.float64(65), clean_reference_api=np.int64(25),
+                          shale_reference_api=np.float32(125))
+    assert igr.value == pytest.approx(0.4)
+    assert _archie(porosity_fraction=np.float64(0.2),
+                   true_resistivity_ohm_m=np.int64(10)).value == pytest.approx(0.5)

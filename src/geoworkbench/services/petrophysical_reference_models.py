@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from enum import Enum
 from math import exp, isfinite, log
 
+import numpy as np
+
 
 class PetrophysicalQuality(str, Enum):
     VALID = "valid"
@@ -161,7 +163,7 @@ def archie_water_saturation(
 
 
 def _finite(name: str, raw: float) -> float:
-    if isinstance(raw, bool):
+    if isinstance(raw, (bool, np.bool_)):
         raise ValueError(f"{name} must be a finite numeric measurement")
     try:
         value = float(raw)
