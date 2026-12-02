@@ -80,7 +80,10 @@ def evaluate_gis_archie_sources(
         raise ValueError("Positive integer row budget required")
     if dataset.kind is not DatasetKind.GIS:
         raise ValueError("Only a native GIS dataset is eligible; no implicit external alignment")
-    if isinstance(md_top_m, (bool, np.bool_)) or isinstance(md_base_m, (bool, np.bool_)):
+    if any(
+        isinstance(value, (bool, np.bool_, complex, np.complexfloating))
+        for value in (md_top_m, md_base_m)
+    ):
         raise ValueError("Finite ordered metre-MD bounds required")
     try:
         top, base = float(md_top_m), float(md_base_m)

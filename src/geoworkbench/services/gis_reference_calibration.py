@@ -293,7 +293,7 @@ def _array_digest(samples: np.ndarray) -> str:
 
 
 def _finite(value: float) -> float:
-    if isinstance(value, (bool, np.bool_)):
+    if isinstance(value, (bool, np.bool_, complex, np.complexfloating)):
         raise ValueError("A finite numeric value is required")
     try:
         result = float(value)

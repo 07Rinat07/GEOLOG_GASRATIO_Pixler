@@ -163,7 +163,9 @@ def archie_water_saturation(
 
 
 def _finite(name: str, raw: float) -> float:
-    if isinstance(raw, (bool, np.bool_)):
+    # NumPy complex scalars may discard the imaginary component in float().
+    # A real-valued physical measurement must never be inferred that way.
+    if isinstance(raw, (bool, np.bool_, complex, np.complexfloating)):
         raise ValueError(f"{name} must be a finite numeric measurement")
     try:
         value = float(raw)
