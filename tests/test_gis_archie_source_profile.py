@@ -195,3 +195,14 @@ def test_active_axis_removed_during_evaluation_is_rejected(monkeypatch):
     monkeypatch.setattr(module, "evaluate_archie_rows", changed)
     with pytest.raises(ValueError, match="sources changed during evaluation"):
         _evaluate(dataset)
+
+
+@pytest.mark.parametrize("key", ("phi", "rt"))
+def test_archie_rejects_selected_identity_duplicated_by_unselected_curve(key):
+    dataset = _dataset()
+    source = dataset.curves[key]
+    before = source.values.copy()
+    dataset.curves["duplicate"] = replace(source, values=source.values.copy())
+    with pytest.raises(ValueError, match="unresolved GIS inventory issues"):
+        _evaluate(dataset)
+    np.testing.assert_array_equal(source.values, before)

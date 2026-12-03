@@ -222,6 +222,17 @@ def inventory_gis_inputs(
     if numeric_axis and depths.size > 1 and finite_axis and not ordered_axis:
         axis_issues.append("ambiguous_depth_order")
 
+    # Curve IDs identify provenance beyond the dictionary key. Mark every
+    # occurrence of an ambiguous ID, including native GIS sources.
+    seen_ids: set[str] = set()
+    duplicate_ids: set[str] = set()
+    for curve in dataset.curves.values():
+        _check_inventory_cancel(cancelled)
+        curve_id = curve.metadata.curve_id
+        if curve_id in seen_ids:
+            duplicate_ids.add(curve_id)
+        seen_ids.add(curve_id)
+
     uoms = default_uom_dictionary()
     rows: list[GisCurveInput] = []
     for key, curve in dataset.curves.items():
@@ -233,6 +244,8 @@ def inventory_gis_inputs(
             issues.append("external_source_unverified")
         if not metadata.curve_id.strip():
             issues.append("missing_curve_id")
+        elif metadata.curve_id in duplicate_ids:
+            issues.append("duplicate_curve_id")
         family = binding.family if binding is not None else None
         expected = _FAMILIES.get(family or "")
         if binding is None or not binding.resolved:
