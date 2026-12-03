@@ -117,6 +117,14 @@ def create_gis_reference_calibration(
     source = review_gis_reference_input(dataset, method_id=method_id, curve_key=curve_key)
     if not source.ready_for_calibration:
         raise ValueError("GIS source review failed: " + ", ".join(source.issues))
+    # Capture the reviewed source before validating parameters. Binding only
+    # after that work could silently accept a different set of measurements.
+    axis = dataset.active_index
+    depths = axis.values
+    values = dataset.curves[curve_key].values
+    axis_signature = _axis_source_signature(axis)
+    depth_digest = _array_digest(depths)
+    values_digest = _array_digest(values)
     bounds = (_finite(md_top_m), _finite(md_base_m))
     if bounds[0] > bounds[1]:
         raise ValueError("Calibration MD bounds must be ordered")
@@ -130,15 +138,16 @@ def create_gis_reference_calibration(
     # Delegate physical parameter constraints to the existing scalar methods.
     reference_key = "clean_reference_api" if method_id == "igr-linear-1" else "matrix_density_g_cm3"
     _estimate(method_id, normalized, normalized[reference_key])
-    return GisReferenceCalibration(
+    calibration = GisReferenceCalibration(
         calibration_id=_text(calibration_id), tool_id=_text(tool_id),
         reviewer=_text(reviewer), applicability_reference=_text(applicability_reference),
         md_bounds=bounds, parameters=tuple(sorted(normalized.items())), source=source,
-        _axis_signature=_axis_source_signature(dataset.active_index),
-        _depths=ref(dataset.active_index.values), _values=ref(dataset.curves[curve_key].values),
-        _depth_sha256=_array_digest(dataset.active_index.values),
-        _values_sha256=_array_digest(dataset.curves[curve_key].values),
+        _axis_signature=axis_signature,
+        _depths=ref(depths), _values=ref(values),
+        _depth_sha256=depth_digest, _values_sha256=values_digest,
     )
+    validate_gis_reference_calibration(dataset, calibration)
+    return calibration
 
 
 def evaluate_gis_reference_sample(
