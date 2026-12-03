@@ -161,6 +161,9 @@ def evaluate_gis_reference_sample(
     if not calibration.md_bounds[0] <= md <= calibration.md_bounds[1]:
         raise ValueError("Source sample is outside calibration MD scope")
     estimate = _estimate(source.method_id, dict(calibration.parameters), value)
+    # A calculation may outlive its reviewed source. Match the interval
+    # evaluator's post-calculation check before publishing a single sample.
+    validate_gis_reference_calibration(dataset, calibration)
     return CalibratedGisSample(calibration, sample_index, md, value, estimate)
 
 

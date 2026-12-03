@@ -51,6 +51,8 @@ def review_gis_reference_input(
     if not isinstance(curve_key, str) or not curve_key.strip():
         raise ValueError("An explicit curve key is required")
     family, unit = _SOURCE_REQUIREMENTS[method_id]
+    if dataset.active_index_id is None or dataset.active_index_id not in dataset.indexes:
+        raise ValueError("Active GIS MD axis is unavailable")
     inventory = inventory_gis_inputs(dataset)
     curve = next((row for row in inventory.curves if row.curve_key == curve_key), None)
     issues = [f"axis:{issue}" for issue in inventory.axis_issues]
