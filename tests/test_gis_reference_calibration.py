@@ -256,3 +256,62 @@ def test_complex_calibration_values_and_md_are_rejected(make_complex, imaginary)
     with pytest.raises(ValueError, match="finite numeric value"):
         evaluate_gis_reference_profile(dataset, calibration, md_top_m=top, md_base_m=102.)
     np.testing.assert_array_equal(dataset.curves["selected"].values, before)
+
+
+@pytest.mark.parametrize("density", (False, True))
+@pytest.mark.parametrize("change", ("removed", "unknown", "none"))
+def test_missing_active_md_blocks_calibration_and_existing_results(density, change):
+    from geoworkbench.services.gis_reference_calibration import (
+        evaluate_gis_reference_profile, validate_gis_reference_calibration,
+    )
+
+    dataset = _dataset(density)
+    calibration = _calibration(dataset, density)
+    if change == "removed":
+        dataset.indexes.pop(dataset.active_index.index_id)
+    elif change == "unknown":
+        dataset.active_index_id = "missing"
+    else:
+        dataset.active_index_id = None
+    with pytest.raises(ValueError, match="MD axis is unavailable"):
+        _calibration(dataset, density)
+    with pytest.raises(ValueError, match="MD axis is unavailable"):
+        validate_gis_reference_calibration(dataset, calibration)
+    with pytest.raises(ValueError, match="MD axis is unavailable"):
+        evaluate_gis_reference_sample(dataset, calibration, sample_index=0)
+    with pytest.raises(ValueError, match="MD axis is unavailable"):
+        evaluate_gis_reference_profile(
+            dataset, calibration, md_top_m=100., md_base_m=102.,
+        )
+
+
+@pytest.mark.parametrize("density", (False, True))
+@pytest.mark.parametrize("change, message", (
+    ("selected_value", "curve sample values changed"),
+    ("outside_row", "curve sample values changed"),
+    ("replaced_array", "source arrays were replaced"),
+    ("removed_axis", "MD axis is unavailable"),
+))
+def test_single_sample_rejects_source_changed_during_calculation(monkeypatch, density, change, message):
+    from geoworkbench.services import gis_reference_calibration as module
+
+    dataset = _dataset(density)
+    calibration = _calibration(dataset, density)
+    estimate = module._estimate
+
+    def changed(*args, **kwargs):
+        result = estimate(*args, **kwargs)
+        curve = dataset.curves["selected"]
+        if change == "selected_value":
+            curve.values[0] += 0.1
+        elif change == "outside_row":
+            curve.values[2] += 0.1
+        elif change == "replaced_array":
+            curve.values = curve.values.copy()
+        else:
+            dataset.indexes.pop(dataset.active_index.index_id)
+        return result
+
+    monkeypatch.setattr(module, "_estimate", changed)
+    with pytest.raises(ValueError, match=message):
+        evaluate_gis_reference_sample(dataset, calibration, sample_index=0)

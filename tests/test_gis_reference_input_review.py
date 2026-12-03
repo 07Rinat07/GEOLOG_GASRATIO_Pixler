@@ -148,3 +148,18 @@ def test_real_las_density_unit_is_rejected_without_guessing_or_source_changes(pa
     assert source.read_bytes() == imported.source_document.to_bytes() == original
     for key, values in before.items():
         np.testing.assert_array_equal(dataset.curves[key].values, values)
+
+
+@pytest.mark.parametrize("mnemonic,unit,method", (
+    ("GR", "API", "igr-linear-1"),
+    ("RHOB", "g/cm3", "density-porosity-1"),
+))
+def test_reference_review_rejects_removed_active_md_axis(mnemonic, unit, method):
+    dataset = _dataset(mnemonic, unit)
+    original = dataset.curves["selected"].values.copy()
+    axis_id = dataset.active_index.index_id
+    dataset.indexes.pop(axis_id)
+    assert dataset.active_index_id == axis_id
+    with pytest.raises(ValueError, match="MD axis is unavailable"):
+        _review(dataset, method)
+    np.testing.assert_array_equal(dataset.curves["selected"].values, original)
