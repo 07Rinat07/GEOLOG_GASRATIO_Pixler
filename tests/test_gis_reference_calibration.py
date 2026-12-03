@@ -333,3 +333,46 @@ def test_duplicate_curve_identity_blocks_new_and_existing_reference_calibration(
     with pytest.raises(ValueError, match="stale"):
         evaluate_gis_reference_profile(dataset, calibration, md_top_m=100., md_base_m=102.)
     np.testing.assert_array_equal(selected.values, before)
+
+
+@pytest.mark.parametrize("density", (False, True))
+@pytest.mark.parametrize("change,message", (
+    ("values", "curve sample values changed"),
+    ("depths", "MD coordinates changed"),
+    ("array", "source arrays were replaced"),
+    ("evidence", "MD axis evidence changed"),
+    ("removed_axis", "MD axis is unavailable"),
+    ("removed_curve", "stale"),
+    ("duplicate", "stale"),
+))
+def test_new_calibration_rejects_source_changed_during_parameter_validation(
+    monkeypatch, density, change, message,
+):
+    from geoworkbench.services import gis_reference_calibration as module
+
+    dataset = _dataset(density)
+    estimate = module._estimate
+
+    def changed(*args, **kwargs):
+        result = estimate(*args, **kwargs)
+        if change == "values":
+            dataset.curves["selected"].values[0] += 0.1
+        elif change == "depths":
+            dataset.active_index.values[1] += 0.1
+        elif change == "array":
+            curve = dataset.curves["selected"]
+            curve.values = curve.values.copy()
+        elif change == "evidence":
+            dataset.active_index.evidence = ("changed evidence",)
+        elif change == "removed_axis":
+            dataset.indexes.pop(dataset.active_index.index_id)
+        elif change == "removed_curve":
+            dataset.curves.pop("selected")
+        else:
+            curve = dataset.curves["selected"]
+            dataset.curves["duplicate"] = replace(curve, values=curve.values.copy())
+        return result
+
+    monkeypatch.setattr(module, "_estimate", changed)
+    with pytest.raises(ValueError, match=message):
+        _calibration(dataset, density)
