@@ -73,6 +73,7 @@ def seal_archie_tablet_source(
     porosity_curve_key: str,
     resistivity_curve_key: str,
     row_index: int,
+    max_rows: int = 10_000,
 ) -> ArchieTabletSourceSeal:
     """Bind one *existing* reviewed Archie profile to its exact live GIS rows.
 
@@ -80,7 +81,11 @@ def seal_archie_tablet_source(
     GIS Archie source adapter. This guard checks the available model metadata,
     all row depths, computed input provenance and source fingerprint. It does
     not accept input text as proof of physical reservoir-model applicability.
+    A larger interval requires an explicit caller budget, as in the source
+    evaluator. The default remains bounded for the interactive handoff.
     """
+    if type(max_rows) is not int or max_rows < 1:
+        raise ValueError("Positive integer row budget required")
     if (
         dataset.kind is not DatasetKind.GIS or not isinstance(profile, ArchieProfile)
         or profile.method_id != ARCHIE_PROFILE_METHOD_ID
@@ -95,6 +100,8 @@ def seal_archie_tablet_source(
         ))
     ):
         raise ValueError("Explicit reviewed Archie source and row required")
+    if len(profile.rows) > max_rows:
+        raise ValueError("Archie profile exceeds row budget without truncation")
     try:
         before = _live_signature(dataset, porosity_curve_key, resistivity_curve_key)
         inventory = inventory_gis_inputs(dataset)
@@ -173,6 +180,7 @@ def seal_archie_tablet_source(
             tortuosity_factor=coeffs.tortuosity_factor,
             cementation_exponent=coeffs.cementation_exponent,
             saturation_exponent=coeffs.saturation_exponent,
+            max_rows=max_rows,
         )
         if (
             profile.rows != expected.rows
