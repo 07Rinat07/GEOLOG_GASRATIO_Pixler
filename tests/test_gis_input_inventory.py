@@ -287,3 +287,21 @@ def test_inventory_cancel_stops_between_large_curve_chunks(monkeypatch):
     assert started and len(curve_polls) == 2
     assert dataset.curves["GR"].values is values
     assert dataset.active_index.values is depths
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+def test_duplicate_curve_ids_flag_all_occurrences_without_losing_sample_counts(reverse):
+    dataset = _dataset()
+    first = dataset.curves["GR"]
+    second = replace(first, values=np.array([15., 20., 25.]))
+    independent = replace(first, metadata=replace(first.metadata, curve_id="independent"))
+    entries = [("GR", first), ("other", second), ("independent", independent)]
+    dataset.curves = dict(reversed(entries) if reverse else entries)
+    before = {key: curve.values.copy() for key, curve in dataset.curves.items()}
+    rows = {row.curve_key: row for row in inventory_gis_inputs(dataset).curves}
+    assert rows["GR"].issues == rows["other"].issues == ("duplicate_curve_id",)
+    assert rows["GR"].finite_sample_count == 2
+    assert rows["other"].finite_sample_count == 3
+    assert rows["independent"].issues == ()
+    for key, curve in dataset.curves.items():
+        np.testing.assert_array_equal(curve.values, before[key])

@@ -315,3 +315,21 @@ def test_single_sample_rejects_source_changed_during_calculation(monkeypatch, de
     monkeypatch.setattr(module, "_estimate", changed)
     with pytest.raises(ValueError, match=message):
         evaluate_gis_reference_sample(dataset, calibration, sample_index=0)
+
+
+@pytest.mark.parametrize("density", (False, True))
+def test_duplicate_curve_identity_blocks_new_and_existing_reference_calibration(density):
+    from geoworkbench.services.gis_reference_calibration import evaluate_gis_reference_profile
+
+    dataset = _dataset(density)
+    calibration = _calibration(dataset, density)
+    selected = dataset.curves["selected"]
+    before = selected.values.copy()
+    dataset.curves["duplicate"] = replace(selected, values=selected.values.copy())
+    with pytest.raises(ValueError, match="duplicate_curve_id"):
+        _calibration(dataset, density)
+    with pytest.raises(ValueError, match="stale"):
+        evaluate_gis_reference_sample(dataset, calibration, sample_index=0)
+    with pytest.raises(ValueError, match="stale"):
+        evaluate_gis_reference_profile(dataset, calibration, md_top_m=100., md_base_m=102.)
+    np.testing.assert_array_equal(selected.values, before)
