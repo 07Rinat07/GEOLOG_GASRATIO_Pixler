@@ -249,3 +249,80 @@ def test_source_and_seal_do_not_treat_scaled_units_as_equivalent(phi_unit, rt_un
             dataset, previously_calculated, porosity_curve_key="phi",
             resistivity_curve_key="rt", row_index=0,
         )
+
+
+@pytest.mark.parametrize("budget", (0, -1, True, np.bool_(True), 4.0, None))
+def test_seal_rejects_invalid_row_budget(budget):
+    dataset = _dataset()
+    profile = _evaluate(dataset)
+    with pytest.raises(ValueError, match="Positive integer row budget"):
+        seal_archie_tablet_source(
+            dataset, profile, porosity_curve_key="phi",
+            resistivity_curve_key="rt", row_index=0, max_rows=budget,
+        )
+
+
+def test_seal_respects_explicit_smaller_budget_without_truncation():
+    dataset = _dataset()
+    profile = _evaluate(dataset)
+    with pytest.raises(ValueError, match="exceeds row budget"):
+        seal_archie_tablet_source(
+            dataset, profile, porosity_curve_key="phi",
+            resistivity_curve_key="rt", row_index=0, max_rows=3,
+        )
+    seal = seal_archie_tablet_source(
+        dataset, profile, porosity_curve_key="phi",
+        resistivity_curve_key="rt", row_index=3, max_rows=4,
+    )
+    assert seal.is_current(dataset) and seal.profile is profile
+
+
+@pytest.mark.parametrize("descending", (False, True))
+def test_large_explicit_archie_budget_preserves_exact_rows_and_qc(descending):
+    from geoworkbench.domain.models import Dataset
+    from geoworkbench.services.gis_archie_profile import ArchieRowStatus
+
+    count = 10_001
+    template = _dataset()
+    depths = 100. + np.arange(count, dtype=float) * 0.1
+    if descending:
+        depths = depths[::-1].copy()
+    phi = np.full(count, 0.2)
+    rt = np.full(count, 10.)
+    phi[1] = np.nan
+    rt[-1] = -1.
+    curves = {
+        key: replace(template.curves[key], values=values)
+        for key, values in (("phi", phi), ("rt", rt))
+    }
+    dataset = Dataset(
+        template.dataset_id, template.name, template.kind, template.depth_domain,
+        depths, curves=curves,
+    )
+    original = tuple(array.copy() for array in (
+        dataset.active_index.values, dataset.curves["phi"].values, dataset.curves["rt"].values,
+    ))
+    profile = _evaluate(
+        dataset, md_top_m=100., md_base_m=1100., max_rows=count,
+    )
+    assert len(profile.rows) == count
+    assert profile.rows[1].status is ArchieRowStatus.MISSING_INPUT
+    assert profile.rows[-1].status is ArchieRowStatus.INVALID_INPUT
+    assert profile.rows[0].estimate.value == pytest.approx(0.5)
+    with pytest.raises(ValueError, match="exceeds row budget"):
+        seal_archie_tablet_source(
+            dataset, profile, porosity_curve_key="phi", resistivity_curve_key="rt",
+            row_index=count - 1,
+        )
+    seal = seal_archie_tablet_source(
+        dataset, profile, porosity_curve_key="phi", resistivity_curve_key="rt",
+        row_index=count - 1, max_rows=count,
+    )
+    assert seal.profile is profile and seal.is_current(dataset)
+    assert seal.profile.rows[seal.row_index].sample_index == count - 1
+    for actual, expected in zip((
+        dataset.active_index.values, dataset.curves["phi"].values, dataset.curves["rt"].values,
+    ), original, strict=True):
+        np.testing.assert_array_equal(actual, expected)
+    dataset.curves["rt"].values[0] = 20.
+    assert not seal.is_current(dataset)
