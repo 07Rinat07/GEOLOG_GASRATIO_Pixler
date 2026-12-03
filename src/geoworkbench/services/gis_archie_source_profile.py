@@ -91,6 +91,8 @@ def evaluate_gis_archie_sources(
         raise ValueError("Finite ordered metre-MD bounds required") from exc
     if not isfinite(top) or not isfinite(base) or top > base:
         raise ValueError("Finite ordered metre-MD bounds required")
+    if dataset.active_index_id is None or dataset.active_index_id not in dataset.indexes:
+        raise ValueError("Active Archie GIS MD axis is unavailable")
     before = inventory_gis_inputs(dataset)
     if before.axis_issues:
         raise ValueError("GIS MD axis is ineligible: " + ", ".join(before.axis_issues))
@@ -159,7 +161,9 @@ def evaluate_gis_archie_sources(
     # Recheck metadata, provenance and actual bytes; fail rather than publish
     # a result from a source mutated while the computation was in progress.
     if (
-        dataset.active_index.values is not axis
+        dataset.active_index_id is None
+        or dataset.active_index_id not in dataset.indexes
+        or dataset.active_index.values is not axis
         or porosity_curve_key not in dataset.curves
         or resistivity_curve_key not in dataset.curves
         or dataset.curves[porosity_curve_key].values is not phi

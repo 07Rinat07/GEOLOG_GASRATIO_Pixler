@@ -326,3 +326,43 @@ def test_large_explicit_archie_budget_preserves_exact_rows_and_qc(descending):
         np.testing.assert_array_equal(actual, expected)
     dataset.curves["rt"].values[0] = 20.
     assert not seal.is_current(dataset)
+
+
+def test_removed_active_axis_invalidates_existing_seal_and_prevents_new_seal():
+    dataset = _dataset()
+    profile = _evaluate(dataset)
+    seal = seal_archie_tablet_source(
+        dataset, profile, porosity_curve_key="phi",
+        resistivity_curve_key="rt", row_index=0,
+    )
+    assert seal.is_current(dataset)
+    axis_id = dataset.active_index.index_id
+    dataset.indexes.pop(axis_id)
+    assert dataset.active_index_id == axis_id
+    assert not seal.is_current(dataset)
+    with pytest.raises(ValueError, match="MD axis is unavailable"):
+        seal_archie_tablet_source(
+            dataset, profile, porosity_curve_key="phi",
+            resistivity_curve_key="rt", row_index=0,
+        )
+
+
+def test_active_axis_removed_during_sealing_is_rejected(monkeypatch):
+    from geoworkbench.services import gis_archie_handoff as module
+
+    dataset = _dataset()
+    profile = _evaluate(dataset)
+    axis_id = dataset.active_index.index_id
+    evaluate = module.evaluate_archie_rows
+
+    def changed(*args, **kwargs):
+        result = evaluate(*args, **kwargs)
+        dataset.indexes.pop(axis_id)
+        return result
+
+    monkeypatch.setattr(module, "evaluate_archie_rows", changed)
+    with pytest.raises(ValueError, match="MD axis is unavailable"):
+        seal_archie_tablet_source(
+            dataset, profile, porosity_curve_key="phi",
+            resistivity_curve_key="rt", row_index=0,
+        )
