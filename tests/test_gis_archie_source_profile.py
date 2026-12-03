@@ -167,3 +167,31 @@ def test_complex_interval_bounds_rejected_without_selecting_real_rows(field, rea
     with pytest.raises(ValueError, match="Finite ordered metre-MD bounds required"):
         _evaluate(dataset, **{field: make_complex(complex(real, imaginary))})
     np.testing.assert_array_equal(dataset.active_index.values, before)
+
+
+@pytest.mark.parametrize("change", ("removed", "unknown", "none"))
+def test_unavailable_active_axis_prevents_archie_evaluation(change):
+    dataset = _dataset()
+    if change == "removed":
+        dataset.indexes.pop(dataset.active_index.index_id)
+    elif change == "unknown":
+        dataset.active_index_id = "missing"
+    else:
+        dataset.active_index_id = None
+    with pytest.raises(ValueError, match="MD axis is unavailable"):
+        _evaluate(dataset)
+
+
+def test_active_axis_removed_during_evaluation_is_rejected(monkeypatch):
+    dataset = _dataset()
+    axis_id = dataset.active_index.index_id
+    evaluate = module.evaluate_archie_rows
+
+    def changed(*args, **kwargs):
+        result = evaluate(*args, **kwargs)
+        dataset.indexes.pop(axis_id)
+        return result
+
+    monkeypatch.setattr(module, "evaluate_archie_rows", changed)
+    with pytest.raises(ValueError, match="sources changed during evaluation"):
+        _evaluate(dataset)

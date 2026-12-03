@@ -22,6 +22,8 @@ def _live_signature(
     dataset: Dataset, porosity_curve_key: str, resistivity_curve_key: str,
 ) -> tuple[object, ...]:
     """Full-array and identity signature; no nearest-row or cross-dataset join."""
+    if dataset.active_index_id is None or dataset.active_index_id not in dataset.indexes:
+        raise ValueError("Active Archie GIS MD axis is unavailable")
     axis = dataset.active_index
     phi = dataset.curves[porosity_curve_key]
     rt = dataset.curves[resistivity_curve_key]
