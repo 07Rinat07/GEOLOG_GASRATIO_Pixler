@@ -149,3 +149,41 @@ def test_profile_validates_source_twice_not_once_per_row(monkeypatch):
     monkeypatch.setattr(service, "validate_gis_reference_calibration", counted)
     result = evaluate_gis_reference_profile(dataset, calibration, md_top_m=100, md_base_m=102)
     assert result.sample_count == 3 and calls == [calibration, calibration]
+
+
+@pytest.mark.parametrize("density", (False, True))
+@pytest.mark.parametrize("change,message", (
+    ("removed_axis", "MD axis is unavailable"),
+    ("removed_curve", "stale"),
+    ("replaced_curve_array", "source arrays were replaced"),
+    ("edited_md", "MD coordinates changed"),
+))
+def test_profile_rejects_source_removed_or_changed_during_parameter_validation(
+    monkeypatch, density, change, message,
+):
+    dataset = _dataset(density)
+    calibration = _calibration(dataset, density)
+    estimate = service._estimate
+    calls = []
+
+    def changed(method, parameters, value):
+        result = estimate(method, parameters, value)
+        calls.append(value)
+        if len(calls) == 1:
+            if change == "removed_axis":
+                dataset.indexes.pop(dataset.active_index.index_id)
+            elif change == "removed_curve":
+                dataset.curves.pop("selected")
+            elif change == "replaced_curve_array":
+                curve = dataset.curves["selected"]
+                curve.values = curve.values.copy()
+            else:
+                dataset.active_index.values[1] += 0.1
+        return result
+
+    monkeypatch.setattr(service, "_estimate", changed)
+    with pytest.raises(ValueError, match=message):
+        evaluate_gis_reference_profile(
+            dataset, calibration, md_top_m=100, md_base_m=102,
+        )
+    assert calls
