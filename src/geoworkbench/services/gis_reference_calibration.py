@@ -205,7 +205,6 @@ def evaluate_gis_reference_profile(
     reference_key = (
         "clean_reference_api" if source.method_id == "igr-linear-1" else "matrix_density_g_cm3"
     )
-    _estimate(source.method_id, parameters, parameters[reference_key])
     depths = dataset.active_index.values
     values = dataset.curves[source.curve_key].values
     # The validated metre-MD axis is strictly monotonic. Search its ascending
@@ -221,6 +220,10 @@ def evaluate_gis_reference_profile(
         raise GisProfileRowLimitExceeded("Profile interval exceeds row budget")
     selected_depths = depths[start:stop].copy()
     selected_values = values[start:stop].copy()
+    # Validate scalar parameters against the captured rows. If the live source
+    # changes during this work, the final calibration check rejects the result
+    # instead of dereferencing a removed or replaced axis/curve.
+    _estimate(source.method_id, parameters, parameters[reference_key])
     rows: list[CalibratedGisProfileRow] = []
     for offset, (raw_md, raw_value) in enumerate(zip(selected_depths, selected_values, strict=True)):
         md = _finite(raw_md)
