@@ -376,3 +376,22 @@ def test_new_calibration_rejects_source_changed_during_parameter_validation(
     monkeypatch.setattr(module, "_estimate", changed)
     with pytest.raises(ValueError, match=message):
         _calibration(dataset, density)
+
+
+@pytest.mark.parametrize("density", (False, True))
+@pytest.mark.parametrize("wrap", (np.array, lambda value: np.array([value])))
+def test_reference_calibration_and_profile_reject_array_arguments(density, wrap):
+    from geoworkbench.services.gis_reference_calibration import evaluate_gis_reference_profile
+
+    dataset = _dataset(density)
+    original = dataset.curves["selected"].values.copy()
+    parameters = ({"matrix_density_g_cm3": 2.71, "fluid_density_g_cm3": wrap(True)}
+                  if density else {"clean_reference_api": wrap(True), "shale_reference_api": 125.})
+    with pytest.raises(ValueError, match="finite numeric value"):
+        _calibration(dataset, density, parameters=parameters)
+    with pytest.raises(ValueError, match="finite numeric value"):
+        _calibration(dataset, density, md_top_m=wrap(100.))
+    calibration = _calibration(dataset, density)
+    with pytest.raises(ValueError, match="finite numeric value"):
+        evaluate_gis_reference_profile(dataset, calibration, md_top_m=100., md_base_m=wrap(102.))
+    np.testing.assert_array_equal(dataset.curves["selected"].values, original)

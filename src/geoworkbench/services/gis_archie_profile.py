@@ -113,7 +113,7 @@ def evaluate_archie_rows(
         if row.sample_index <= previous_index:
             raise ValueError("Source row indices must be strictly increasing")
         previous_index = row.sample_index
-        if isinstance(row.md_m, (bool, np.bool_, complex, np.complexfloating)):
+        if isinstance(row.md_m, (bool, np.bool_, complex, np.complexfloating, np.ndarray)):
             raise ValueError("Finite MD required")
         try:
             md = float(row.md_m)
