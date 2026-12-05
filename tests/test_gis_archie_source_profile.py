@@ -206,3 +206,13 @@ def test_archie_rejects_selected_identity_duplicated_by_unselected_curve(key):
     with pytest.raises(ValueError, match="unresolved GIS inventory issues"):
         _evaluate(dataset)
     np.testing.assert_array_equal(source.values, before)
+
+
+@pytest.mark.parametrize("field,depth", (("md_top_m", 100.), ("md_base_m", 103.)))
+@pytest.mark.parametrize("wrap", (np.array, lambda value: np.array([value])))
+def test_archie_source_interval_rejects_array_bounds(field, depth, wrap):
+    dataset = _dataset()
+    before = dataset.active_index.values.copy()
+    with pytest.raises(ValueError, match="Finite ordered metre-MD bounds required"):
+        _evaluate(dataset, **{field: wrap(depth)})
+    np.testing.assert_array_equal(dataset.active_index.values, before)
