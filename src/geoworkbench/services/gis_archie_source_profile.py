@@ -81,7 +81,7 @@ def evaluate_gis_archie_sources(
     if dataset.kind is not DatasetKind.GIS:
         raise ValueError("Only a native GIS dataset is eligible; no implicit external alignment")
     if any(
-        isinstance(value, (bool, np.bool_, complex, np.complexfloating))
+        isinstance(value, (bool, np.bool_, complex, np.complexfloating, np.ndarray))
         for value in (md_top_m, md_base_m)
     ):
         raise ValueError("Finite ordered metre-MD bounds required")
