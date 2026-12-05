@@ -232,3 +232,18 @@ def test_complex_scalars_never_become_real_petrophysical_measurements(make_compl
         _archie(porosity_fraction=make_complex(complex(0.2, imaginary)))
     with pytest.raises(ValueError, match="saturation_exponent must be a finite numeric measurement"):
         _archie(saturation_exponent=make_complex(complex(2., imaginary)))
+
+
+@pytest.mark.parametrize("wrap", (np.array, lambda value: np.array([value])))
+@pytest.mark.parametrize("logical", (False, True))
+def test_array_inputs_are_not_scalar_petrophysical_measurements(wrap, logical):
+    for method, params, field in (
+        (gamma_ray_index, {"gamma_api": 65., "clean_reference_api": 25.,
+                           "shale_reference_api": 125.}, "gamma_api"),
+        (density_porosity, {"bulk_density_g_cm3": 2.42, "matrix_density_g_cm3": 2.71,
+                            "fluid_density_g_cm3": 1.}, "fluid_density_g_cm3"),
+        (_archie, {"porosity_fraction": 0.2}, "porosity_fraction"),
+    ):
+        raw = wrap(True if logical else params[field])
+        with pytest.raises(ValueError, match=f"{field} must be a finite numeric measurement"):
+            method(**{**params, field: raw})
