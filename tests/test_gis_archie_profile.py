@@ -209,3 +209,16 @@ def test_complex_md_and_measurements_cannot_become_real_archie_rows(make_complex
     assert row.status is ArchieRowStatus.INVALID_INPUT
     assert row.estimate is None
     assert row.issue == "true_resistivity_ohm_m must be a finite numeric measurement"
+
+
+@pytest.mark.parametrize("wrap", (np.array, lambda value: np.array([value])))
+def test_archie_array_inputs_do_not_become_scalar_rows_or_coefficients(wrap):
+    with pytest.raises(ValueError, match="Finite MD required"):
+        _evaluate((ArchieInputRow(0, wrap(100.), None, None),))
+    with pytest.raises(ValueError, match="tortuosity_factor must be a finite numeric measurement"):
+        _evaluate((ArchieInputRow(0, 100., None, None),), tortuosity_factor=wrap(True))
+    result = _evaluate((ArchieInputRow(0, 100., wrap(True), 10.),))
+    row, = result.rows
+    assert row.status is ArchieRowStatus.INVALID_INPUT
+    assert row.estimate is None
+    assert row.issue == "porosity_fraction must be a finite numeric measurement"
