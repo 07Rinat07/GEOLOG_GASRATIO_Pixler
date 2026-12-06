@@ -2,7 +2,8 @@
 
 This binds an already current report to the selected session and exact axis
 at preparation time. It is not proof of report freshness before capture,
-annotation alignment, curve contents, or operator approval. Future exporters
+annotation alignment, or operator approval. The measurement guard additionally
+checks the live curve manifest and exact numeric contents. Future exporters
 must independently verify those contracts before publishing.
 """
 from __future__ import annotations
@@ -12,7 +13,10 @@ from hashlib import sha256
 
 import numpy as np
 
-from geoworkbench.domain.models import Dataset, DatasetIndex, IndexRole, IndexType, Project, Well
+from geoworkbench.domain.models import (
+    CalculationState, CurveData, CurveMetadata, Dataset, DatasetIndex,
+    IndexRole, IndexType, Project, Well,
+)
 from geoworkbench.project.session import ProjectSession
 from geoworkbench.services.hydrocarbon_interpretation_legacy import (
     HydrocarbonInterpretationReport,
@@ -30,13 +34,13 @@ def _axis_signature(axis: DatasetIndex) -> tuple[object, ...]:
     )
 
 
-def _depth_digest(values: np.ndarray) -> tuple[str, tuple[int, ...], str]:
+def _numeric_array_digest(values: np.ndarray) -> tuple[str, tuple[int, ...], str]:
     if (
         not isinstance(values, np.ndarray)
         or values.ndim != 1
         or values.dtype.kind not in "fiu"
     ):
-        raise PresentationSourceChanged("A real one-dimensional depth array is required")
+        raise PresentationSourceChanged("A real one-dimensional numeric array is required")
     digest = sha256()
     # Bound temporary memory, preserve dtype and exact C-order bytes.
     for start in range(0, values.size, 65_536):
@@ -106,8 +110,8 @@ def capture_presentation_depth_source(
     well, dataset, axis = _current_axis(session, report)
     values, legacy = axis.values, dataset.depth
     signature = _axis_signature(axis)
-    digest = _depth_digest(values)
-    if legacy is not values and _depth_digest(legacy) != digest:
+    digest = _numeric_array_digest(values)
+    if legacy is not values and _numeric_array_digest(legacy) != digest:
         raise PresentationSourceChanged("Active axis and legacy depth disagree")
     finite = values[np.isfinite(values)]
     if finite.size < 2 or finite.min() == finite.max():
@@ -154,9 +158,104 @@ def validate_presentation_depth_source(
 
     if (
         not structure_matches()
-        or _depth_digest(source._axis_values) != source._digest
+        or _numeric_array_digest(source._axis_values) != source._digest
         or (source._legacy_depth is not source._axis_values
-            and _depth_digest(source._legacy_depth) != source._digest)
+            and _numeric_array_digest(source._legacy_depth) != source._digest)
         or not structure_matches()
     ):
         raise PresentationSourceChanged("Presentation depth source changed")
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _CurveSource:
+    key: str
+    curve: CurveData
+    metadata: CurveMetadata
+    values: np.ndarray
+    version: int
+    state: CalculationState
+    digest: tuple[str, tuple[int, ...], str]
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class PresentationMeasurementSource:
+    """Depth and exact current curve source signatures, not copied measurements."""
+
+    depth: PresentationDepthSource
+    _curves: tuple[_CurveSource, ...] = field(repr=False)
+
+    @property
+    def curve_keys(self) -> tuple[str, ...]:
+        return tuple(item.key for item in self._curves)
+
+
+def _capture_curve(key: str, curve: CurveData, shape: tuple[int, ...]) -> _CurveSource:
+    # Retain identity and version before reading bytes, so a replacement during
+    # hashing cannot be paired with a later version of the measurement.
+    metadata, values, version, state = (
+        curve.metadata, curve.values, curve.version, curve.state,
+    )
+    digest = _numeric_array_digest(values)
+    if digest[1] != shape:
+        raise PresentationSourceChanged("Presentation curve does not align with the depth axis")
+    return _CurveSource(key, curve, metadata, values, version, state, digest)
+
+
+def capture_presentation_measurement_source(
+    session: ProjectSession, report: HydrocarbonInterpretationReport,
+) -> PresentationMeasurementSource:
+    """Capture the entire current curve manifest without copying large arrays.
+
+    Conservatively include every curve: a later renderer or derived report can
+    depend on a channel that is not itself selected for display. This is a
+    freshness guard after preparation, not a measurement eligibility policy.
+    The caller still must establish report freshness and export permissions.
+    """
+    depth = capture_presentation_depth_source(session, report)
+    entries = tuple(depth._dataset.curves.items())
+    source = PresentationMeasurementSource(
+        depth,
+        tuple(_capture_curve(key, curve, depth._digest[1]) for key, curve in entries),
+    )
+    validate_presentation_measurement_source(session, report, source)
+    return source
+
+
+def validate_presentation_measurement_source(
+    session: ProjectSession, report: HydrocarbonInterpretationReport,
+    source: PresentationMeasurementSource,
+) -> None:
+    """Reject changed curve identity, metadata, state, version or exact bytes.
+
+    This check is not a lock against concurrent writers; callers must use
+    stable inputs while rendering and revalidate before publication.
+    """
+    if not isinstance(source, PresentationMeasurementSource):
+        raise PresentationSourceChanged("A captured presentation measurement source is required")
+    validate_presentation_depth_source(session, report, source.depth)
+    dataset = source.depth._dataset
+
+    def structure_matches() -> bool:
+        if tuple(dataset.curves) != source.curve_keys:
+            return False
+        for item in source._curves:
+            curve = dataset.curves.get(item.key)
+            if (
+                curve is not item.curve
+                or curve.metadata is not item.metadata
+                or curve.values is not item.values
+                or curve.version != item.version
+                or curve.state is not item.state
+            ):
+                return False
+        return True
+
+    if not structure_matches():
+        raise PresentationSourceChanged("Presentation curve manifest or metadata changed")
+    for item in source._curves:
+        if _numeric_array_digest(item.values) != item.digest:
+            raise PresentationSourceChanged(f"Presentation curve values changed: {item.key}")
+    # Catch a replaced axis or curve during the potentially long byte scans.
+    validate_presentation_depth_source(session, report, source.depth)
+    if not structure_matches():
+        raise PresentationSourceChanged("Presentation curve manifest or metadata changed")
+
