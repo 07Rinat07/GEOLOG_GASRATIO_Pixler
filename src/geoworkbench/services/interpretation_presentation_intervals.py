@@ -32,6 +32,7 @@ class PresentationReportInterval:
     label: str
     comment: str = ""
     interpretation_name: str | None = None
+    interval_type: str | None = None
     primary_mnemonic: str | None = None
     fluid_hypothesis: str | None = None
     phase: FluidPhaseContract | None = None
@@ -151,6 +152,7 @@ def build_presentation_interval_catalog(
             label=_text(item.label),
             comment=_text(item.comment),
             interpretation_name=_text(item.interpretation_name),
+            interval_type=_text(item.interval_type),
         ))
     return PresentationIntervalCatalog(
         report.dataset_id, report.depth_axis_id, report.depth_unit,
