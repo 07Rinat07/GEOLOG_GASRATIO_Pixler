@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from geoworkbench.domain.depth_interval import DepthInterval
 from geoworkbench.domain.models import IndexType
-from geoworkbench.domain.report_annotations import ReportAnnotationAnchor, ReportAnnotationKind
+from geoworkbench.domain.report_annotations import ReportAnnotationAnchor
 from geoworkbench.project.session import ProjectSession
 from geoworkbench.services.hydrocarbon_interpretation_legacy import (
     HydrocarbonInterpretationReport,
@@ -126,10 +126,6 @@ def _project_content(
     requested = _point_request_map(point_requests, selection.objects)
     objects: list[PresentationReportInterval | PresentationAnnotationCard] = list(intervals)
     for annotation in selection.objects:
-        if annotation.kind is ReportAnnotationKind.SYMBOL:
-            # The current depth annotation projection does not retain symbol_id.
-            # Reject it instead of publishing a blank or different symbol.
-            raise ValueError("Presentation symbol annotations require a dedicated symbol contract")
         keys = requested.get(annotation.annotation_id, ())
         measurement = None
         if keys:

@@ -18,6 +18,7 @@ from geoworkbench.domain.report_annotations import (
     report_annotation_scope_id,
     validate_report_annotation,
 )
+from geoworkbench.domain.report_author_symbols import AuthorSymbolId
 from geoworkbench.domain.report_composition import (
     InterpretationReportComposition,
     ensure_report_composition_id,
@@ -36,6 +37,7 @@ class PresentationAnnotation:
     bottom_depth: float
     text: str
     track_key: str | None
+    symbol_id: AuthorSymbolId | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +66,8 @@ def select_presentation_annotations(
     """Select only explicit, visible, print-enabled depth objects in report scope.
 
     Preserve selection order, full original bounds (including intervals crossing
-    the visible range), and independent IDs for coincident objects. Track-only
+    the visible range), independent IDs for coincident objects, and validated
+    author symbol identity (even without accompanying text). Track-only
     annotations cannot become depth cards. Unknown, ambiguous or ineligible
     selections fail rather than silently drop or substitute an object.
     A later export adapter must independently bind the context to the live
@@ -126,6 +129,7 @@ def select_presentation_annotations(
             bottom_depth=bottom,
             text=localized_text(item.text_i18n, code, legacy=item.text),
             track_key=item.track_key,
+            symbol_id=item.symbol_id,
         ))
     return PresentationAnnotationSelection(
         scope, depth_axis_id, depth_unit, depth_range, code, tuple(objects),
