@@ -145,6 +145,8 @@ class PrintJobExecutor:
         header_template: MasterlogTemplate | None = None,
         session: ProjectSession | None = None,
     ) -> PrintJobResult:
+        if passport is not None and job.include_rock_description_appendix:
+            raise ValueError("Full-text appendix requires an explicit geological passport source contract")
         context = PrintDocumentContext(
             source_name, job.output_language or language, header_template=header_template, session=session
         )
@@ -207,6 +209,8 @@ class PrintJobExecutor:
         header_template: MasterlogTemplate | None = None,
         session: ProjectSession | None = None,
     ) -> PrintJobResult:
+        if passport is not None and job.include_rock_description_appendix:
+            raise ValueError("Full-text appendix requires an explicit geological passport source contract")
         if job.output_format is PrintOutputFormat.PRINTER:
             raise ValueError("Физический принтер требует отдельного printer job")
         target = job.normalized_target()
@@ -282,6 +286,8 @@ def report_render_settings(job: PrintJobSettings) -> ReportRenderSettings:
                     else None
                 ),
                 ("header_placement", job.header_placement.value),
+                (("include_rock_description_appendix", "true")
+                 if job.include_rock_description_appendix else None),
                 (
                     "repeat_column_header_at_bottom",
                     str(job.repeat_column_header_at_bottom).lower(),
