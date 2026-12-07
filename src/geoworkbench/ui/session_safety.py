@@ -436,8 +436,9 @@ class SessionSafetyController(QObject):
         if not callable(original):
             return
 
-        def export_with_location(target: Path) -> object:
-            exported = original(target)
+        def export_with_location(target: Path, **kwargs: object) -> object:
+            # Preserve keyword-only options of the installed export implementation.
+            exported = original(target, **kwargs)
             exported_path = Path(cast(str | Path, exported))
             self._notify_saved_path(exported_path)
             return exported
