@@ -148,7 +148,7 @@ def test_empty_selection_and_only_points_are_supported():
     {"interval_ids": ("candidate:0", "candidate:0")},
     {"interval_ids": ("suppressed:0",)},
     {"annotation_ids": ("hidden",), "point_requests": ()},
-    {"annotation_ids": ("symbol",), "point_requests": ()},
+    {"annotation_ids": ("missing_symbol",), "point_requests": ()},
     {"annotation_ids": ("point",)},
     {"point_requests": (PresentationPointRequest("span", ("TG",)),)},
     {"point_requests": (PresentationPointRequest("point", ()),)},
@@ -198,6 +198,51 @@ def test_live_changes_invalidate_combined_review(after_confirmation, change):
         dataset.curves["TG"].values[1] = 99.
     else:
         report = replace(report, candidates=())
+    with pytest.raises(ValueError):
+        if after_confirmation:
+            _handoff(session, report, approval)
+        else:
+            confirm_presentation_content(session, report, review)
+
+
+@pytest.mark.parametrize("target", ("pptx", "interactive_pdf"))
+def test_combined_symbol_review_and_handoff_preserve_shape_and_optional_measurement(target):
+    session, _, report = _context()
+    review = _review(
+        session, report, target=target, interval_ids=(), annotation_ids=("symbol",),
+        point_requests=(PresentationPointRequest("symbol", ("TG",)),),
+    )
+    approval = confirm_presentation_content(session, report, review)
+    data = _handoff(session, report, approval)
+    assert len(data.objects) == 1
+    card = data.objects[0]
+    assert isinstance(card, PresentationAnnotationCard)
+    assert card.annotation.kind is ReportAnnotationKind.SYMBOL
+    assert card.annotation.symbol_id is AuthorSymbolId.CIRCLE
+    assert card.annotation.text == ""
+    assert card.annotation.top_depth == card.annotation.bottom_depth == 101.
+    assert card.measurements is not None
+    assert card.measurements.values[0].value == 0.
+    assert card.measurements.values[0].unit == "%"
+
+
+@pytest.mark.parametrize("after_confirmation", (False, True))
+@pytest.mark.parametrize("change", (
+    {"symbol_id": AuthorSymbolId.TRIANGLE}, {"visible": False},
+    {"print_enabled": False}, {"depth": 102.},
+))
+def test_symbol_edits_invalidate_review_and_confirmation(after_confirmation, change):
+    session, _, report = _context()
+    review = _review(session, report, interval_ids=(), annotation_ids=("symbol",),
+                     point_requests=())
+    approval = confirm_presentation_content(session, report, review) if after_confirmation else None
+    composition = session.report_compositions["data"]
+    session.report_compositions["data"] = replace(
+        composition, annotations=tuple(
+            replace(item, **change) if item.annotation_id == "symbol" else item
+            for item in composition.annotations
+        ),
+    )
     with pytest.raises(ValueError):
         if after_confirmation:
             _handoff(session, report, approval)
