@@ -193,7 +193,9 @@ def _settled_print_header_height(rendered: tuple[RenderedTrack, ...]) -> int:
 
 @dataclass(frozen=True, slots=True)
 class TabletPrintSnapshot:
-    pixmaps: tuple[QImage | QPixmap, ...]
+    # None marks a column outside the captured horizontal continuation.
+    # The complete layout remains authoritative for offsets and ruler alignment.
+    pixmaps: tuple[QImage | QPixmap | None, ...]
     layout: AdaptiveColumnLayout
     content_height: int
     header_height: int
@@ -206,12 +208,49 @@ class TabletPrintSnapshot:
     def __post_init__(self) -> None:
         if not self.pixmaps or len(self.pixmaps) != len(self.layout.widths):
             raise ValueError("Некорректный снимок печатной формы")
+        if not any(raster is not None for raster in self.pixmaps):
+            raise ValueError("Print snapshot contains no captured columns")
         if self.content_height <= 0:
             raise ValueError("Высота печатной формы должна быть положительной")
         if not 0 < self.header_height < self.content_height:
             raise ValueError("Высота повторяемой шапки колонок некорректна")
         if not 1.0 <= self.raster_scale <= 8.0:
             raise ValueError("Некорректный масштаб печатного снимка")
+
+
+def _intersecting_columns(
+    layout: AdaptiveColumnLayout,
+    continuation: PrintContinuationSlice | None,
+) -> tuple[bool, ...]:
+    """Use the full source layout, including spacing and overlap, without refitting."""
+    if continuation is None:
+        return (True,) * len(layout.widths)
+    left, right = continuation.source_left_px, continuation.source_right_px
+    source_x = 0.0
+    result: list[bool] = []
+    for width in layout.widths:
+        track_right = source_x + width
+        result.append(min(right, track_right) > max(left, source_x))
+        source_x = track_right + layout.spacing
+    return tuple(result)
+
+
+def _require_snapshot_coverage(
+    snapshot: TabletPrintSnapshot,
+    continuation: PrintContinuationSlice | None,
+) -> None:
+    required = _intersecting_columns(snapshot.layout, continuation)
+    if not any(required) or any(
+        needed and raster is None
+        for needed, raster in zip(required, snapshot.pixmaps, strict=True)
+    ):
+        raise TabletPrintError("Print snapshot does not cover the requested continuation")
+
+
+def _required_raster(raster: QImage | QPixmap | None) -> QImage | QPixmap:
+    if raster is None:
+        raise TabletPrintError("Requested print column was not captured")
+    return raster
 
 
 def tablet_header_gap_height(content_height: int) -> int:
@@ -293,8 +332,16 @@ def capture_tablet_print_snapshot(
     repeat_column_header_at_bottom: bool = False,
     target_content_height: int | None = None,
     layout_content_height: int | None = None,
+    continuation: PrintContinuationSlice | None = None,
 ) -> TabletPrintSnapshot:
-    """Capture every visible form column, including off-screen columns."""
+    """Settle all selected tracks, then rasterize only the requested paper strip.
+
+    A full capture remains the default. A continuation uses the original
+    column layout, never a re-fit of the smaller subset. Rulers and shared
+    header heights are computed from the entire selected form.
+    """
+    if continuation is not None and fit_columns:
+        raise TabletPrintError("Horizontal continuation requires original column widths")
 
     if (
         isinstance(raster_scale, bool)
@@ -329,7 +376,7 @@ def capture_tablet_print_snapshot(
         item.widget.synchronized_header_heights for item in rendered
     ]
     original_tablet_size = tablet.size()
-    pixmaps: list[QImage | QPixmap] = []
+    pixmaps: list[QImage | QPixmap | None] = []
     curve_style_states: list[_CurvePrintState] = []
     grid_states: list[tuple[TabletGridOverlay, bool, bool]] = []
     layout: AdaptiveColumnLayout | None = None
@@ -501,7 +548,17 @@ def capture_tablet_print_snapshot(
             )
         )
 
-        for item, logical_width in zip(rendered, layout.widths, strict=True):
+        required_columns = _intersecting_columns(layout, continuation)
+        if not any(required_columns):
+            raise TabletPrintError("Requested continuation contains no selected tracks")
+        for item, logical_width, required in zip(
+            rendered, layout.widths, required_columns, strict=True,
+        ):
+            if not required:
+                # No QImage allocation, QWidget.render or annotation paint for
+                # tracks completely outside this sheet's source window.
+                pixmaps.append(None)
+                continue
             # Every track uses one canonical height, so the repeated-header crop
             # cannot include graph pixels from a differently sized column.
             logical_height = content_height
@@ -543,7 +600,10 @@ def capture_tablet_print_snapshot(
             # Exclude the widget's bottom frame from the one-pixel safety body.
             content_height = header_height + 1
             pixel_height = round(content_height * raster_scale)
-            pixmaps = [image.copy(0, 0, image.width(), pixel_height) for image in pixmaps]
+            pixmaps = [
+                image.copy(0, 0, image.width(), pixel_height) if image is not None else None
+                for image in pixmaps
+            ]
     finally:
         _restore_print_curve_styles(curve_style_states)
         for overlay, print_mode, print_suppressed in reversed(grid_states):
@@ -607,6 +667,9 @@ def paint_tablet_snapshot(
     if page.width() <= 0 or page.height() <= 0:
         raise TabletPrintError("Устройство печати не предоставило допустимую область страницы")
 
+    _require_snapshot_coverage(
+        snapshot, continuation if scale_mode is PrintScaleMode.ACTUAL_SIZE else None,
+    )
     source_top = 0.0 if show_column_header else float(snapshot.header_height)
     logical_content_height = max(1.0, snapshot.content_height - source_top)
 
@@ -637,6 +700,7 @@ def paint_tablet_snapshot(
             for pixmap, logical_width in zip(
                 snapshot.pixmaps, snapshot.layout.widths, strict=True
             ):
+                pixmap = _required_raster(pixmap)
                 source_height = max(
                     1.0,
                     pixmap.height() - source_top * snapshot.raster_scale,
@@ -693,6 +757,7 @@ def paint_tablet_snapshot(
             visible_left = max(left, track_left)
             visible_right = min(right, track_right)
             if visible_right > visible_left:
+                pixmap = _required_raster(pixmap)
                 source_left = (visible_left - track_left) * snapshot.raster_scale
                 source_width = (visible_right - visible_left) * snapshot.raster_scale
                 source_height = max(
@@ -731,6 +796,9 @@ def paint_tablet_header_repeat(
     if page.width() <= 0 or page.height() <= 0:
         raise TabletPrintError("Область нижней шапки колонок имеет неверный размер")
 
+    _require_snapshot_coverage(
+        snapshot, continuation if scale_mode is PrintScaleMode.ACTUAL_SIZE else None,
+    )
     painter.save()
     try:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -754,6 +822,7 @@ def paint_tablet_header_repeat(
             for pixmap, logical_width in zip(
                 snapshot.pixmaps, snapshot.layout.widths, strict=True
             ):
+                pixmap = _required_raster(pixmap)
                 source = QRectF(
                     0.0,
                     0.0,
@@ -798,6 +867,7 @@ def paint_tablet_header_repeat(
             visible_left = max(left, track_left)
             visible_right = min(right, track_right)
             if visible_right > visible_left:
+                pixmap = _required_raster(pixmap)
                 source = QRectF(
                     (visible_left - track_left) * snapshot.raster_scale,
                     0.0,
