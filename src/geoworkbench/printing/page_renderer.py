@@ -107,6 +107,9 @@ def paint_widget_page(
                     ),
                     target_content_height=target_content_height,
                     layout_content_height=layout_content_height,
+                    continuation=(
+                        continuation if scale_mode is PrintScaleMode.ACTUAL_SIZE else None
+                    ),
                 )
                 if column_header_only:
                     paint_tablet_header_repeat(
