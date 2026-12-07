@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass
 from enum import StrEnum
 from math import ceil, isfinite
+
+from geoworkbench.printing.pagination import validate_print_page_count
 
 REFERENCE_PRINT_DPI = 96
 MAX_ROLL_LENGTH_MM = 5000.0
@@ -144,12 +147,15 @@ def build_horizontal_continuations(
     scale_mode: PrintScaleMode,
     overlap_mm: float = 0.0,
     reference_dpi: int = REFERENCE_PRINT_DPI,
+    preferred_breaks_px: tuple[float, ...] = (),
 ) -> tuple[PrintContinuationSlice, ...]:
     """Build stable horizontal pages for Fit or physical 100% output.
 
     ``actual_size`` maps one logical source pixel to 1/96 inch.  If the source
     is wider than the printable medium, continuation pages are emitted with a
-    small configurable overlap.  ``fit`` always produces one horizontal page.
+    small configurable overlap. Optional preferred breaks keep ordinary tracks
+    intact where possible; a track wider than the available width still needs
+    a continuation. ``fit`` always produces one horizontal page.
     """
 
     if not isfinite(source_width_px) or source_width_px <= 0:
@@ -192,6 +198,24 @@ def build_horizontal_continuations(
         if right >= source_width_px:
             break
         left += step_px
+    if preferred_breaks_px:
+        if any(not isfinite(value) or not 0.0 < value < source_width_px
+               for value in preferred_breaks_px):
+            raise ValueError("Preferred continuation breaks must be inside the source")
+        boundaries = tuple(sorted(set(preferred_breaks_px)))
+        raw = []
+        left = 0.0
+        while left < source_width_px:
+            right = min(float(source_width_px), left + capacity_px)
+            if right < source_width_px:
+                index = bisect_right(boundaries, right) - 1
+                if index >= 0 and boundaries[index] > left + overlap_px:
+                    right = boundaries[index]
+            raw.append((left, right))
+            validate_print_page_count(len(raw))
+            if right >= source_width_px:
+                break
+            left = right - overlap_px
     count = len(raw)
     return tuple(
         PrintContinuationSlice(left, right, index + 1, count, px_to_mm)
