@@ -80,6 +80,9 @@ from geoworkbench.printing.lba_visuals import (
 )
 from geoworkbench.printing.image_asset_rendering import image_asset_pixmap
 from geoworkbench.printing.image_assets import ImageAsset
+from geoworkbench.printing.rock_description_appendix import (
+    RockDescriptionEntry, collect_rock_description_entries,
+)
 from geoworkbench.printing.rock_description_presentation import (
     ROCK_DESCRIPTION_COLOR, rock_description_font, rock_description_plain_text,
     rock_description_is_rich_text, rock_description_tooltip,
@@ -3081,6 +3084,28 @@ class TabletView(QWidget):
             rendered
             for definition in self._layout_model.visible_tracks()
             if (rendered := self._rendered.get(definition.track_id)) is not None
+        )
+
+    def supports_rock_description_appendix(self) -> bool:
+        """Only use original metre MD coordinates, never inferred axis mapping."""
+        dataset = self._dataset
+        index = self._vertical_index()
+        return bool(
+            dataset is not None and index is not None
+            and index.index_type is IndexType.MD and index.role is IndexRole.DEPTH
+            and index.unit.strip().casefold() in {"m", "м", "meter", "metre"}
+            and np.shares_memory(index.values, dataset.depth)
+            and dataset.depth_domain.value == "MD"
+        )
+
+    def printable_rock_description_entries(
+        self, top: float, bottom: float, language: AppLanguage,
+    ) -> tuple[RockDescriptionEntry, ...]:
+        if not self.supports_rock_description_appendix():
+            raise ValueError("Full rock descriptions require original metre MD coordinates")
+        return collect_rock_description_entries(
+            cuttings=self._cuttings, lithology=self._lithology,
+            top_depth=top, bottom_depth=bottom, language=language.value,
         )
 
     @property
