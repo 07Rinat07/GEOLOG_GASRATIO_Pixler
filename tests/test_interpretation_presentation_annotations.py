@@ -8,6 +8,7 @@ from geoworkbench.domain.report_annotations import (
     ReportAnnotationAnchor, ReportAnnotationKind, ReportAnnotationRecord,
     report_annotation_scope_id,
 )
+from geoworkbench.domain.report_author_symbols import AuthorSymbolId
 from geoworkbench.domain.report_composition import InterpretationReportComposition
 from geoworkbench.services.interpretation_presentation_annotations import (
     select_presentation_annotations,
@@ -134,3 +135,55 @@ def test_report_boundary_points_and_distinct_axis_context_are_preserved():
     assert result.depth_axis_id == "tvd-ft"
     assert result.depth_unit == "ft"
     assert [row.top_depth for row in result.objects] == [103., 100.]
+
+
+@pytest.mark.parametrize("symbol_id", tuple(AuthorSymbolId))
+def test_catalog_symbol_identity_preserved_without_text(symbol_id):
+    record = _point(kind=ReportAnnotationKind.SYMBOL, symbol_id=symbol_id,
+                    text="", text_i18n={})
+    result = _select((record,), ("point",)).objects[0]
+    assert result.kind is ReportAnnotationKind.SYMBOL
+    assert result.symbol_id is symbol_id
+    assert result.text == ""
+    assert result.top_depth == result.bottom_depth == 101.125
+    assert _select((record,)).objects == ()
+
+
+def test_symbol_and_text_at_same_depth_keep_independent_identity():
+    symbol = _point("symbol", kind=ReportAnnotationKind.SYMBOL,
+                    symbol_id=AuthorSymbolId.DIAMOND)
+    text = _point("text")
+    first, second = _select((symbol, text), ("text", "symbol")).objects
+    assert first.symbol_id is None
+    assert second.symbol_id is AuthorSymbolId.DIAMOND
+    assert first.object_id != second.object_id
+
+
+@pytest.mark.parametrize("changes", (
+    {"kind": ReportAnnotationKind.SYMBOL, "symbol_id": None},
+    {"kind": ReportAnnotationKind.SYMBOL, "symbol_id": "unknown"},
+    {"kind": ReportAnnotationKind.CALLOUT, "symbol_id": AuthorSymbolId.CIRCLE},
+))
+def test_invalid_symbol_records_never_enter_projection(changes):
+    with pytest.raises(ValueError, match="symbol_id|SYMBOL"):
+        _select((_point(**changes),), ("point",))
+
+
+@pytest.mark.parametrize("changes", (
+    {"visible": False}, {"print_enabled": False}, {"depth": 104.},
+    {"anchor": ReportAnnotationAnchor.TRACK, "track_key": "curve:C1", "depth": None},
+))
+def test_symbol_respects_existing_selection_eligibility(changes):
+    record = _point(kind=ReportAnnotationKind.SYMBOL, symbol_id=AuthorSymbolId.CROSS,
+                    **changes)
+    with pytest.raises(ValueError):
+        _select((record,), ("point",))
+
+
+def test_interval_anchored_symbol_retains_original_bounds():
+    record = _interval(kind=ReportAnnotationKind.SYMBOL,
+                       symbol_id=AuthorSymbolId.SQUARE)
+    result = _select((record,), ("interval",)).objects[0]
+    assert result.anchor is ReportAnnotationAnchor.INTERVAL
+    assert result.symbol_id is AuthorSymbolId.SQUARE
+    assert (result.top_depth, result.bottom_depth) == (99.75, 101.125)
