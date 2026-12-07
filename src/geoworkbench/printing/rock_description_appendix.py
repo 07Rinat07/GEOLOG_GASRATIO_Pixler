@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from math import isfinite
+from numbers import Real
 from typing import Literal
 
 from geoworkbench.domain.localized_content import localized_text, normalize_content_language
@@ -27,6 +28,18 @@ class RockDescriptionEntry:
     text: str
 
 
+def _depth(value: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise ValueError("Depth must be a finite real number")
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise ValueError("Depth must be finite") from exc
+    if not isfinite(number) or number != value:
+        raise ValueError("Depth must be finite and exactly representable")
+    return number
+
+
 def collect_rock_description_entries(
     *,
     cuttings: Sequence[CuttingsSample],
@@ -40,15 +53,14 @@ def collect_rock_description_entries(
     Use the shared localized-content policy; rich cuttings text is converted
     to readable plain text. Legacy lithology text remains literal. A sample
     or layer that intersects the requested range retains its original bounds;
-    a record touching only the boundary is not duplicated in adjacent ranges.
+    a nonzero interval touching only the boundary is excluded. Point samples
+    at either endpoint are included. Call once per document range, not per page.
     No text is generated from a lithotype name or missing description.
     """
     language = normalize_content_language(language)
-    if (
-        isinstance(top_depth, bool) or isinstance(bottom_depth, bool)
-        or not isfinite(top_depth) or not isfinite(bottom_depth)
-        or bottom_depth <= top_depth
-    ):
+    top_depth = _depth(top_depth)
+    bottom_depth = _depth(bottom_depth)
+    if bottom_depth <= top_depth:
         raise ValueError("A finite nonempty description range is required")
 
     result: list[RockDescriptionEntry] = []
@@ -60,18 +72,17 @@ def collect_rock_description_entries(
     ) -> None:
         if (
             not isinstance(record_id, str) or not record_id.strip()
-            or isinstance(top, bool) or isinstance(bottom, bool)
-            or not isfinite(top) or not isfinite(bottom) or bottom < top
         ):
+            raise ValueError("Invalid geological description source interval")
+        top, bottom = _depth(top), _depth(bottom)
+        if bottom < top:
             raise ValueError("Invalid geological description source interval")
         identity = (source, record_id)
         if identity in seen:
             raise ValueError("Duplicate geological description source ID")
         seen.add(identity)
-        # Point samples belong to the half-open range, except that callers
-        # can explicitly select a wider range when the last point is needed.
         intersects = (
-            top_depth <= top < bottom_depth if top == bottom
+            top_depth <= top <= bottom_depth if top == bottom
             else top < bottom_depth and bottom > top_depth
         )
         if text and intersects:
