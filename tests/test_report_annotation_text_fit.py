@@ -15,6 +15,11 @@ from geoworkbench.printing.unicode_support import print_font
 from geoworkbench.services.localization import AppLanguage
 
 
+# QFontDatabase and text painting require a live GUI application even on a
+# QImage. Do not depend on an earlier test in the same shard creating it.
+pytestmark = pytest.mark.usefixtures("qapp")
+
+
 LABELS = {
     AppLanguage.RU: "Известняк плотный с тонкими трещинами, кальцитовым заполнением и примесью глинистого материала",
     AppLanguage.KK: "Әктас тығыз, жіңішке жарықшақтары кальцитпен толтырылған, сазды материалдың қоспасы кездеседі",
