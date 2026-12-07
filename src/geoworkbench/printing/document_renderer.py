@@ -664,10 +664,12 @@ def paint_document_page(
     if page.rock_appendix_index is not None:
         if plan.rock_appendix is None:
             raise ValueError("Missing planned full-text appendix")
-        footer = (localizer.text("print_center.page_number", page=page.index, total=page.total)
-                  if job.pagination.show_page_numbers else "")
+        appendix_footer_text = (
+            localizer.text("print_center.page_number", page=page.index, total=page.total)
+            if job.pagination.show_page_numbers else ""
+        )
         paint_rock_appendix_page(painter, page_rect, plan.rock_appendix,
-                                 page.rock_appendix_index, footer=footer)
+                                 page.rock_appendix_index, footer=appendix_footer_text)
         return
     simple_header_height, footer_height = _band_heights(painter, page_rect)
     vertical_gap = _vertical_gap_height(painter)
