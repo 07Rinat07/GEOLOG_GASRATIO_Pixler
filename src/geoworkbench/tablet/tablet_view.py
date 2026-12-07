@@ -82,7 +82,7 @@ from geoworkbench.printing.image_asset_rendering import image_asset_pixmap
 from geoworkbench.printing.image_assets import ImageAsset
 from geoworkbench.printing.rock_description_presentation import (
     ROCK_DESCRIPTION_COLOR, rock_description_font, rock_description_plain_text,
-    rock_description_tooltip,
+    rock_description_is_rich_text, rock_description_tooltip,
 )
 from geoworkbench.project.annotation_schema import (
     AnnotationAnchor,
@@ -11373,7 +11373,7 @@ class TabletView(QWidget):
             label = pg.TextItem(anchor=(0.0, 0.0 if uniform else 0.5))
             body = (
                 rich_body(description)
-                if "<" in description and ">" in description
+                if rock_description_is_rich_text(description)
                 else plain_html(description)
             )
             style = "color:#202020; margin:0; padding:2px;"
