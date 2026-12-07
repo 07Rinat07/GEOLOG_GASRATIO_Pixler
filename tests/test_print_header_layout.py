@@ -499,3 +499,45 @@ def test_print_header_preserves_authored_font_and_cell_geometry():
     assert prepared is not template
     prepared.header_elements[0].properties["text"] = "Other"
     assert template.header_elements[0].properties["text"] == "ALMEX PLUS"
+
+
+def test_all_horizontal_continuation_sheets_have_their_own_column_legend():
+    for vertical in (1, 2, 3):
+        for part in (1, 2, 3):
+            assert _should_paint_column_header_at_top(_page(vertical, 3, part, 3))
+            assert not _should_paint_column_header_at_top(
+                _page(vertical, 3, part, 3, column_header_only=True)
+            )
+
+
+def test_actual_size_continuations_align_short_graph_at_top(qapp):
+    from geoworkbench.printing.print_layout import REFERENCE_PRINT_DPI
+
+    track = QImage(200, 100, QImage.Format.Format_ARGB32)
+    track.fill(QColor("#1565c0"))
+    snapshot = TabletPrintSnapshot(
+        (track,), AdaptiveColumnLayout((200,), spacing=0),
+        content_height=100, header_height=20,
+    )
+    canvas = QImage(220, 300, QImage.Format.Format_ARGB32)
+    # QImage's logical DPI is derived from its dots-per-metre.
+    dots_per_meter = round(REFERENCE_PRINT_DPI / 0.0254)
+    canvas.setDotsPerMeterX(dots_per_meter)
+    canvas.setDotsPerMeterY(dots_per_meter)
+    canvas.fill(QColor("white"))
+    painter = QPainter(canvas)
+    try:
+        for index, left, x in ((1, 0., 10.), (2, 100., 120.)):
+            paint_tablet_snapshot(
+                painter, QRectF(x, 30., 100., 250.), snapshot,
+                scale_mode=PrintScaleMode.ACTUAL_SIZE,
+                continuation=PrintContinuationSlice(
+                    left, left + 100., index, 2, 25.4 / REFERENCE_PRINT_DPI,
+                ),
+            )
+    finally:
+        painter.end()
+    assert canvas.pixelColor(50, 35) == QColor("#1565c0")
+    assert canvas.pixelColor(160, 35) == QColor("#1565c0")
+    assert canvas.pixelColor(50, 150) == QColor("white")
+    assert canvas.pixelColor(160, 150) == QColor("white")
