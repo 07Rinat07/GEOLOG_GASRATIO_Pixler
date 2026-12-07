@@ -157,3 +157,116 @@ def test_tablet_snapshot_filters_tracks_and_restores_print_grid_state(qapp, monk
     assert target_overlay.print_mode is False
     assert tuple(item.widget.width() for item in rendered) == original_widths
     view.close()
+
+
+def test_continuation_captures_only_intersecting_tracks_and_preserves_full_layout(qapp, monkeypatch):
+    import numpy as np
+    from PySide6.QtGui import QImage
+
+    from geoworkbench.domain.models import Dataset, DatasetKind, DepthDomain
+    from geoworkbench.printing.form_column_layout import original_column_layout
+    from geoworkbench.printing.print_layout import PrintContinuationSlice
+    from geoworkbench.printing.tablet_print import capture_tablet_print_snapshot
+    from geoworkbench.tablet.models import TabletLayout, TrackDefinition, TrackKind
+    from geoworkbench.tablet.tablet_view import TabletTrackWidget, TabletView
+
+    dataset = Dataset("strip", "Strip", DatasetKind.GTI, DepthDomain.MD,
+                      np.array([100., 110., 120.]))
+    view = TabletView()
+    view.resize(900, 620)
+    view.set_layout_model(TabletLayout([
+        TrackDefinition("depth", "Depth", TrackKind.DEPTH, width=120),
+        TrackDefinition("one", "One", TrackKind.CURVE, width=300),
+        TrackDefinition("two", "Two", TrackKind.CURVE, width=350),
+        TrackDefinition("three", "Three", TrackKind.TEXT, width=450),
+    ]))
+    view.set_dataset(dataset)
+    view.show()
+    qapp.processEvents()
+    tracks = view.printable_tracks()
+    layout = original_column_layout([item.definition for item in tracks])
+    widths_before = tuple(item.widget.width() for item in tracks)
+    size_before = view.size()
+    range_before = view.visible_depth_range
+    left = float(layout.widths[0] + layout.spacing + 10)
+    right = float(layout.widths[0] + layout.widths[1] + 2 * layout.spacing + 10)
+    continuation = PrintContinuationSlice(left, right, 2, 3, 25.4 / 96)
+    rendered_widgets = []
+    original_render = TabletTrackWidget.render
+
+    def record_render(widget, *args, **kwargs):
+        rendered_widgets.append(widget)
+        return original_render(widget, *args, **kwargs)
+
+    monkeypatch.setattr(TabletTrackWidget, "render", record_render)
+    try:
+        snapshot = capture_tablet_print_snapshot(
+            view, page_aspect_ratio=1.4, fit_columns=False,
+            target_content_height=700, raster_scale=2.5, continuation=continuation,
+        )
+        assert snapshot.layout == layout
+        assert rendered_widgets == [tracks[1].widget, tracks[2].widget]
+        assert snapshot.pixmaps[0] is None and snapshot.pixmaps[3] is None
+        assert isinstance(snapshot.pixmaps[1], QImage)
+        assert isinstance(snapshot.pixmaps[2], QImage)
+        assert view.size() == size_before
+        assert tuple(item.widget.width() for item in tracks) == widths_before
+        assert view.visible_depth_range == range_before
+
+        rendered_widgets.clear()
+        full = capture_tablet_print_snapshot(
+            view, page_aspect_ratio=1.4, fit_columns=False,
+            target_content_height=700, raster_scale=2.5,
+        )
+        assert full.layout == snapshot.layout
+        assert full.header_height == snapshot.header_height
+        assert full.content_height == snapshot.content_height
+        assert rendered_widgets == [item.widget for item in tracks]
+        partial_bytes = sum(image.sizeInBytes() for image in snapshot.pixmaps if isinstance(image, QImage))
+        full_bytes = sum(image.sizeInBytes() for image in full.pixmaps if isinstance(image, QImage))
+        assert 0 < partial_bytes < full_bytes
+    finally:
+        view.close()
+
+
+@pytest.mark.parametrize("header_only", (False, True))
+def test_partial_snapshot_paints_identically_to_full_for_covered_strip_and_rejects_other_strips(
+    qapp, header_only,
+):
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    from geoworkbench.printing.form_column_layout import AdaptiveColumnLayout
+    from geoworkbench.printing.print_layout import PrintContinuationSlice, PrintScaleMode
+    from geoworkbench.printing.tablet_print import (
+        TabletPrintError, TabletPrintSnapshot, paint_tablet_header_repeat, paint_tablet_snapshot,
+    )
+
+    rasters = []
+    for color in ("#ff0000", "#00ff00", "#0000ff"):
+        image = QImage(100, 120, QImage.Format.Format_ARGB32)
+        image.fill(QColor(color))
+        rasters.append(image)
+    layout = AdaptiveColumnLayout((100, 100, 100), spacing=2)
+    full = TabletPrintSnapshot(tuple(rasters), layout, 120, 20)
+    partial = TabletPrintSnapshot((None, rasters[1], rasters[2]), layout, 120, 20)
+    covered = PrintContinuationSlice(110., 250., 2, 3, 25.4 / 96)
+    uncovered = PrintContinuationSlice(0., 100., 1, 3, 25.4 / 96)
+    paint = paint_tablet_header_repeat if header_only else paint_tablet_snapshot
+
+    def render(snapshot, continuation, mode=PrintScaleMode.ACTUAL_SIZE):
+        canvas = QImage(180, 180, QImage.Format.Format_ARGB32)
+        canvas.fill(QColor("white"))
+        painter = QPainter(canvas)
+        try:
+            paint(painter, QRectF(0., 0., 180., 180.), snapshot,
+                  scale_mode=mode, continuation=continuation)
+        finally:
+            painter.end()
+        return canvas
+
+    assert render(full, covered) == render(partial, covered)
+    with pytest.raises(TabletPrintError, match="does not cover"):
+        render(partial, uncovered)
+    with pytest.raises(TabletPrintError, match="does not cover"):
+        render(partial, None, PrintScaleMode.FIT)
