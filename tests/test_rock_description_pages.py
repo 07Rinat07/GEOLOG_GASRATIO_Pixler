@@ -97,8 +97,9 @@ def _view(domain=DepthDomain.MD):
     return view
 
 
-def _job(**changes):
+def _job(target, **changes):
     job = PrintJobSettings(
+        target=target,
         page=PrintPageSettings(page_format=PrintPageFormat.A4),
         dpi=150, strict_unicode=False,
         pagination=PrintPaginationSettings(
@@ -116,7 +117,8 @@ def test_shared_document_plan_and_export_include_full_appendix_after_legend(qapp
     qapp.processEvents()
     try:
         context = PrintDocumentContext("Masterlog", AppLanguage.EN)
-        job = _job()
+        output = tmp_path / "tablet-full-text.pdf"
+        job = _job(output)
         before = view.visible_depth_range
         normal = build_document_plan(view, replace(job, include_rock_description_appendix=False),
                                      context=context)
@@ -130,7 +132,6 @@ def test_shared_document_plan_and_export_include_full_appendix_after_legend(qapp
         assert [page.rock_appendix_index for page in appendix_pages] == list(
             range(len(plan.rock_appendix.pages))
         )
-        output = tmp_path / "tablet-full-text.pdf"
         result = export_document_pdf(view, output, job, context=context)
         assert result.page_count == plan.page_count
         assert view.visible_depth_range == before
@@ -145,18 +146,20 @@ def test_shared_document_plan_and_export_include_full_appendix_after_legend(qapp
         view.close()
 
 
-def test_appendix_rejects_non_md_axis_and_unselected_rock_track(qapp):
+def test_appendix_rejects_non_md_axis_and_unselected_rock_track(qapp, tmp_path):
+    target = tmp_path / "rejected.pdf"
     view = _view(DepthDomain.TVD)
     try:
         assert not view.supports_rock_description_appendix()
         with pytest.raises(ValueError, match="original metre MD"):
-            build_document_plan(view, _job())
+            build_document_plan(view, _job(target))
     finally:
         view.close()
     md = _view()
     try:
         assert md.supports_rock_description_appendix()
         with pytest.raises(ValueError, match="Select a rock-description column"):
-            build_document_plan(md, _job(included_track_ids=("depth",)))
+            build_document_plan(md, _job(target, included_track_ids=("depth",)))
     finally:
         md.close()
+    assert not target.exists()
