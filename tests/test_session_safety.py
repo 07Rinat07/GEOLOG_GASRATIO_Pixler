@@ -215,3 +215,26 @@ def test_project_save_transition_reports_exact_project_path(qapp, tmp_path, monk
 
     assert notified == [saved_path]
     window.close()
+
+
+def test_las_export_notification_forwards_progress_option(qapp, tmp_path, monkeypatch):
+    target = tmp_path / "updated.las"
+    output = tmp_path / "actual-output.las"
+    calls = []
+
+    def fake_export(self, destination, *, show_progress=False):
+        calls.append((destination, show_progress))
+        return output
+
+    monkeypatch.setattr(MainWindow, "_export_current_dataset_to_path", fake_export)
+    window = MainWindow(language=AppLanguage.RU)
+    window.show()
+    _finish_deferred_setup(qapp)
+    notified = []
+    monkeypatch.setattr(window._session_safety_controller, "_notify_saved_path", notified.append)
+    try:
+        assert window._export_current_dataset_to_path(target, show_progress=True) == output
+        assert calls == [(target, True)]
+        assert notified == [output]
+    finally:
+        window.close()
