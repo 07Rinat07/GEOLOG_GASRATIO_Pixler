@@ -48,6 +48,7 @@ from geoworkbench.printing.report_painter_fonts import point_coordinate_font
 from geoworkbench.printing.rock_description_pages import (
     RockAppendixPlan, build_rock_appendix_plan, paint_rock_appendix_page,
 )
+from geoworkbench.printing.unicode_support import UnicodePrintError, preflight_texts
 from geoworkbench.project.session import ProjectSession
 from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.tablet.camera import recommended_initial_span
@@ -425,6 +426,10 @@ def build_document_plan(
             raise ValueError("A nonempty print depth range is required for the appendix")
         language = job.output_language or (context.language if context else AppLanguage.RU)
         entries = widget.printable_rock_description_entries(min(starts), max(ends), language)
+        if job.strict_unicode:
+            report = preflight_texts([text for entry in entries for text in (entry.text, entry.record_id)])
+            if not report.ok:
+                raise UnicodePrintError(report.error_message(language=language))
         appendix = build_rock_appendix_plan(
             entries, width_mm=media.content_width_mm,
             height_mm=media.content_height_mm, language=language,
