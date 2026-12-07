@@ -131,8 +131,12 @@ class PrintJobSettings:
     # VALUE annotations for this one print job. Does not edit canvas objects.
     included_value_annotation_ids: tuple[str, ...] | None = None
     output_language: AppLanguage | None = None
+    # Explicit per-job selection; never silently publish hidden source text.
+    include_rock_description_appendix: bool = False
 
     def __post_init__(self) -> None:
+        if not isinstance(self.include_rock_description_appendix, bool):
+            raise ValueError("Rock description appendix must be a boolean selection")
         if self.output_language is not None and not isinstance(self.output_language, AppLanguage):
             raise ValueError("Язык отчёта должен быть RU, KK или EN")
         if isinstance(self.dpi, bool) or not isinstance(self.dpi, int) or not 72 <= self.dpi <= 600:
