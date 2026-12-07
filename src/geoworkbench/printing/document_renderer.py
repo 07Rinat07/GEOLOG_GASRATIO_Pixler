@@ -23,6 +23,7 @@ from geoworkbench.printing.auto_pagination import (
     reserved_ending_page_ranges,
 )
 from geoworkbench.printing.form_column_layout import original_column_layout
+from geoworkbench.printing.header_fields import template_header_values
 from geoworkbench.printing.masterlog_renderer import (
     masterlog_header_size_mm,
     paint_masterlog_header,
@@ -626,7 +627,11 @@ def paint_document_page(
             paint_masterlog_header(
                 painter,
                 header,
-                _print_header_template(context.header_template),
+                _print_header_template(
+                    context.header_template,
+                    unfixed_vertical_scale=isinstance(widget, TabletView),
+                    language=context.language,
+                ),
                 context.session,
                 language=context.language,
             )
@@ -669,14 +674,31 @@ def paint_document_page(
         painter.restore()
 
 
-def _print_header_template(template: MasterlogTemplate) -> MasterlogTemplate:
-    """Preserve authored header geometry and fonts across preview and print.
+def _print_header_template(
+    template: MasterlogTemplate,
+    *,
+    unfixed_vertical_scale: bool = False,
+    language: AppLanguage = AppLanguage.RU,
+) -> MasterlogTemplate:
+    """Preserve authored geometry; do not publish an unverified depth scale.
 
-    Enlarging fonts without resizing their fixed cells clipped company names,
-    metadata and legends. Physical scaling belongs to the header renderer.
+    The universal tablet renderer uses interval-per-page and fit/actual WIDTH.
+    Neither mode guarantees a physical vertical 1:N. A saved header field (or
+    its default 1:500) must not be mistaken for a measured engineering scale.
+    The source form, its saved values and the direct Masterlog renderer remain
+    unchanged. This output-only label is not a physical-scale implementation.
     """
 
-    return deepcopy(template)
+    prepared = deepcopy(template)
+    if unfixed_vertical_scale:
+        values = template_header_values(prepared)
+        values["header.scale"] = {
+            AppLanguage.RU: "Не фиксирован",
+            AppLanguage.KK: "Бекітілмеген",
+            AppLanguage.EN: "Not fixed",
+        }[language]
+        prepared.properties["header_fields"] = values
+    return prepared
 
 
 def _should_paint_full_header(
