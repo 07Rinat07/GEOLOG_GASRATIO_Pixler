@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from hashlib import sha256
+from math import isfinite
+from numbers import Real
 from typing import Literal
 
 from geoworkbench.domain.depth_interval import DepthInterval
@@ -55,6 +57,23 @@ def _validate_target(target: PresentationTarget) -> None:
         raise ValueError("Unsupported presentation annotation target")
 
 
+def _immutable_depth_range(depth_range: DepthInterval) -> DepthInterval:
+    if not isinstance(depth_range, DepthInterval):
+        raise ValueError("Presentation depth range is required")
+    bounds: list[float] = []
+    for value in (depth_range.top_depth, depth_range.bottom_depth):
+        if isinstance(value, bool) or not isinstance(value, Real):
+            raise ValueError("Presentation depth bounds must be real numbers")
+        try:
+            number = float(value)
+        except OverflowError as exc:
+            raise ValueError("Presentation depth bounds must be finite") from exc
+        if not isfinite(number) or number != value:
+            raise ValueError("Presentation depth bounds must be exactly representable")
+        bounds.append(number)
+    return DepthInterval(bounds[0], bounds[1])
+
+
 def _project_selection(
     session: ProjectSession,
     report: HydrocarbonInterpretationReport,
@@ -66,8 +85,7 @@ def _project_selection(
     dataset = session.current_dataset
     if dataset is None:
         raise PresentationSourceChanged("Current dataset is missing")
-    if not isinstance(depth_range, DepthInterval):
-        raise ValueError("Presentation depth range is required")
+    depth_range = _immutable_depth_range(depth_range)
     analysis = report.analysis_depth_interval
     if analysis is not None and (
         depth_range.top_depth < analysis.top_depth
@@ -110,19 +128,23 @@ def prepare_presentation_annotation_review(
     depth_range: DepthInterval,
     language: str,
     selected_annotation_ids: tuple[str, ...],
+    source: PresentationMeasurementSource | None = None,
 ) -> PresentationAnnotationReview:
     """Prepare exact data for operator review; no permission is granted here."""
     _validate_target(target)
-    source = capture_presentation_measurement_source(session, report)
+    if source is None:
+        source = capture_presentation_measurement_source(session, report)
+    else:
+        validate_presentation_measurement_source(session, report, source)
     selection, digest = _project_selection(
         session, report, source, depth_range, language, selected_annotation_ids,
     )
     review = PresentationAnnotationReview(target, selection, source, digest)
-    _verify_review(session, report, review)
+    validate_presentation_annotation_review(session, report, review)
     return review
 
 
-def _verify_review(
+def validate_presentation_annotation_review(
     session: ProjectSession,
     report: HydrocarbonInterpretationReport,
     review: PresentationAnnotationReview,
@@ -138,6 +160,7 @@ def _verify_review(
     )
     if current != original or digest != review._annotation_sha256:
         raise ValueError("Reviewed presentation annotations changed")
+    validate_presentation_measurement_source(session, report, review._source)
 
 
 def confirm_presentation_annotations(
@@ -146,7 +169,7 @@ def confirm_presentation_annotations(
     review: PresentationAnnotationReview,
 ) -> ConfirmedPresentationAnnotations:
     """Call only after the operator explicitly approves this exact review."""
-    _verify_review(session, report, review)
+    validate_presentation_annotation_review(session, report, review)
     return ConfirmedPresentationAnnotations(review)
 
 
@@ -171,5 +194,5 @@ def verified_presentation_annotation_handoff(
         raise ValueError("Presentation annotation confirmation is not active")
     if confirmation.review.target != target:
         raise ValueError("Presentation confirmation has a different output target")
-    _verify_review(session, report, confirmation.review)
+    validate_presentation_annotation_review(session, report, confirmation.review)
     return confirmation.review.selection
