@@ -58,6 +58,7 @@ from geoworkbench.domain.models import (
     CuttingsSample,
     Dataset,
     DatasetIndex,
+    DepthDomain,
     IndexRole,
     IndexType,
     LithologyInterval,
@@ -3093,9 +3094,10 @@ class TabletView(QWidget):
         return bool(
             dataset is not None and index is not None
             and index.index_type is IndexType.MD and index.role is IndexRole.DEPTH
+            and isinstance(index.unit, str)
             and index.unit.strip().casefold() in {"m", "м", "meter", "metre"}
             and np.shares_memory(index.values, dataset.depth)
-            and dataset.depth_domain.value == "MD"
+            and dataset.depth_domain is DepthDomain.MD
         )
 
     def printable_rock_description_entries(
