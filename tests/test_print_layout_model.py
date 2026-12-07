@@ -137,3 +137,34 @@ def test_roll_length_is_capped_by_application_contract() -> None:
 
     assert media.height_mm == 5000.0
     assert media.content_height_mm == 4980.0
+
+
+@pytest.mark.parametrize("overlap_px", (0.0, 20.0))
+def test_preferred_track_boundaries_preserve_coverage_and_physical_width(overlap_px):
+    px_to_mm = 25.4 / 96
+    pages = build_horizontal_continuations(
+        source_width_px=1800.,
+        available_width_mm=800. * px_to_mm,
+        scale_mode=PrintScaleMode.ACTUAL_SIZE,
+        overlap_mm=overlap_px * px_to_mm,
+        preferred_breaks_px=(350., 700., 1050., 1400.),
+    )
+    assert [page.source_right_px for page in pages] == [700., 1400., 1800.]
+    assert pages[0].source_left_px == 0.
+    for previous, current in zip(pages, pages[1:]):
+        assert previous.source_right_px - current.source_left_px == pytest.approx(overlap_px)
+    assert all(page.source_width_px <= 800. + 1e-9 for page in pages)
+    assert all(page.scale_px_to_mm == pytest.approx(px_to_mm) for page in pages)
+
+
+def test_preferred_breaks_allow_an_oversized_track_to_continue():
+    px_to_mm = 25.4 / 96
+    pages = build_horizontal_continuations(
+        source_width_px=1800.,
+        available_width_mm=800. * px_to_mm,
+        scale_mode=PrintScaleMode.ACTUAL_SIZE,
+        preferred_breaks_px=(300., 1500.),
+    )
+    assert [page.source_right_px for page in pages] == [300., 1100., 1800.]
+    assert pages[0].source_left_px == 0.
+    assert all(a.source_right_px == b.source_left_px for a, b in zip(pages, pages[1:]))
