@@ -1,0 +1,115 @@
+"""Physical depth-scale planning independent of Qt, DPI and screen zoom.
+
+A plan is not a verification of the painted graph. The caller must supply
+the available *graph* heights after deducting all headings, legends and
+footers, and later verify actual plot coordinates on the output device.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from math import isfinite
+
+from geoworkbench.domain.models import IndexType
+from geoworkbench.printing.pagination import validate_print_page_count
+
+
+_METRES_PER_UNIT = {
+    "m": 1.0, "м": 1.0, "meter": 1.0, "metre": 1.0,
+    "ft": 0.3048, "feet": 0.3048, "foot": 0.3048,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class PhysicalDepthPage:
+    top_depth: float
+    bottom_depth: float
+    graph_height_mm: float
+    available_graph_height_mm: float
+    index: int
+    total: int
+
+
+@dataclass(frozen=True, slots=True)
+class PhysicalDepthPlan:
+    axis_type: IndexType
+    depth_unit: str
+    denominator: int
+    mm_per_depth_unit: float
+    pages: tuple[PhysicalDepthPage, ...]
+
+
+def _finite_number(value: float, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} must be a real number")
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} must be finite") from exc
+    if not isfinite(number) or number != value:
+        raise ValueError(f"{name} must be finite and exactly representable")
+    return number
+
+
+def build_physical_depth_plan(
+    *,
+    axis_type: IndexType,
+    depth_unit: str,
+    top_depth: float,
+    bottom_depth: float,
+    denominator: int,
+    first_graph_height_mm: float,
+    regular_graph_height_mm: float,
+) -> PhysicalDepthPlan:
+    """Split an explicit depth interval without stretching its final page.
+
+    Input units remain unchanged. No conversion of time or generic axes is
+    inferred, and no automatic coarsening is allowed to meet the page limit.
+    Negative TVDSS coordinates are valid. All pages use the same physical
+    millimetres per unit, including the first and short final interval.
+    """
+    if not isinstance(axis_type, IndexType) or axis_type not in {
+        IndexType.MD, IndexType.TVD, IndexType.TVDSS,
+    }:
+        raise ValueError("Physical depth scale requires a depth axis")
+    if not isinstance(depth_unit, str):
+        raise ValueError("Physical depth scale requires an explicit unit")
+    metres = _METRES_PER_UNIT.get(depth_unit.strip().casefold())
+    if metres is None:
+        raise ValueError("Unsupported physical depth unit")
+    if (
+        isinstance(denominator, bool)
+        or not isinstance(denominator, int)
+        or not 10 <= denominator <= 10_000
+    ):
+        raise ValueError("Depth scale denominator must be an integer from 10 to 10000")
+    top = _finite_number(top_depth, "Top depth")
+    bottom = _finite_number(bottom_depth, "Bottom depth")
+    first = _finite_number(first_graph_height_mm, "First graph height")
+    regular = _finite_number(regular_graph_height_mm, "Regular graph height")
+    if not isfinite(bottom - top) or bottom <= top:
+        raise ValueError("Physical depth interval must have a positive finite span")
+    if not 0.0 < first <= 5000.0 or not 0.0 < regular <= 5000.0:
+        raise ValueError("Physical graph heights must be positive and at most 5000 mm")
+    mm_per_unit = 1000.0 * metres / denominator
+    raw: list[tuple[float, float, float, float]] = []
+    cursor = top
+    while cursor < bottom:
+        available = first if not raw else regular
+        end = min(bottom, cursor + available / mm_per_unit)
+        if end <= cursor:
+            raise ValueError("Depth interval cannot advance at the requested precision")
+        height = (end - cursor) * mm_per_unit
+        if not isfinite(height) or height > available + 1e-9:
+            raise ValueError("Physical graph height exceeds its available band")
+        raw.append((cursor, end, height, available))
+        validate_print_page_count(len(raw))
+        cursor = end
+
+    total = len(raw)
+    return PhysicalDepthPlan(
+        axis_type, depth_unit, denominator, mm_per_unit,
+        tuple(
+            PhysicalDepthPage(start, end, height, available, i, total)
+            for i, (start, end, height, available) in enumerate(raw, 1)
+        ),
+    )
