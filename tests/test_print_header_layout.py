@@ -541,3 +541,47 @@ def test_actual_size_continuations_align_short_graph_at_top(qapp):
     assert canvas.pixelColor(160, 35) == QColor("#1565c0")
     assert canvas.pixelColor(50, 150) == QColor("white")
     assert canvas.pixelColor(160, 150) == QColor("white")
+
+
+def test_split_first_interval_reserves_same_body_with_first_page_only_passport(qapp, monkeypatch):
+    from geoworkbench.domain.models import MasterlogHeaderElement, MasterlogTemplate
+    import geoworkbench.printing.document_renderer as renderer
+
+    tablet = TabletView()
+    template = MasterlogTemplate(
+        "field", "Masterlog", header_height_mm=34.0,
+        header_elements=[MasterlogHeaderElement(
+            "title", "text", 0., 0., 277., 34., {"text": "Masterlog"},
+        )],
+    )
+    context = PrintDocumentContext(
+        "Tablet", header_template=template, session=object(),  # type: ignore[arg-type]
+    )
+    job = PrintJobSettings(
+        output_format=PrintOutputFormat.PRINTER,
+        header_placement=PrintHeaderPlacement.FIRST_PAGE,
+    )
+    first, second = _page(1, 2, 1, 2), _page(1, 2, 2, 2)
+    plan = PrintDocumentPlan(pages=(first, second))
+    observed = []
+    monkeypatch.setattr(renderer, "paint_masterlog_header", lambda *args, **kwargs: None)
+
+    def record_page(widget, painter, rect, **kwargs):
+        observed.append((QRectF(rect), kwargs["show_column_header"]))
+
+    monkeypatch.setattr(renderer, "paint_widget_page", record_page)
+    monkeypatch.setattr(renderer, "_page_range_text", lambda *args: "51–251 m")
+    canvas = QImage(1000, 650, QImage.Format.Format_ARGB32)
+    painter = QPainter(canvas)
+    try:
+        for page in (first, second):
+            renderer.paint_document_page(
+                tablet, painter, QRectF(0., 0., 1000., 650.), page=page, plan=plan,
+                job=job, context=context,
+            )
+    finally:
+        painter.end()
+        tablet.close()
+    assert len(observed) == 2
+    assert observed[0][1] and observed[1][1]
+    assert observed[0][0] == observed[1][0]
