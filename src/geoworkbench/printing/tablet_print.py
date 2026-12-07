@@ -671,7 +671,11 @@ def paint_tablet_snapshot(
     if right <= left:
         raise TabletPrintError("Некорректная страница продолжения")
     rendered_height = logical_content_height * scale
-    target_top = page.top() + (page.height() - rendered_height) / 2.0
+    # Keep horizontal sheets aligned at the top of the planned graph band.
+    # Centering made a short body jump vertically between continuation sheets.
+    target_top = page.top() if continuation is not None and continuation.total > 1 else (
+        page.top() + (page.height() - rendered_height) / 2.0
+    )
 
     painter.save()
     try:
