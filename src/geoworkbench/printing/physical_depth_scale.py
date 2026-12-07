@@ -121,3 +121,64 @@ def build_physical_depth_plan(
             for i, (start, end, height, available) in enumerate(raw, 1)
         ),
     )
+
+
+def validate_physical_depth_coordinates(
+    plan: PhysicalDepthPlan,
+    *,
+    page_index: int,
+    samples: tuple[tuple[float, float], ...],
+    tolerance_mm: float,
+) -> float:
+    """Check measured (depth, downward y in mm) pairs against one planned page.
+
+    Coordinates must come from the actual graph transform, not from the plan
+    itself. Both endpoints and at least one interior point are required.
+    Return the maximum relative-to-top coordinate error in mm; raise on
+    missing coverage, inversion, collapse, or excess error. This checks
+    sampled vertical geometry only, not physical printer calibration.
+    """
+    if (
+        isinstance(page_index, bool)
+        or not isinstance(page_index, int)
+        or not 1 <= page_index <= len(plan.pages)
+    ):
+        raise ValueError("Invalid physical depth page index")
+    tolerance = _finite_number(tolerance_mm, "Coordinate tolerance")
+    if tolerance <= 0.0:
+        raise ValueError("Coordinate tolerance must be positive")
+    page = plan.pages[page_index - 1]
+    if len(samples) < 3:
+        raise ValueError("Physical depth coordinates require endpoints and interior samples")
+
+    scale = _finite_number(plan.mm_per_depth_unit, "Physical depth scale")
+    if scale <= 0.0:
+        raise ValueError("Physical depth scale must be positive")
+    points = tuple(
+        (_finite_number(depth, "Measured depth"), _finite_number(y, "Measured y"))
+        for depth, y in samples
+    )
+    if points[0][0] != page.top_depth or points[-1][0] != page.bottom_depth:
+        raise ValueError("Physical depth coordinates must cover the exact planned page")
+
+    origin_depth, origin_y = points[0]
+    maximum_error = 0.0
+    for (previous_depth, previous_y), (depth, y) in zip(points, points[1:]):
+        expected_step = (depth - previous_depth) * scale
+        measured_step = y - previous_y
+        if not isfinite(expected_step) or expected_step <= 0.0:
+            raise ValueError("Measured depths must increase in page order")
+        if tolerance >= expected_step / 2.0:
+            raise ValueError("Coordinate tolerance is too coarse for the sampled depth spacing")
+        if not isfinite(measured_step) or measured_step <= 0.0:
+            raise ValueError("Measured y coordinates must increase in page order")
+        expected_offset = (depth - origin_depth) * scale
+        measured_offset = y - origin_y
+        error = max(
+            abs(measured_step - expected_step),
+            abs(measured_offset - expected_offset),
+        )
+        if not isfinite(error) or error > tolerance:
+            raise ValueError("Measured physical depth geometry differs from the requested scale")
+        maximum_error = max(maximum_error, error)
+    return maximum_error
