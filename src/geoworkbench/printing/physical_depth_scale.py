@@ -95,11 +95,19 @@ def build_physical_depth_plan(
     cursor = top
     while cursor < bottom:
         available = first if not raw else regular
-        end = min(bottom, cursor + available / mm_per_unit)
+        # Derive each boundary from the original coordinate and the cumulative
+        # physical capacity rather than repeatedly adding rounded depth steps.
+        cumulative_capacity = first + len(raw) * regular
+        end = min(bottom, top + cumulative_capacity / mm_per_unit)
         if end <= cursor:
             raise ValueError("Depth interval cannot advance at the requested precision")
+        # Absorb only negligible floating-point residue at the requested end.
+        # The cap relative to the band also protects very small valid pages.
+        tolerance_mm = min(1e-9, available * 1e-9)
+        if (bottom - end) * mm_per_unit <= tolerance_mm:
+            end = bottom
         height = (end - cursor) * mm_per_unit
-        if not isfinite(height) or height > available + 1e-9:
+        if not isfinite(height) or height > available + tolerance_mm:
             raise ValueError("Physical graph height exceeds its available band")
         raw.append((cursor, end, height, available))
         validate_print_page_count(len(raw))
