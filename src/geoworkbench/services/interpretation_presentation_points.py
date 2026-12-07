@@ -68,9 +68,16 @@ def _depth_number(value: float) -> float:
 def _exact_row(
     depths: np.ndarray, requested_depth: float,
 ) -> tuple[int | None, Literal["exact_row", "no_exact_row", "ambiguous_depth"]]:
+    # Avoid NumPy's integer-to-float promotion matching distinct large integer
+    # coordinates after rounding. Normal Dataset depth axes are float64.
+    coordinate: float | int = requested_depth
+    if depths.dtype.kind in "iu":
+        if not requested_depth.is_integer():
+            return None, "no_exact_row"
+        coordinate = int(requested_depth)
     row: int | None = None
     for start in range(0, depths.size, 65_536):
-        matches = np.flatnonzero(depths[start:start + 65_536] == requested_depth)
+        matches = np.flatnonzero(depths[start:start + 65_536] == coordinate)
         if matches.size > 1 or (matches.size == 1 and row is not None):
             return None, "ambiguous_depth"
         if matches.size == 1:
