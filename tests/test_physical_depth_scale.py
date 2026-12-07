@@ -80,3 +80,35 @@ def test_sub_resolution_depth_step_does_not_loop():
     with pytest.raises(ValueError, match="advance"):
         _plan(top_depth=1e15, bottom_depth=1e15 + 1.,
               first_graph_height_mm=0.001, denominator=10)
+
+
+def test_exact_two_page_foot_range_does_not_create_rounding_residue_page():
+    plan = _plan(depth_unit="ft", denominator=200, top_depth=1000.,
+                 bottom_depth=1196.8503937007874,
+                 first_graph_height_mm=150., regular_graph_height_mm=150.)
+    assert len(plan.pages) == 2
+    assert plan.pages[-1].bottom_depth == 1196.8503937007874
+    assert [p.graph_height_mm for p in plan.pages] == pytest.approx([150., 150.])
+
+
+def test_exact_capacity_at_page_limit_keeps_all_depths_without_extra_page():
+    top = 1000.
+    mm_per_unit = 1000 * 0.3048 / 200
+    bottom = top + (150. + 199 * 170.) / mm_per_unit
+    plan = _plan(depth_unit="ft", denominator=200, top_depth=top,
+                 bottom_depth=bottom, first_graph_height_mm=150.,
+                 regular_graph_height_mm=170.)
+    assert len(plan.pages) == 200
+    assert plan.pages[-1].bottom_depth == bottom
+    assert all(a.bottom_depth == b.top_depth for a, b in zip(plan.pages, plan.pages[1:]))
+    assert sum(p.graph_height_mm for p in plan.pages) == pytest.approx(150. + 199 * 170.)
+
+
+def test_genuinely_short_final_interval_is_not_discarded():
+    bottom = 1196.8503937007874 + 0.0001
+    plan = _plan(depth_unit="ft", denominator=200, top_depth=1000.,
+                 bottom_depth=bottom, first_graph_height_mm=150.,
+                 regular_graph_height_mm=150.)
+    assert len(plan.pages) == 3
+    assert plan.pages[-1].bottom_depth == bottom
+    assert plan.pages[-1].graph_height_mm == pytest.approx(0.0001524, abs=1e-10)
