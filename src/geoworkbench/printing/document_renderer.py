@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, replace
+from math import floor
 from typing import Iterator
 
 from PySide6.QtCore import QRectF, Qt
@@ -174,8 +175,18 @@ def build_document_plan(
     first_page_target_content_height_px: int | None = None
     first_page_units_per_page: float | None = None
     pagination = job.pagination
+    preferred_breaks: tuple[float, ...] = ()
 
     if isinstance(widget, TabletView):
+        if job.page.scale_mode is PrintScaleMode.ACTUAL_SIZE and widget.printable_tracks():
+            tracks = _selected_tablet_tracks(widget, job)
+            layout = original_column_layout([item.definition for item in tracks])
+            cursor = 0.0
+            boundaries: list[float] = []
+            for width in layout.widths[:-1]:
+                cursor += width + layout.spacing
+                boundaries.append(cursor)
+            preferred_breaks = tuple(boundaries)
         full_range = widget.printable_vertical_range()
         use_auto_density = (
             pagination.auto_units_per_page
@@ -325,6 +336,27 @@ def build_document_plan(
             # legend gets its own physical viewport without stealing graph pixels.
             first_page_target_content_height_px = max(header_height + 32, first_height)
             first_page_units_per_page = resolved_units_per_page
+            if source_width * 25.4 / REFERENCE_PRINT_DPI > media.content_width_mm:
+                # Every split sheet needs its own curve legend. Reserve its
+                # height on all sheets and use one body density for the first
+                # depth group and the following groups. Do not add header
+                # pixels to the printable paper height.
+                regular_total = floor(printable_tablet_body_height_mm(
+                    media.content_height_mm, header_band_mm=regular_band,
+                ) * REFERENCE_PRINT_DPI / 25.4)
+                first_total = floor(printable_tablet_body_height_mm(
+                    media.content_height_mm, header_band_mm=full_band or PRINT_SIMPLE_HEADER_MM,
+                ) * REFERENCE_PRINT_DPI / 25.4)
+                if min(regular_total, first_total) <= header_height + 1:
+                    raise ValueError("Print column legends leave no room for the graph; choose larger media")
+                target_content_height = regular_total
+                first_page_target_content_height_px = first_total
+                if pagination.range_mode is PrintRangeMode.CURRENT:
+                    target_content_height = first_total
+                else:
+                    first_page_units_per_page = resolved_units_per_page * (
+                        (first_total - header_height) / (regular_total - header_height)
+                    )
 
         if (
             first_page_units_per_page is not None
@@ -363,6 +395,7 @@ def build_document_plan(
             if job.page.scale_mode is PrintScaleMode.ACTUAL_SIZE
             else 0.0
         ),
+        preferred_breaks_px=preferred_breaks,
     )
     add_column_header_pages = (
         isinstance(widget, TabletView)
@@ -592,9 +625,17 @@ def paint_document_page(
     simple_header_height, footer_height = _band_heights(painter, page_rect)
     vertical_gap = _vertical_gap_height(painter)
     paint_full_header = _should_paint_full_header(job, page, context)
+    # Reserve the same document-header band across every horizontal part of
+    # the first depth group, even if the full passport is printed only once.
+    reserve_full_header = paint_full_header or (
+        isinstance(widget, TabletView)
+        and page.continuation.total > 1
+        and page.vertical.index == 1
+        and context.session is not None
+    )
     header_height = (
         _print_header_band_height(painter, page_rect, context.header_template)
-        if paint_full_header and context.header_template is not None
+        if reserve_full_header and context.header_template is not None
         else simple_header_height
     )
     header = QRectF(page_rect.left(), page_rect.top(), page_rect.width(), header_height)
@@ -700,10 +741,12 @@ def _should_paint_column_header_only(
 
 
 def _should_paint_column_header_at_top(page: PrintDocumentPage) -> bool:
-    # The form header is the legend for the plotted curves.  It always belongs
-    # at the start of the document; the optional final-page copy supplements it
-    # at the end of the well and must never replace it.
-    return page.index == 1 and not page.is_column_header_page
+    # Split sheets may be read independently and their curves may not exist
+    # on page one. Give every horizontal continuation its own local legend.
+    # Preserve the existing single-width, assembled-roll header policy.
+    return not page.is_column_header_page and (
+        page.index == 1 or page.continuation.total > 1
+    )
 
 
 def _point_rule_width(painter: QPainter, points: float) -> float:
