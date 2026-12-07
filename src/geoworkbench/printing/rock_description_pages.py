@@ -177,7 +177,7 @@ def build_rock_appendix_plan(
 def _draw_line(painter: QPainter, text: str, font: QFont,
                x: float, y: float, width: float) -> None:
     # Keep source line terminators in the plan, not as extra rendered lines.
-    text = text.removesuffix("\n")
+    text = text.removesuffix("\n").rstrip(" \t")
     if not text:
         return
     layout = _text_layout(text, font, wrap=False)
@@ -223,12 +223,10 @@ def paint_rock_appendix_page(
         for index, block in enumerate(plan.pages[page_index].blocks):
             if index:
                 y += plan.line_pitch_pt
-            for text, font in (
-                *((line, bold) for line in block.heading_lines),
-                *((line, normal) for line in block.text_lines),
-            ):
-                _draw_line(painter, text, font, _MARGIN, y, width)
-                y += plan.line_pitch_pt
+            for lines, font in ((block.heading_lines, bold), (block.text_lines, normal)):
+                for text in lines:
+                    _draw_line(painter, text, font, _MARGIN, y, width)
+                    y += plan.line_pitch_pt
         if y > plan.height_pt - _MARGIN - _FOOTER_PITCH + 1e-6:
             raise ValueError("Appendix content exceeds the planned page")
         _draw_line(painter, footer, normal, _MARGIN,
