@@ -101,8 +101,11 @@ def build_presentation_interval_catalog(
         raise ValueError("A supported interpretation report is required")
     if report.report_profile != "standard" or report.opus_gasomer is not None:
         raise ValueError("Presentation interval catalog supports standard reports only")
+    axis_id = report.depth_axis_id
+    if not isinstance(axis_id, str) or not axis_id.strip():
+        raise ValueError("An identified report depth axis is required")
     if any(not isinstance(value, str) or not value.strip() for value in (
-        report.dataset_id, report.depth_axis_id, report.depth_unit, report.generated_at,
+        report.dataset_id, report.depth_unit, report.generated_at,
     )):
         raise ValueError("An identified report, depth axis and unit are required")
     if not isinstance(depth_range, DepthInterval):
@@ -117,31 +120,31 @@ def build_presentation_interval_catalog(
         raise ValueError("Presentation range exceeds report analysis interval")
 
     rows: list[PresentationReportInterval] = []
-    for index, item in enumerate(report.candidates):
-        first, last = _bounds(item.top_depth, item.bottom_depth)
+    for index, candidate in enumerate(report.candidates):
+        first, last = _bounds(candidate.top_depth, candidate.bottom_depth)
         if not _overlaps(first, last, depth_range):
             continue
         if (
-            isinstance(item.sample_count, bool)
-            or not isinstance(item.sample_count, Integral)
-            or item.sample_count < 0
+            isinstance(candidate.sample_count, bool)
+            or not isinstance(candidate.sample_count, Integral)
+            or candidate.sample_count < 0
         ):
             raise ValueError("Invalid candidate sample count")
-        hypothesis = _text(item.fluid_hypothesis)
+        hypothesis = _text(candidate.fluid_hypothesis)
         rows.append(PresentationReportInterval(
             object_id=f"candidate:{index}",
             source="method_candidate",
             top_depth=first,
             bottom_depth=last,
-            label=_text(item.anomaly_strength),
-            primary_mnemonic=_text(item.primary_mnemonic),
+            label=_text(candidate.anomaly_strength),
+            primary_mnemonic=_text(candidate.primary_mnemonic),
             fluid_hypothesis=hypothesis,
             phase=fluid_phase_from_hypothesis(hypothesis),
-            sample_count=int(item.sample_count),
-            max_robust_z=_optional_score(item.max_robust_z),
+            sample_count=int(candidate.sample_count),
+            max_robust_z=_optional_score(candidate.max_robust_z),
         ))
-    for index, item in enumerate(report.manual_intervals):
-        first, last = _bounds(item.top_depth, item.bottom_depth)
+    for index, manual in enumerate(report.manual_intervals):
+        first, last = _bounds(manual.top_depth, manual.bottom_depth)
         if not _overlaps(first, last, depth_range):
             continue
         rows.append(PresentationReportInterval(
@@ -149,13 +152,13 @@ def build_presentation_interval_catalog(
             source="authored_interval",
             top_depth=first,
             bottom_depth=last,
-            label=_text(item.label),
-            comment=_text(item.comment),
-            interpretation_name=_text(item.interpretation_name),
-            interval_type=_text(item.interval_type),
+            label=_text(manual.label),
+            comment=_text(manual.comment),
+            interpretation_name=_text(manual.interpretation_name),
+            interval_type=_text(manual.interval_type),
         ))
     return PresentationIntervalCatalog(
-        report.dataset_id, report.depth_axis_id, report.depth_unit,
+        report.dataset_id, axis_id, report.depth_unit,
         report.generated_at, DepthInterval(top, bottom), tuple(rows),
     )
 
