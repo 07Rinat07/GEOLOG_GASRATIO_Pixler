@@ -205,3 +205,40 @@ def test_report_render_settings_preserve_tablet_print_composition(tmp_path) -> N
         ["gas", False],
     ]
     assert options["auto_units_per_page"] == "true"
+
+
+@pytest.mark.parametrize("physical", (False, True))
+def test_appendix_cannot_publish_with_unverified_geological_passport(
+    qapp, tmp_path, physical, monkeypatch
+):
+    from unittest.mock import Mock
+    from geoworkbench.services.report_passport import ReportPassport
+
+    widget = QLabel("Print job")
+    job = PrintJobSettings(
+        output_format=PrintOutputFormat.PRINTER if physical else PrintOutputFormat.PDF,
+        target=None if physical else tmp_path / "appendix.pdf",
+        include_rock_description_appendix=True,
+    )
+    executor = PrintJobExecutor()
+    passport = Mock(spec=ReportPassport)
+
+    def unexpected_output(*_args, **_kwargs):
+        pytest.fail("Unverified geological passport must be rejected before rendering")
+
+    monkeypatch.setattr("geoworkbench.services.print_jobs.render_document_to_printer", unexpected_output)
+    monkeypatch.setattr("geoworkbench.services.print_jobs.export_document_pdf", unexpected_output)
+    try:
+        with pytest.raises(ValueError, match="geological passport source contract"):
+            if physical:
+                executor.render_to_printer(
+                    widget, executor.create_printer(widget, job), job,
+                    source_name="Tablet", language=AppLanguage.EN, passport=passport,
+                )
+            else:
+                executor.execute_file(widget, job, source_name="Tablet",
+                                      language=AppLanguage.EN, passport=passport)
+        assert not (tmp_path / "appendix.pdf").exists()
+        assert dict(report_render_settings(job).options)["include_rock_description_appendix"] == "true"
+    finally:
+        widget.close()

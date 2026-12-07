@@ -45,10 +45,14 @@ from geoworkbench.printing.print_layout import (
     build_horizontal_continuations,
 )
 from geoworkbench.printing.report_painter_fonts import point_coordinate_font
+from geoworkbench.printing.rock_description_pages import (
+    RockAppendixPlan, build_rock_appendix_plan, paint_rock_appendix_page,
+)
+from geoworkbench.printing.unicode_support import UnicodePrintError, preflight_texts
 from geoworkbench.project.session import ProjectSession
 from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.tablet.camera import recommended_initial_span
-from geoworkbench.tablet.models import minimum_track_width
+from geoworkbench.tablet.models import TrackKind, minimum_track_width
 from geoworkbench.tablet.tablet_view import TabletView
 
 
@@ -67,6 +71,7 @@ class PrintDocumentPage:
     index: int
     total: int
     is_column_header_page: bool = False
+    rock_appendix_index: int | None = None
 
     @property
     def start(self) -> float | None:
@@ -84,6 +89,7 @@ class PrintDocumentPage:
     def is_last_vertical_page(self) -> bool:
         return (
             not self.is_column_header_page
+            and self.rock_appendix_index is None
             and self.vertical.index == self.vertical.total
         )
 
@@ -101,6 +107,7 @@ class PrintDocumentPlan:
     tablet_header_height_px: int | None = None
     first_page_target_content_height_px: int | None = None
     first_page_units_per_page: float | None = None
+    rock_appendix: RockAppendixPlan | None = None
 
     @property
     def page_count(self) -> int:
@@ -406,6 +413,28 @@ def build_document_plan(
     total = len(vertical_pages) * len(continuations)
     if add_column_header_pages:
         total += len(continuations)
+    appendix: RockAppendixPlan | None = None
+    if job.include_rock_description_appendix:
+        if not isinstance(widget, TabletView) or not widget.supports_rock_description_appendix():
+            raise ValueError("Full rock descriptions require a tablet on the original metre MD axis")
+        if not any(item.definition.kind is TrackKind.TEXT
+                   for item in _selected_tablet_tracks(widget, job)):
+            raise ValueError("Select a rock-description column before adding the full-text appendix")
+        starts = [page.start for page in vertical_pages if page.start is not None]
+        ends = [page.end for page in vertical_pages if page.end is not None]
+        if not starts or not ends or min(starts) >= max(ends):
+            raise ValueError("A nonempty print depth range is required for the appendix")
+        language = job.output_language or (context.language if context else AppLanguage.RU)
+        entries = widget.printable_rock_description_entries(min(starts), max(ends), language)
+        if job.strict_unicode:
+            report = preflight_texts([text for entry in entries for text in (entry.text, entry.record_id)])
+            if not report.ok:
+                raise UnicodePrintError(report.error_message(language=language))
+        appendix = build_rock_appendix_plan(
+            entries, width_mm=media.content_width_mm,
+            height_mm=media.content_height_mm, language=language,
+        )
+        total += len(appendix.pages)
     validate_print_page_count(total)
     pages: list[PrintDocumentPage] = []
     index = 1
@@ -431,6 +460,14 @@ def build_document_plan(
                 )
             )
             index += 1
+    if appendix is not None:
+        appendix_slice = PrintPageSlice(None, None, len(vertical_pages) + 1, len(vertical_pages) + 1)
+        for appendix_index in range(len(appendix.pages)):
+            pages.append(PrintDocumentPage(
+                appendix_slice, continuations[0], index, total,
+                rock_appendix_index=appendix_index,
+            ))
+            index += 1
     return PrintDocumentPlan(
         pages=tuple(pages),
         axis_label=axis_label,
@@ -443,6 +480,7 @@ def build_document_plan(
         tablet_header_height_px=tablet_header_height_px,
         first_page_target_content_height_px=first_page_target_content_height_px,
         first_page_units_per_page=first_page_units_per_page,
+        rock_appendix=appendix,
     )
 
 
@@ -623,6 +661,16 @@ def paint_document_page(
         raise ValueError("Недопустимая область страницы")
 
     localizer = Localizer.create(context.language)
+    if page.rock_appendix_index is not None:
+        if plan.rock_appendix is None:
+            raise ValueError("Missing planned full-text appendix")
+        appendix_footer_text = (
+            localizer.text("print_center.page_number", page=page.index, total=page.total)
+            if job.pagination.show_page_numbers else ""
+        )
+        paint_rock_appendix_page(painter, page_rect, plan.rock_appendix,
+                                 page.rock_appendix_index, footer=appendix_footer_text)
+        return
     simple_header_height, footer_height = _band_heights(painter, page_rect)
     vertical_gap = _vertical_gap_height(painter)
     paint_full_header = _should_paint_full_header(job, page, context)
