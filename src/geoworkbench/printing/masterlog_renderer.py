@@ -3,7 +3,7 @@ from __future__ import annotations
 from geoworkbench.printing.masterlog_document_control import MasterlogDocumentControlLayout, masterlog_document_control_layout
 from geoworkbench.printing.unicode_support import print_font
 from geoworkbench.printing.rock_description_presentation import (
-    rock_description_plain_text,
+    rock_description_is_rich_text, rock_description_plain_text,
 )
 from geoworkbench.services.lba_standard import lba_color_code
 import os
@@ -2542,19 +2542,12 @@ def _paint_sample_interpretations(
 
 
 def _rich_text_to_plain(value: str | None) -> str:
-    text = (value or "").strip()
-    if not text:
-        return ""
-    if "<" not in text or ">" not in text:
-        return text
-    document = QTextDocument()
-    document.setHtml(text)
-    return document.toPlainText().strip()
+    return rock_description_plain_text(value)
 
 
 def _rich_text_alignment(value: str | None) -> Qt.AlignmentFlag:
     text = (value or "").strip()
-    if not text or "<" not in text or ">" not in text:
+    if not rock_description_is_rich_text(text):
         return Qt.AlignmentFlag.AlignLeft
     document = QTextDocument()
     document.setHtml(text)

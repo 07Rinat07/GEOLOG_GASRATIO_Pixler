@@ -251,3 +251,41 @@ def test_real_las_description_import_uses_uniform_style(qapp, tmp_path):
         assert source.read_bytes() == raw
     finally:
         view.close()
+
+
+@pytest.mark.parametrize("description", (
+    "Пористость <5%, карбонатность >95%.",
+    "Қуыстылық <5%, кальцит >95%.",
+    "Porosity <5%, calcite >95%.",
+    "CaCO₃ <97% >90%\nТрещиноватость отсутствует.",
+))
+def test_interpretation_and_masterlog_keep_literal_geological_comparisons(qapp, description):
+    from geoworkbench.printing.rock_description_presentation import rock_description_is_rich_text
+
+    assert not rock_description_is_rich_text(description)
+    assert renderer._rich_text_to_plain(description) == description
+    assert renderer._rich_text_alignment(description) == Qt.AlignmentFlag.AlignLeft
+
+    sample = CuttingsSample("comparison", 100, 120, description=description)
+    dataset = _dataset("comparison", np.arange(100, 121))
+    view = TabletView()
+    view.resize(720, 650)
+    view.set_cuttings([sample], refresh=False)
+    view.set_layout_and_dataset(TabletLayout([
+        TrackDefinition("interpretation", "Interpretation", TrackKind.INTERPRETATION, width=500),
+    ]), dataset)
+    view.show()
+    try:
+        view.set_visible_depth(100, 120)
+        qapp.processEvents()
+        item = view._rendered["interpretation"].lithology_description_items["comparison"]
+        assert item.toPlainText() == description
+        assert sample.description == description
+    finally:
+        view.close()
+
+
+def test_rich_editor_text_still_preserves_entities_and_alignment(qapp):
+    text = '<p align="right"><b>Пористость &lt;5%</b>, CaCO₃ &gt;95%.</p>'
+    assert renderer._rich_text_to_plain(text) == "Пористость <5%, CaCO₃ >95%."
+    assert renderer._rich_text_alignment(text) == Qt.AlignmentFlag.AlignRight
