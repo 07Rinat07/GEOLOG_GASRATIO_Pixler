@@ -1534,6 +1534,8 @@
   "print_center.status_ready_file_detail": "Файл {name} полностью создан: {count} стр. Теперь его можно открыть.",
   "print_center.status_ready_printer": "Задание передано принтеру",
   "print_center.status_ready_printer_detail": "Приложение подготовило и передало {count} стр. Дальнейшее выполнение отображается в очереди принтера.",
+  "print_center.select_saved_pdf": "Выбрать сохранённый PDF…",
+  "print_center.native_pdf_path_unknown": "Путь сохранения задаётся в системном окне Microsoft Print to PDF. После завершения печати выберите сохранённый PDF вручную или используйте прямой экспорт PDF в программе.",
   "print_center.status_failed": "Документ не готов",
   "print_center.status_failed_detail": "Создание или печать не завершены.\n{error}",
   "print_center.status_missing_output": "Готовый файл не найден. Открытие заблокировано.",
