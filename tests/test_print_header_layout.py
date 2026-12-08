@@ -585,3 +585,76 @@ def test_split_first_interval_reserves_same_body_with_first_page_only_passport(q
     assert len(observed) == 2
     assert observed[0][1] and observed[1][1]
     assert observed[0][0] == observed[1][0]
+
+
+@pytest.mark.parametrize("show_header", (True, False))
+def test_fit_raster_placement_reports_actual_draw_and_device_transform(qapp, show_header):
+    from PySide6.QtCore import QPointF
+
+    raster = QImage(200, 200, QImage.Format.Format_ARGB32)
+    raster.fill(QColor("#1565c0"))
+    snapshot = TabletPrintSnapshot(
+        (raster,), AdaptiveColumnLayout((100,), spacing=0),
+        content_height=100, header_height=20, raster_scale=2.,
+    )
+    canvas = QImage(400, 400, QImage.Format.Format_ARGB32)
+    canvas.fill(QColor("white"))
+    painter = QPainter(canvas)
+    observed = []
+    page = QRectF(10., 20., 100., 140.)
+    try:
+        painter.translate(3., 4.)
+        painter.scale(2., 2.)
+        paint_tablet_snapshot(
+            painter, page, snapshot, show_column_header=show_header,
+            on_raster_placement=observed.append,
+        )
+    finally:
+        painter.end()
+    assert len(observed) == 1
+    placement = observed[0]
+    expected_source_top = 0. if show_header else 40.
+    expected_height = 100. if show_header else 80.
+    assert placement.track_index == 0
+    assert placement.source_rect == QRectF(0., expected_source_top, 200., 200. - expected_source_top)
+    assert placement.target_rect == QRectF(10., 20., 100., expected_height)
+    assert placement.page_clip_rect == page
+    origin = placement.device_transform.map(QPointF(10., 20.))
+    assert origin == QPointF(23., 44.)
+    assert canvas.pixelColor(30, 50) == QColor("#1565c0")
+    assert canvas.pixelColor(30, int(44 + 2 * expected_height + 4)) == QColor("white")
+
+
+def test_actual_size_raster_placement_keeps_original_track_index_and_crop(qapp):
+    from geoworkbench.printing.print_layout import REFERENCE_PRINT_DPI
+
+    raster = QImage(200, 200, QImage.Format.Format_ARGB32)
+    raster.fill(QColor("#1565c0"))
+    snapshot = TabletPrintSnapshot(
+        (None, raster), AdaptiveColumnLayout((100, 100), spacing=0),
+        content_height=100, header_height=20, raster_scale=2.,
+    )
+    canvas = QImage(300, 300, QImage.Format.Format_ARGB32)
+    dots_per_meter = round(REFERENCE_PRINT_DPI / 0.0254)
+    canvas.setDotsPerMeterX(dots_per_meter)
+    canvas.setDotsPerMeterY(dots_per_meter)
+    canvas.fill(QColor("white"))
+    painter = QPainter(canvas)
+    observed = []
+    page = QRectF(10., 30., 50., 150.)
+    try:
+        paint_tablet_snapshot(
+            painter, page, snapshot, scale_mode=PrintScaleMode.ACTUAL_SIZE,
+            continuation=PrintContinuationSlice(125., 175., 2, 3, 25.4 / REFERENCE_PRINT_DPI),
+            show_column_header=False, on_raster_placement=observed.append,
+        )
+    finally:
+        painter.end()
+    assert len(observed) == 1
+    placement = observed[0]
+    assert placement.track_index == 1
+    assert placement.source_rect == QRectF(50., 40., 100., 160.)
+    assert placement.target_rect == QRectF(10., 30., 50., 80.)
+    assert placement.page_clip_rect == page
+    assert canvas.pixelColor(20, 35) == QColor("#1565c0")
+    assert canvas.pixelColor(20, 120) == QColor("white")
