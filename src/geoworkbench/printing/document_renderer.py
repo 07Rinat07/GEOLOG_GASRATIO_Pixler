@@ -329,7 +329,7 @@ def build_document_plan(
             regular_height = round(printable_tablet_body_height_mm(
                 media.content_height_mm, header_band_mm=regular_band,
             ) * REFERENCE_PRINT_DPI / 25.4)
-            first_height = round(printable_tablet_body_height_mm(
+            first_height = floor(printable_tablet_body_height_mm(
                 media.content_height_mm, header_band_mm=full_band or PRINT_SIMPLE_HEADER_MM,
             ) * REFERENCE_PRINT_DPI / 25.4)
             target_content_height = header_height + max(1, regular_height)
@@ -340,9 +340,15 @@ def build_document_plan(
                 if pagination.range_mode is PrintRangeMode.CURRENT
                 else float(pagination.units_per_page)
             )
-            # Keep the requested depth interval; a first sheet with a dense
-            # legend gets its own physical viewport without stealing graph pixels.
-            first_page_target_content_height_px = max(header_height + 32, first_height)
+            # The first sheet includes the column legend. Unlike later
+            # single-width sheets, its entire capture must fit on paper at 100%.
+            # Increasing the viewport beyond that band silently clips data.
+            if first_height <= header_height + 1:
+                raise ValueError(
+                    "Print column legends leave no room for the graph; "
+                    "choose larger media or Fit"
+                )
+            first_page_target_content_height_px = first_height
             first_page_units_per_page = resolved_units_per_page
             if source_width * 25.4 / REFERENCE_PRINT_DPI > media.content_width_mm:
                 # Every split sheet needs its own curve legend. Reserve its

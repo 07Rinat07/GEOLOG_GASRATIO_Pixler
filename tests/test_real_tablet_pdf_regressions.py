@@ -421,3 +421,76 @@ def test_snapshot_crops_legend_at_the_rendered_plot_boundary(qapp, monkeypatch):
     finally:
         tablet.close()
         qapp.processEvents()
+
+
+@pytest.mark.parametrize("small_media", (False, True))
+def test_actual_size_first_sheet_respects_passport_and_legend_capacity(qapp, small_media):
+    from math import floor
+
+    from geoworkbench.domain.models import MasterlogHeaderElement, MasterlogTemplate
+    from geoworkbench.printing.auto_pagination import printable_tablet_body_height_mm
+    from geoworkbench.printing.document_renderer import (
+        _planned_full_header_band_height_mm,
+        printable_content_dimensions,
+    )
+    from geoworkbench.printing.print_layout import REFERENCE_PRINT_DPI
+
+    tablet = _complex_tablet(domain=DepthDomain.MD, start=0.0, end=150.0)
+    tablet.show()
+    qapp.processEvents()
+    template = MasterlogTemplate(
+        "field", "Masterlog", header_height_mm=100.0,
+        header_elements=[MasterlogHeaderElement(
+            "title", "text", 0., 0., 277., 100., {"text": "Masterlog"},
+        )],
+    )
+    context = PrintDocumentContext(
+        "Tablet", header_template=template, session=object(),  # type: ignore[arg-type]
+    )
+    job = PrintJobSettings(
+        output_format=PrintOutputFormat.PRINTER,
+        page=PrintPageSettings(
+            page_format=PrintPageFormat.CUSTOM if small_media else PrintPageFormat.A4,
+            orientation=PrintOrientation.LANDSCAPE,
+            # Custom media stores unrotated dimensions; landscape swaps them.
+            custom_width_mm=65.0,
+            custom_height_mm=297.0,
+            scale_mode=PrintScaleMode.ACTUAL_SIZE,
+        ),
+        included_track_ids=("depth", "absolute"),
+        pagination=PrintPaginationSettings(
+            range_mode=PrintRangeMode.FULL, units_per_page=50.0,
+            auto_units_per_page=False,
+        ),
+        repeat_column_header_at_bottom=False,
+    )
+    try:
+        width, height = printable_content_dimensions(tablet, job)
+        media = job.page.media_dimensions(width, height)
+        assert media.content_width_mm == pytest.approx(277.0)
+        assert media.content_height_mm == pytest.approx(45.0 if small_media else 190.0)
+        assert width * 25.4 / REFERENCE_PRINT_DPI <= media.content_width_mm
+        band = _planned_full_header_band_height_mm(
+            context, content_width_mm=media.content_width_mm,
+            content_height_mm=media.content_height_mm,
+        )
+        assert band is not None
+        capacity = floor(printable_tablet_body_height_mm(
+            media.content_height_mm, header_band_mm=band,
+        ) * REFERENCE_PRINT_DPI / 25.4)
+        if small_media:
+            with pytest.raises(ValueError, match="leave no room for the graph"):
+                build_document_plan(tablet, job, context=context)
+        else:
+            plan = build_document_plan(tablet, job, context=context)
+            assert plan.continuation_count == 1
+            assert plan.first_page_target_content_height_px == capacity
+            assert plan.tablet_header_height_px is not None
+            assert capacity > plan.tablet_header_height_px + 1
+            assert plan.pages[0].start == pytest.approx(0.0)
+            assert plan.pages[-1].end == pytest.approx(150.0)
+            for left, right in zip(plan.pages, plan.pages[1:]):
+                assert left.end == pytest.approx(right.start)
+    finally:
+        tablet.close()
+        qapp.processEvents()
