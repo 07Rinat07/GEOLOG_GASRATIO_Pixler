@@ -1534,6 +1534,8 @@
   "print_center.status_ready_file_detail": "The file {name} is complete: {count} pages. It is now safe to open.",
   "print_center.status_ready_printer": "Job sent to printer",
   "print_center.status_ready_printer_detail": "The application prepared and sent {count} pages. Further progress is available in the printer queue.",
+  "print_center.select_saved_pdf": "Select saved PDF…",
+  "print_center.native_pdf_path_unknown": "The save location is set in the Microsoft Print to PDF system dialog. After printing finishes, select the saved PDF manually or use the application's direct PDF export.",
   "print_center.status_failed": "Document not ready",
   "print_center.status_failed_detail": "Creation or printing did not finish.\n{error}",
   "print_center.status_missing_output": "The completed output file was not found. Opening is blocked.",
