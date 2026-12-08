@@ -1534,6 +1534,8 @@
   "print_center.status_ready_file_detail": "{name} файлы толық құрылды: {count} бет. Енді оны ашуға болады.",
   "print_center.status_ready_printer": "Тапсырма принтерге жіберілді",
   "print_center.status_ready_printer_detail": "Қолданба {count} бетті дайындап, принтерге жіберді. Одан арғы күй принтер кезегінде көрсетіледі.",
+  "print_center.select_saved_pdf": "Сақталған PDF файлын таңдау…",
+  "print_center.native_pdf_path_unknown": "Сақтау жолы Microsoft Print to PDF жүйелік терезесінде таңдалады. Басып шығару аяқталғаннан кейін сақталған PDF файлын қолмен таңдаңыз немесе бағдарламада тікелей PDF экспортын пайдаланыңыз.",
   "print_center.status_failed": "Құжат дайын емес",
   "print_center.status_failed_detail": "Құру немесе басып шығару аяқталмады.\n{error}",
   "print_center.status_missing_output": "Дайын нәтиже файлы табылмады. Ашу бұғатталды.",

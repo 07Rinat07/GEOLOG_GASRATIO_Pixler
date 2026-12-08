@@ -230,3 +230,75 @@ def test_windows_show_in_folder_opens_existing_directory(
 
     assert PrintJobStatusDialog._reveal_path(tmp_path) is True
     assert launches == [("explorer.exe", [str(tmp_path.resolve())])]
+
+
+def test_native_pdf_printer_can_open_user_selected_saved_file(qapp, tmp_path, monkeypatch):
+    target = tmp_path / "тест 1.pdf"
+    target.write_bytes(b"%PDF-1.7\n")
+    opened = []
+    shown = []
+    monkeypatch.setattr(
+        status_dialog_module.QFileDialog, "getOpenFileName",
+        lambda *_args: (str(target), "PDF (*.pdf)"),
+    )
+    dialog = PrintJobStatusDialog(
+        language=AppLanguage.RU, output_format=PrintOutputFormat.PRINTER,
+        open_path_callback=lambda path: not opened.append(path),
+        open_folder_callback=lambda path: not shown.append(path),
+    )
+    try:
+        dialog.mark_ready(page_count=7, printer_name="Microsoft Print to PDF")
+        assert dialog.ready
+        assert dialog.primary_path is None
+        assert dialog.open_button.isEnabled()
+        assert not dialog.folder_button.isEnabled()
+        assert "передано принтеру" in dialog.status_label.text()
+        assert "выберите сохранённый PDF вручную" in dialog.detail_label.text()
+        dialog.open_button.click()
+        assert opened == [target]
+        assert dialog.primary_path == target
+        assert dialog.folder_button.isEnabled()
+        dialog.folder_button.click()
+        assert shown == [target]
+    finally:
+        dialog.close()
+
+
+def test_native_pdf_selection_cancel_and_missing_file_are_not_opened(qapp, tmp_path, monkeypatch):
+    selected = iter(("", str(tmp_path / "missing.pdf")))
+    opened = []
+    warnings = []
+    monkeypatch.setattr(
+        status_dialog_module.QFileDialog, "getOpenFileName",
+        lambda *_args: (next(selected), "PDF (*.pdf)"),
+    )
+    monkeypatch.setattr(
+        QMessageBox, "warning",
+        lambda _parent, _title, message: warnings.append(message),
+    )
+    dialog = PrintJobStatusDialog(
+        output_format=PrintOutputFormat.PRINTER,
+        open_path_callback=lambda path: not opened.append(path),
+    )
+    try:
+        dialog.mark_ready(page_count=1, printer_name="Microsoft Print to PDF")
+        dialog.open_button.click()
+        assert not warnings
+        dialog.open_button.click()
+        assert len(warnings) == 1
+        assert not opened
+        assert dialog.primary_path is None
+        assert not dialog.folder_button.isEnabled()
+    finally:
+        dialog.close()
+
+
+def test_physical_printer_never_offers_unrelated_pdf_selection(qapp):
+    dialog = PrintJobStatusDialog(output_format=PrintOutputFormat.PRINTER)
+    try:
+        dialog.mark_ready(page_count=2, printer_name="Office Printer")
+        assert not dialog.open_button.isEnabled()
+        assert not dialog.folder_button.isEnabled()
+        assert dialog.primary_path is None
+    finally:
+        dialog.close()

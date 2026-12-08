@@ -5038,6 +5038,7 @@ class MainWindow(QMainWindow):
         report_context: ReportIntervalContext,
     ) -> None:
         status_dialog: PrintJobStatusDialog | None = None
+        printer_name = ""
         try:
             report, normalized_job = self._resolve_print_report(
                 widget,
@@ -5076,6 +5077,7 @@ class MainWindow(QMainWindow):
                 status_dialog.show_sending()
                 QApplication.processEvents()
                 printer = self._print_jobs.create_printer(widget, normalized_job)
+                printer_name = printer.printerName()
                 result = self._print_jobs.render_to_printer(
                     widget,
                     printer,
@@ -5138,7 +5140,9 @@ class MainWindow(QMainWindow):
                 status_dialog.mark_failed(str(exc))
             self._log(self._t("print_center.failed", error=str(exc)))
             return
-        status_dialog.mark_ready(page_count=result.page_count, paths=result.paths)
+        status_dialog.mark_ready(
+            page_count=result.page_count, paths=result.paths, printer_name=printer_name,
+        )
         self._log(message)
         self.statusBar().showMessage(message)
 
