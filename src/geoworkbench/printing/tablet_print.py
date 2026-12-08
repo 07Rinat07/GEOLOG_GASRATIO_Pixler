@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from math import isfinite
 
 import pyqtgraph as pg
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRectF, QSize, Qt
-from PySide6.QtGui import QBrush, QImage, QPainter, QPen, QPixmap
+from PySide6.QtGui import QBrush, QImage, QPainter, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import QWidget
 
 from geoworkbench.printing.form_column_layout import (
@@ -654,6 +654,39 @@ def _draw_snapshot_raster(
         painter.drawPixmap(target, raster, source)
 
 
+@dataclass(frozen=True, slots=True)
+class TabletRasterPlacement:
+    """Evidence of a submitted raster draw, not a calibrated depth scale.
+
+    Rectangles are copied from the actual drawImage/drawPixmap arguments.
+    The source rectangle is in raster coordinates; the target and page clip
+    are in painter coordinates. The device transform is captured at draw time.
+    This does not prove the source depth mapping or physical device calibration.
+    """
+
+    track_index: int
+    source_rect: QRectF
+    target_rect: QRectF
+    page_clip_rect: QRectF
+    device_transform: QTransform
+
+
+def _raster_placement(
+    painter: QPainter,
+    track_index: int,
+    source: QRectF,
+    target: QRectF,
+    page: QRectF,
+) -> TabletRasterPlacement:
+    return TabletRasterPlacement(
+        track_index,
+        QRectF(source),
+        QRectF(target),
+        QRectF(page),
+        QTransform(painter.deviceTransform()),
+    )
+
+
 def paint_tablet_snapshot(
     painter: QPainter,
     page: QRectF,
@@ -663,6 +696,7 @@ def paint_tablet_snapshot(
     continuation: PrintContinuationSlice | None = None,
     fill_height: bool = False,
     show_column_header: bool = True,
+    on_raster_placement: Callable[[TabletRasterPlacement], None] | None = None,
 ) -> None:
     if page.width() <= 0 or page.height() <= 0:
         raise TabletPrintError("Устройство печати не предоставило допустимую область страницы")
@@ -697,9 +731,9 @@ def paint_tablet_snapshot(
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
             painter.fillRect(page, Qt.GlobalColor.white)
             painter.setClipRect(page)
-            for pixmap, logical_width in zip(
+            for track_index, (pixmap, logical_width) in enumerate(zip(
                 snapshot.pixmaps, snapshot.layout.widths, strict=True
-            ):
+            )):
                 pixmap = _required_raster(pixmap)
                 source_height = max(
                     1.0,
@@ -718,6 +752,10 @@ def paint_tablet_snapshot(
                     source_height,
                 )
                 _draw_snapshot_raster(painter, target, pixmap, source)
+                if on_raster_placement is not None:
+                    on_raster_placement(_raster_placement(
+                        painter, track_index, source, target, page,
+                    ))
                 x += (logical_width + snapshot.layout.spacing) * scale
         finally:
             painter.restore()
@@ -749,9 +787,9 @@ def paint_tablet_snapshot(
         painter.fillRect(page, Qt.GlobalColor.white)
         painter.setClipRect(page)
         source_x = 0.0
-        for pixmap, logical_width in zip(
+        for track_index, (pixmap, logical_width) in enumerate(zip(
             snapshot.pixmaps, snapshot.layout.widths, strict=True
-        ):
+        )):
             track_left = source_x
             track_right = track_left + logical_width
             visible_left = max(left, track_left)
@@ -777,6 +815,10 @@ def paint_tablet_snapshot(
                     source_height,
                 )
                 _draw_snapshot_raster(painter, target, pixmap, source)
+                if on_raster_placement is not None:
+                    on_raster_placement(_raster_placement(
+                        painter, track_index, source, target, page,
+                    ))
             source_x = track_right + snapshot.layout.spacing
     finally:
         painter.restore()
