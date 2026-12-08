@@ -452,8 +452,9 @@ def test_actual_size_first_sheet_respects_passport_and_legend_capacity(qapp, sma
         page=PrintPageSettings(
             page_format=PrintPageFormat.CUSTOM if small_media else PrintPageFormat.A4,
             orientation=PrintOrientation.LANDSCAPE,
-            custom_width_mm=297.0,
-            custom_height_mm=65.0,
+            # Custom media stores unrotated dimensions; landscape swaps them.
+            custom_width_mm=65.0,
+            custom_height_mm=297.0,
             scale_mode=PrintScaleMode.ACTUAL_SIZE,
         ),
         included_track_ids=("depth", "absolute"),
@@ -466,6 +467,8 @@ def test_actual_size_first_sheet_respects_passport_and_legend_capacity(qapp, sma
     try:
         width, height = printable_content_dimensions(tablet, job)
         media = job.page.media_dimensions(width, height)
+        assert media.content_width_mm == pytest.approx(277.0)
+        assert media.content_height_mm == pytest.approx(45.0 if small_media else 190.0)
         assert width * 25.4 / REFERENCE_PRINT_DPI <= media.content_width_mm
         band = _planned_full_header_band_height_mm(
             context, content_width_mm=media.content_width_mm,
