@@ -9,6 +9,7 @@ from PySide6.QtCore import QProcess, QSize, QUrl, Qt
 from PySide6.QtGui import QCloseEvent, QDesktopServices
 from PySide6.QtWidgets import (
     QDialog,
+    QFileDialog,
     QHBoxLayout,
     QLabel,
     QMessageBox,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from geoworkbench.printing.print_job import PrintOutputFormat
+from geoworkbench.services.application_logging import log_event
 from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.ui.window_geometry import fit_window_to_screen
 
@@ -54,6 +56,7 @@ class PrintJobStatusDialog(QDialog):
         self._working = True
         self._ready = False
         self._primary_path: Path | None = None
+        self._allow_native_pdf_selection = False
         self._open_path_callback = open_path_callback or self._open_document_path
         self._open_folder_callback = open_folder_callback or self._reveal_path
 
@@ -126,13 +129,21 @@ class PrintJobStatusDialog(QDialog):
     def show_sending(self) -> None:
         self._set_working_stage("print_center.status_sending")
 
-    def mark_ready(self, *, page_count: int, paths: tuple[Path, ...] = ()) -> None:
+    def mark_ready(
+        self, *, page_count: int, paths: tuple[Path, ...] = (),
+        printer_name: str = "",
+    ) -> None:
         self._working = False
         self._ready = True
         self.progress.setRange(0, 1)
         self.progress.setValue(1)
         self.progress.setFormat("100%")
         self._set_status_role("success")
+        self._primary_path = None
+        self._allow_native_pdf_selection = False
+        self.open_button.setText(self._t("print_center.open_result"))
+        self.open_button.setEnabled(False)
+        self.folder_button.setEnabled(False)
         normalized_paths = tuple(Path(path) for path in paths)
         existing_paths = tuple(path for path in normalized_paths if path.is_file())
 
@@ -144,6 +155,14 @@ class PrintJobStatusDialog(QDialog):
                 detail += f"\n\nPDF: {self._primary_path}"
                 self.open_button.setEnabled(True)
                 self.folder_button.setEnabled(True)
+            elif printer_name.strip().casefold() == "microsoft print to pdf":
+                # The native driver's Save As dialog owns the output path.
+                # Never guess it from recent files or claim the spooler is finished.
+                self._allow_native_pdf_selection = True
+                self.open_button.setText(self._t("print_center.select_saved_pdf"))
+                self.open_button.setEnabled(True)
+                detail += "\n\n" + self._t("print_center.native_pdf_path_unknown")
+                log_event("printing.native_pdf.path_unknown")
             self.detail_label.setText(detail)
         else:
             if not normalized_paths or len(existing_paths) != len(normalized_paths):
@@ -165,6 +184,8 @@ class PrintJobStatusDialog(QDialog):
     def mark_failed(self, message: str) -> None:
         self._working = False
         self._ready = False
+        self._allow_native_pdf_selection = False
+        self._primary_path = None
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
         self.status_label.setText(self._t("print_center.status_failed"))
@@ -210,8 +231,25 @@ class PrintJobStatusDialog(QDialog):
         return self._t("print_center.status_working_file_detail", path=target)
 
     def _open_result(self) -> None:
+        if self._allow_native_pdf_selection:
+            filename, _ = QFileDialog.getOpenFileName(
+                self, self._t("print_center.select_saved_pdf"), "", "PDF (*.pdf)",
+            )
+            if not filename:
+                return
+            path = Path(filename)
+            if path.suffix.casefold() != ".pdf" or not path.is_file():
+                self._show_open_failure(path)
+                return
+            self._primary_path = path
+            self.folder_button.setEnabled(True)
+            log_event("printing.native_pdf.path_selected")
+            self._invoke_open_action(self._open_path_callback, path)
+            return
         if self._primary_path is not None and self._primary_path.is_file():
             self._invoke_open_action(self._open_path_callback, self._primary_path)
+        elif self._primary_path is not None:
+            self._show_open_failure(self._primary_path)
 
     def _open_folder(self) -> None:
         if self._primary_path is not None and self._primary_path.is_file():
@@ -224,10 +262,14 @@ class PrintJobStatusDialog(QDialog):
         try:
             opened = bool(callback(path))
         except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            log_event("printing.result.open_failed", error_type=type(exc).__name__)
             self._show_open_failure(path, exc)
             return
         if not opened:
+            log_event("printing.result.open_failed", error_type="shell_rejected")
             self._show_open_failure(path)
+        else:
+            log_event("printing.result.open_requested")
 
     def _show_open_failure(self, path: Path, error: Exception | None = None) -> None:
         message = f"{self.open_button.text()} / {self.folder_button.text()}\n{path}"
