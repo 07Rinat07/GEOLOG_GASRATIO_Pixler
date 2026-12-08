@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from math import isfinite
 
 import pyqtgraph as pg
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRectF, QSize, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QBrush, QImage, QPainter, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import QWidget
 
@@ -192,6 +192,46 @@ def _settled_print_header_height(rendered: tuple[RenderedTrack, ...]) -> int:
 
 
 @dataclass(frozen=True, slots=True)
+class TabletDepthRasterSamples:
+    """Actual ViewBox coordinates in a captured column's raster pixel space.
+
+    The axis values are supplied by the caller. No depth unit, physical
+    scale, visibility or device calibration is inferred from these samples.
+    """
+
+    track_index: int
+    track_id: str
+    samples: tuple[tuple[float, float], ...]
+
+
+def _sample_depth_raster(
+    item: RenderedTrack,
+    track_index: int,
+    values: tuple[float, ...],
+    raster_scale: float,
+) -> TabletDepthRasterSamples:
+    plot = item.widget.plot
+    box = plot.getViewBox()
+    x_min, x_max = box.viewRange()[0]
+    x = float(x_min) + (float(x_max) - float(x_min)) / 2.0
+    # mapFromScene returns integer viewport coordinates. Use its floating
+    # transform instead, then add the viewport origin in the captured widget.
+    transform = plot.viewportTransform()
+    origin = plot.viewport().mapTo(item.widget, QPoint(0, 0))
+    measured = []
+    for value in values:
+        scene_point = box.mapViewToScene(QPointF(x, value))
+        viewport_point = transform.map(scene_point)
+        y = (float(origin.y()) + viewport_point.y()) * raster_scale
+        if not isfinite(y):
+            raise TabletPrintError("Non-finite captured depth coordinate")
+        measured.append((value, y))
+    return TabletDepthRasterSamples(
+        track_index, item.definition.track_id, tuple(measured),
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class TabletPrintSnapshot:
     # None marks a column outside the captured horizontal continuation.
     # The complete layout remains authoritative for offsets and ruler alignment.
@@ -204,6 +244,7 @@ class TabletPrintSnapshot:
     vertical_ruler_ticks_by_track: tuple[
         tuple[str, tuple[VerticalRulerTick, ...]], ...
     ] = ()
+    depth_raster_samples: tuple[TabletDepthRasterSamples, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.pixmaps or len(self.pixmaps) != len(self.layout.widths):
@@ -333,6 +374,7 @@ def capture_tablet_print_snapshot(
     target_content_height: int | None = None,
     layout_content_height: int | None = None,
     continuation: PrintContinuationSlice | None = None,
+    depth_sample_values: tuple[float, ...] = (),
 ) -> TabletPrintSnapshot:
     """Settle all selected tracks, then rasterize only the requested paper strip.
 
@@ -363,6 +405,13 @@ def capture_tablet_print_snapshot(
     ):
         raise TabletPrintError("Высота эталонной компоновки должна быть положительной")
 
+    if depth_sample_values and (
+        len(depth_sample_values) < 3
+        or any(not isfinite(value) for value in depth_sample_values)
+        or any(a >= b for a, b in zip(depth_sample_values, depth_sample_values[1:]))
+    ):
+        raise TabletPrintError("Depth samples require at least three increasing finite values")
+
     rendered = tablet.printable_tracks()
     if included_track_ids is not None:
         included = frozenset(included_track_ids)
@@ -377,6 +426,7 @@ def capture_tablet_print_snapshot(
     ]
     original_tablet_size = tablet.size()
     pixmaps: list[QImage | QPixmap | None] = []
+    depth_samples: list[TabletDepthRasterSamples] = []
     curve_style_states: list[_CurvePrintState] = []
     grid_states: list[tuple[TabletGridOverlay, bool, bool]] = []
     layout: AdaptiveColumnLayout | None = None
@@ -551,9 +601,9 @@ def capture_tablet_print_snapshot(
         required_columns = _intersecting_columns(layout, continuation)
         if not any(required_columns):
             raise TabletPrintError("Requested continuation contains no selected tracks")
-        for item, logical_width, required in zip(
+        for track_index, (item, logical_width, required) in enumerate(zip(
             rendered, layout.widths, required_columns, strict=True,
-        ):
+        )):
             if not required:
                 # No QImage allocation, QWidget.render or annotation paint for
                 # tracks completely outside this sheet's source window.
@@ -593,6 +643,10 @@ def capture_tablet_print_snapshot(
                 if painter.isActive():
                     painter.end()
             pixmaps.append(image)
+            if depth_sample_values:
+                depth_samples.append(_sample_depth_raster(
+                    item, track_index, depth_sample_values, float(raster_scale),
+                ))
         # Rendering polishes child widgets and can settle a larger header than
         # the pre-capture layout reported. Crop using the actual captured state.
         header_height = _settled_print_header_height(rendered)
@@ -637,6 +691,7 @@ def capture_tablet_print_snapshot(
         float(raster_scale),
         print_ruler_layout,
         print_ruler_ticks_by_track,
+        tuple(depth_samples),
     )
 
 
