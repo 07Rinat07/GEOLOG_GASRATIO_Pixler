@@ -496,8 +496,14 @@ def test_actual_size_first_sheet_respects_passport_and_legend_capacity(qapp, sma
         qapp.processEvents()
 
 
-@pytest.mark.parametrize("show_header", (True, False))
-def test_actual_size_capture_respects_device_height(qapp, monkeypatch, show_header):
+@pytest.mark.parametrize(
+    ("show_header", "available_height", "should_fit"),
+    [(True, 600, True), (True, 400, False), (False, 400, True)],
+    ids=["visible-fits", "visible-too-tall", "hidden-fits"],
+)
+def test_actual_size_capture_respects_device_height(
+    qapp, monkeypatch, show_header, available_height, should_fit,
+):
     from PySide6.QtCore import QRectF
     from PySide6.QtGui import QImage, QPainter
 
@@ -514,7 +520,12 @@ def test_actual_size_capture_respects_device_height(qapp, monkeypatch, show_head
         if item.definition.track_id in selected
     ])
     before = tablet.size(), tablet.visible_depth_range
-    canvas = QImage(440, 440, QImage.Format.Format_ARGB32)
+    # Seven complete 52 px parameter rows plus 8 px clearance and at least
+    # 36 px of title require 408 px before any graph is drawn. A 400 px band
+    # must reject the visible legend, not crop it; hiding the legend frees it.
+    minimum_legend = 7 * CURVE_HEADER_PRINT_ROW_HEIGHT + CURVE_HEADER_BOTTOM_CLEARANCE + 36
+    assert 400 < minimum_legend < 600
+    canvas = QImage(440, available_height + 40, QImage.Format.Format_ARGB32)
     dots_per_meter = round(REFERENCE_PRINT_DPI / 0.0254)
     canvas.setDotsPerMeterX(dots_per_meter)
     canvas.setDotsPerMeterY(dots_per_meter)
@@ -528,21 +539,30 @@ def test_actual_size_capture_respects_device_height(qapp, monkeypatch, show_head
     monkeypatch.setattr(renderer, "paint_tablet_snapshot", observe_paint)
     painter = QPainter(canvas)
     try:
-        renderer.paint_widget_page(
-            tablet, painter, QRectF(10., 10., 420., 400.),
-            scale_mode=PrintScaleMode.ACTUAL_SIZE,
-            included_track_ids=selected, show_column_header=show_header,
-            target_content_height=1500, layout_content_height=1500,
-        )
+        def render_page():
+            renderer.paint_widget_page(
+                tablet, painter, QRectF(10., 10., 420., available_height),
+                scale_mode=PrintScaleMode.ACTUAL_SIZE,
+                included_track_ids=selected, show_column_header=show_header,
+                target_content_height=1500, layout_content_height=1500,
+            )
+
+        if not should_fit:
+            with pytest.raises(renderer.PageRenderError, match="выберите больший лист"):
+                render_page()
+            assert not observed
+            assert (tablet.size(), tablet.visible_depth_range) == before
+            return
+        render_page()
         assert len(observed) == 1
         snapshot = observed[0]
         assert snapshot.layout == expected_layout
         assert snapshot.content_height > snapshot.header_height + 1
         hidden = 0 if show_header else snapshot.header_height
-        assert 0 < snapshot.content_height - hidden <= 400
+        assert 0 < snapshot.content_height - hidden <= available_height
         for raster in snapshot.pixmaps:
             assert raster is not None
-            assert raster.height() / snapshot.raster_scale - hidden <= 400
+            assert raster.height() / snapshot.raster_scale - hidden <= available_height
         assert (tablet.size(), tablet.visible_depth_range) == before
     finally:
         painter.end()
