@@ -375,6 +375,7 @@ def capture_tablet_print_snapshot(
     layout_content_height: int | None = None,
     continuation: PrintContinuationSlice | None = None,
     depth_sample_values: tuple[float, ...] = (),
+    max_visible_height: int | None = None,
 ) -> TabletPrintSnapshot:
     """Settle all selected tracks, then rasterize only the requested paper strip.
 
@@ -404,6 +405,16 @@ def capture_tablet_print_snapshot(
         or layout_content_height <= 0
     ):
         raise TabletPrintError("Высота эталонной компоновки должна быть положительной")
+
+    if max_visible_height is not None and (
+        isinstance(max_visible_height, bool)
+        or not isinstance(max_visible_height, int)
+        or max_visible_height <= 0
+        or fit_columns
+        or target_content_height is None
+        or repeat_column_header_at_bottom
+    ):
+        raise TabletPrintError("Invalid physical viewport height limit")
 
     if depth_sample_values and (
         len(depth_sample_values) < 3
@@ -544,8 +555,25 @@ def capture_tablet_print_snapshot(
             elif current_height <= measured_header_height:
                 desired_height = measured_header_height + 1
 
+            # Actual-size pages must fit the physical graph band after the
+            # real legend has settled, not just the planner's estimate.
+            height_limit = None
+            if max_visible_height is not None:
+                height_limit = max_visible_height + (
+                    0 if show_column_header else measured_header_height
+                )
+                if height_limit <= measured_header_height + 1:
+                    raise TabletPrintError(
+                        "Печатная шапка не оставляет места для графика; "
+                        "выберите больший лист или Fit"
+                    )
+                # Reserve one logical pixel for layout and raster rounding.
+                desired_height = min(desired_height, height_limit - 1)
+
             delta = desired_height - current_height
-            if abs(delta) > 1:
+            if abs(delta) > 1 or (
+                height_limit is not None and current_height > height_limit - 1
+            ):
                 tablet.resize(
                     max(1, tablet.width()),
                     max(1, tablet.height() + delta),
@@ -574,7 +602,7 @@ def capture_tablet_print_snapshot(
             height_is_stable = (
                 requested_body_height is None
                 or abs(content_height - desired_height) <= 1
-            )
+            ) and (height_limit is None or content_height < height_limit)
             if next_layout == layout and height_is_stable:
                 break
             layout = next_layout
@@ -658,6 +686,17 @@ def capture_tablet_print_snapshot(
                 image.copy(0, 0, image.width(), pixel_height) if image is not None else None
                 for image in pixmaps
             ]
+        if max_visible_height is not None:
+            hidden_height = 0 if show_column_header else header_height
+            if any(
+                image is not None
+                and image.height() / raster_scale - hidden_height > max_visible_height
+                for image in pixmaps
+            ):
+                raise TabletPrintError(
+                    "Печатная форма превышает доступную высоту листа; "
+                    "выберите больший лист или Fit"
+                )
     finally:
         _restore_print_curve_styles(curve_style_states)
         for overlay, print_mode, print_suppressed in reversed(grid_states):

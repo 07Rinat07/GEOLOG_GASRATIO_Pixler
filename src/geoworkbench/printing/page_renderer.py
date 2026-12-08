@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from math import floor
+
 from PySide6.QtCore import QPoint, QRectF, Qt
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QWidget
@@ -89,6 +91,18 @@ def paint_widget_page(
                 high_quality=high_quality,
             )
             try:
+                max_visible_height = None
+                if (
+                    scale_mode is PrintScaleMode.ACTUAL_SIZE
+                    and target_content_height is not None
+                    and not column_header_only
+                    and not repeat_column_header_at_bottom
+                ):
+                    device = painter.device()
+                    dpi = max(1, device.logicalDpiX()) if device is not None else REFERENCE_PRINT_DPI
+                    max_visible_height = floor(content_rect.height() * REFERENCE_PRINT_DPI / dpi)
+                    if max_visible_height <= 0:
+                        raise TabletPrintError("Устройство печати не оставляет места для графика")
                 snapshot = capture_tablet_print_snapshot(
                     widget,
                     page_aspect_ratio=(
@@ -106,6 +120,7 @@ def paint_widget_page(
                         repeat_column_header_at_bottom and not column_header_only
                     ),
                     target_content_height=target_content_height,
+                    max_visible_height=max_visible_height,
                     layout_content_height=layout_content_height,
                     continuation=(
                         continuation if scale_mode is PrintScaleMode.ACTUAL_SIZE else None
