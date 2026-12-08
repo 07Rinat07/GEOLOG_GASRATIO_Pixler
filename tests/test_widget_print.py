@@ -270,3 +270,87 @@ def test_partial_snapshot_paints_identically_to_full_for_covered_strip_and_rejec
         render(partial, uncovered)
     with pytest.raises(TabletPrintError, match="does not cover"):
         render(partial, None, PrintScaleMode.FIT)
+
+
+def test_capture_depth_samples_use_live_plot_coordinates_and_selected_strip(qapp, monkeypatch):
+    import numpy as np
+    from PySide6.QtCore import QPointF
+
+    from geoworkbench.domain.models import Dataset, DatasetKind, DepthDomain
+    from geoworkbench.printing.form_column_layout import original_column_layout
+    from geoworkbench.printing.print_layout import PrintContinuationSlice
+    from geoworkbench.printing.tablet_print import capture_tablet_print_snapshot
+    from geoworkbench.tablet.models import TabletLayout, TrackDefinition, TrackKind
+    from geoworkbench.tablet.tablet_view import TabletTrackWidget, TabletView
+
+    view = TabletView()
+    view.resize(900, 620)
+    view.set_layout_model(TabletLayout([
+        TrackDefinition("depth", "Depth", TrackKind.DEPTH, width=120),
+        TrackDefinition("curve", "Curve", TrackKind.CURVE, width=300),
+    ]))
+    view.set_dataset(Dataset("sample", "Sample", DatasetKind.GTI, DepthDomain.MD,
+                             np.array([100., 110., 120.])))
+    view.show()
+    qapp.processEvents()
+    tracks = view.printable_tracks()
+    layout = original_column_layout([item.definition for item in tracks])
+    left = float(layout.widths[0] + layout.spacing)
+    continuation = PrintContinuationSlice(left, float(layout.total_width), 2, 2, 25.4 / 96)
+    values = (100., 110., 120.)
+    scale = 2.5
+    original_render = TabletTrackWidget.render
+    expected = []
+
+    def record_render(widget, *args, **kwargs):
+        result = original_render(widget, *args, **kwargs)
+        plot = widget.plot
+        box = plot.getViewBox()
+        x_min, x_max = box.viewRange()[0]
+        for value in values:
+            scene = box.mapViewToScene(QPointF((x_min + x_max) / 2., value))
+            point = plot.viewport().mapTo(widget, plot.mapFromScene(scene))
+            expected.append(point.y() * scale)
+        return result
+
+    monkeypatch.setattr(TabletTrackWidget, "render", record_render)
+    before = view.size(), view.visible_depth_range
+    try:
+        snapshot = capture_tablet_print_snapshot(
+            view, page_aspect_ratio=1.4, fit_columns=False, continuation=continuation,
+            raster_scale=scale, target_content_height=700, depth_sample_values=values,
+        )
+        assert snapshot.pixmaps[0] is None
+        assert len(snapshot.depth_raster_samples) == 1
+        evidence = snapshot.depth_raster_samples[0]
+        assert (evidence.track_index, evidence.track_id) == (1, "curve")
+        assert tuple(depth for depth, _ in evidence.samples) == values
+        ys = tuple(y for _, y in evidence.samples)
+        assert len(expected) == 3
+        # QWidget's independent integer mapping rounds by at most one pixel.
+        assert ys == pytest.approx(expected, abs=scale)
+        assert ys[0] < ys[1] < ys[2]
+        assert ys[1] - ys[0] == pytest.approx(ys[2] - ys[1], abs=1e-6)
+        assert (view.size(), view.visible_depth_range) == before
+        default = capture_tablet_print_snapshot(
+            view, page_aspect_ratio=1.4, fit_columns=False, continuation=continuation,
+        )
+        assert default.depth_raster_samples == ()
+    finally:
+        view.close()
+
+
+@pytest.mark.parametrize("values", ((100., 120.), (100., 100., 120.),
+                                    (100., 120., 110.), (100., float("nan"), 120.)))
+def test_capture_rejects_invalid_depth_sample_values_before_layout(qapp, values):
+    from geoworkbench.printing.tablet_print import TabletPrintError, capture_tablet_print_snapshot
+    from geoworkbench.tablet.tablet_view import TabletView
+
+    view = TabletView()
+    try:
+        with pytest.raises(TabletPrintError, match="three increasing finite"):
+            capture_tablet_print_snapshot(
+                view, page_aspect_ratio=1.4, depth_sample_values=values,
+            )
+    finally:
+        view.close()
