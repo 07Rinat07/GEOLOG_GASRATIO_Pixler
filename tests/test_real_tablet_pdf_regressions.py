@@ -494,3 +494,77 @@ def test_actual_size_first_sheet_respects_passport_and_legend_capacity(qapp, sma
     finally:
         tablet.close()
         qapp.processEvents()
+
+
+@pytest.mark.parametrize("show_header", (True, False))
+def test_actual_size_capture_respects_device_height(qapp, monkeypatch, show_header):
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QImage, QPainter
+
+    import geoworkbench.printing.page_renderer as renderer
+    from geoworkbench.printing.form_column_layout import original_column_layout
+    from geoworkbench.printing.print_layout import REFERENCE_PRINT_DPI
+
+    tablet = _complex_tablet(domain=DepthDomain.MD, start=0.0, end=150.0)
+    tablet.show()
+    qapp.processEvents()
+    selected = ("depth", "absolute")
+    expected_layout = original_column_layout([
+        item.definition for item in tablet.printable_tracks()
+        if item.definition.track_id in selected
+    ])
+    before = tablet.size(), tablet.visible_depth_range
+    canvas = QImage(440, 440, QImage.Format.Format_ARGB32)
+    dots_per_meter = round(REFERENCE_PRINT_DPI / 0.0254)
+    canvas.setDotsPerMeterX(dots_per_meter)
+    canvas.setDotsPerMeterY(dots_per_meter)
+    observed = []
+    original_paint = renderer.paint_tablet_snapshot
+
+    def observe_paint(painter, page, snapshot, **kwargs):
+        observed.append(snapshot)
+        original_paint(painter, page, snapshot, **kwargs)
+
+    monkeypatch.setattr(renderer, "paint_tablet_snapshot", observe_paint)
+    painter = QPainter(canvas)
+    try:
+        renderer.paint_widget_page(
+            tablet, painter, QRectF(10., 10., 420., 400.),
+            scale_mode=PrintScaleMode.ACTUAL_SIZE,
+            included_track_ids=selected, show_column_header=show_header,
+            target_content_height=1500, layout_content_height=1500,
+        )
+        assert len(observed) == 1
+        snapshot = observed[0]
+        assert snapshot.layout == expected_layout
+        assert snapshot.content_height > snapshot.header_height + 1
+        hidden = 0 if show_header else snapshot.header_height
+        assert 0 < snapshot.content_height - hidden <= 400
+        for raster in snapshot.pixmaps:
+            assert raster is not None
+            assert raster.height() / snapshot.raster_scale - hidden <= 400
+        assert (tablet.size(), tablet.visible_depth_range) == before
+    finally:
+        painter.end()
+        tablet.close()
+        qapp.processEvents()
+
+
+def test_actual_size_capture_rejects_impossible_visible_height_and_restores_state(qapp):
+    from geoworkbench.printing.tablet_print import TabletPrintError
+
+    tablet = _complex_tablet(domain=DepthDomain.MD, start=0.0, end=150.0)
+    tablet.show()
+    qapp.processEvents()
+    before = tablet.size(), tablet.visible_depth_range
+    try:
+        with pytest.raises(TabletPrintError, match="выберите больший лист"):
+            capture_tablet_print_snapshot(
+                tablet, page_aspect_ratio=1.4, fit_columns=False,
+                included_track_ids=("depth", "absolute"),
+                target_content_height=1500, max_visible_height=1,
+            )
+        assert (tablet.size(), tablet.visible_depth_range) == before
+    finally:
+        tablet.close()
+        qapp.processEvents()
