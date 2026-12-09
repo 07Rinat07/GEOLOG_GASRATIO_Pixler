@@ -993,6 +993,13 @@ def paint_tablet_header_repeat(
             else float(snapshot.layout.total_width)
         )
         rendered_height = snapshot.header_height * scale
+        # At actual size we cannot shrink the legend without changing its
+        # physical column widths. Reject overflow before drawing any raster.
+        if rendered_height > page.height() + 1e-6:
+            raise TabletPrintError(
+                "Шапка колонок не помещается на листе при масштабе 100%; "
+                "выберите больший лист или Fit"
+            )
         target_top = page.top() + (page.height() - rendered_height) / 2.0
         source_x = 0.0
         for pixmap, logical_width in zip(

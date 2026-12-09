@@ -233,6 +233,11 @@ def _paint_tablet_with_repeated_header(
         dpi = max(1, device.logicalDpiX()) if device is not None else REFERENCE_PRINT_DPI
         scale = dpi / REFERENCE_PRINT_DPI
         rendered_height = logical_total_height * scale
+        if rendered_height > content_rect.height() + 1e-6:
+            raise TabletPrintError(
+                "График и повторная шапка не помещаются на листе при масштабе 100%; "
+                "выберите больший лист или Fit"
+            )
         x = content_rect.left()
         y = content_rect.top() + max(0.0, (content_rect.height() - rendered_height) / 2.0)
         region_width = content_rect.width()
