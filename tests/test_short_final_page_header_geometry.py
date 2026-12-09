@@ -89,3 +89,48 @@ def test_final_page_never_hides_overflow_by_narrowing_the_form(qapp) -> None:
             )
     finally:
         painter.end()
+
+
+@pytest.mark.parametrize("show_header", (True, False))
+def test_actual_size_repeated_header_rejects_overflow_before_children(qapp, monkeypatch, show_header):
+    from geoworkbench.printing.print_layout import REFERENCE_PRINT_DPI
+
+    raster = QImage(200, 300, QImage.Format.Format_ARGB32)
+    raster.fill(QColor("white"))
+    snapshot = TabletPrintSnapshot(
+        (raster,), AdaptiveColumnLayout((200,), spacing=0),
+        content_height=300, header_height=80,
+    )
+    calls = []
+    monkeypatch.setattr(
+        page_renderer, "paint_tablet_snapshot",
+        lambda *args, **kwargs: calls.append("body"),
+    )
+    monkeypatch.setattr(
+        page_renderer, "paint_tablet_header_repeat",
+        lambda *args, **kwargs: calls.append("legend"),
+    )
+    canvas = QImage(220, 420, QImage.Format.Format_ARGB32)
+    dots_per_meter = round(REFERENCE_PRINT_DPI / 0.0254)
+    canvas.setDotsPerMeterX(dots_per_meter)
+    canvas.setDotsPerMeterY(dots_per_meter)
+    # Body 220, bottom legend 80, gap 2. With top legend there are
+    # two legends and two gaps. In either case the last row would overflow.
+    required = 220 + (2 if show_header else 1) * (80 + 2)
+    painter = QPainter(canvas)
+    try:
+        with pytest.raises(TabletPrintError, match="выберите больший лист"):
+            page_renderer._paint_tablet_with_repeated_header(
+                painter, QRectF(0., 0., 200., required - 1), snapshot,
+                scale_mode=PrintScaleMode.ACTUAL_SIZE,
+                continuation=None, show_column_header=show_header,
+            )
+        assert not calls
+        page_renderer._paint_tablet_with_repeated_header(
+            painter, QRectF(0., 0., 200., required), snapshot,
+            scale_mode=PrintScaleMode.ACTUAL_SIZE,
+            continuation=None, show_column_header=show_header,
+        )
+    finally:
+        painter.end()
+    assert calls == (["legend", "body", "legend"] if show_header else ["body", "legend"])
