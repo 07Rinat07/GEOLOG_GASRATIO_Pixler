@@ -588,3 +588,82 @@ def test_actual_size_capture_rejects_impossible_visible_height_and_restores_stat
     finally:
         tablet.close()
         qapp.processEvents()
+
+
+@pytest.mark.parametrize("split_form", (False, True))
+def test_actual_size_moves_first_only_passport_to_cover_without_losing_depths(
+    qapp, tmp_path, split_form,
+):
+    from geoworkbench.domain.models import MasterlogHeaderElement, MasterlogTemplate
+    from geoworkbench.printing.document_renderer import (
+        _should_paint_column_header_at_top,
+        _should_paint_full_header,
+    )
+    from geoworkbench.printing.print_job import PrintHeaderPlacement
+    from geoworkbench.project.session import ProjectSession
+
+    tablet = _complex_tablet(domain=DepthDomain.MD, start=0.0, end=100.0)
+    tablet.show()
+    qapp.processEvents()
+    before = tablet.visible_depth_range
+    template = MasterlogTemplate(
+        "cover-test", "Masterlog", header_height_mm=100.0,
+        header_elements=[MasterlogHeaderElement(
+            "title", "text", 0., 0., 277., 100.,
+            {"text": "COVER MARKER", "font_size_mm": 3.0},
+        )],
+    )
+    context = PrintDocumentContext(
+        "Masterlog", header_template=template, session=ProjectSession(),
+    )
+    target = tmp_path / "cover.pdf"
+    job = PrintJobSettings(
+        output_format=PrintOutputFormat.PDF, target=target, dpi=150,
+        page=PrintPageSettings(
+            page_format=PrintPageFormat.CUSTOM, orientation=PrintOrientation.LANDSCAPE,
+            custom_width_mm=180., custom_height_mm=230.,
+            scale_mode=PrintScaleMode.ACTUAL_SIZE,
+        ),
+        included_track_ids=None if split_form else ("depth", "absolute"),
+        pagination=PrintPaginationSettings(
+            range_mode=PrintRangeMode.FULL, units_per_page=50.,
+            auto_units_per_page=False,
+        ),
+        header_placement=PrintHeaderPlacement.FIRST_PAGE,
+        repeat_column_header_at_bottom=True,
+        strict_unicode=False,
+    )
+    try:
+        plan = build_document_plan(tablet, job, context=context)
+        cover = plan.pages[0]
+        assert cover.is_passport_page and not cover.has_vertical_range
+        assert not cover.is_last_vertical_page
+        assert _should_paint_full_header(job, cover, context)
+        assert not _should_paint_column_header_at_top(cover)
+        assert (plan.continuation_count > 1) == split_form
+        graphs = [page for page in plan.pages if page.has_vertical_range]
+        depth_groups = [page for page in graphs if page.continuation.index == 1]
+        assert [(page.start, page.end) for page in depth_groups] == [(0., 50.), (50., 100.)]
+        assert len(graphs) == 2 * plan.continuation_count
+        assert all(not _should_paint_full_header(job, page, context) for page in graphs)
+        assert all(_should_paint_column_header_at_top(page)
+                   for page in graphs if page.vertical.index == 1)
+        assert sum(page.is_column_header_page for page in plan.pages) == plan.continuation_count
+        assert plan.page_count == 1 + 3 * plan.continuation_count
+        assert [page.index for page in plan.pages] == list(range(1, plan.page_count + 1))
+        assert all(page.total == plan.page_count for page in plan.pages)
+        result = export_document_pdf(tablet, target, job, context=context, overwrite=True)
+        assert tablet.visible_depth_range == before
+        assert result.page_count == plan.page_count
+        with fitz.open(target) as document:
+            assert document.page_count == plan.page_count
+            assert "COVER MARKER" in document[0].get_text()
+            assert not document[0].get_image_info()
+            for page in document:
+                if page.number == 0:
+                    continue
+                assert "COVER MARKER" not in page.get_text()
+                assert page.get_image_info(), "graph and final legend must have raster columns"
+    finally:
+        tablet.close()
+        qapp.processEvents()
