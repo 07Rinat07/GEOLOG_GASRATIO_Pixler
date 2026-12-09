@@ -658,3 +658,51 @@ def test_actual_size_raster_placement_keeps_original_track_index_and_crop(qapp):
     assert placement.page_clip_rect == page
     assert canvas.pixelColor(20, 35) == QColor("#1565c0")
     assert canvas.pixelColor(20, 120) == QColor("white")
+
+
+@pytest.mark.parametrize("dpi", (96, 192))
+@pytest.mark.parametrize("fits", (True, False))
+def test_actual_size_legend_never_clips_vertical_rows(qapp, dpi, fits):
+    from geoworkbench.printing.print_layout import REFERENCE_PRINT_DPI
+    from geoworkbench.printing.tablet_print import TabletPrintError
+
+    track = QImage(100, 100, QImage.Format.Format_ARGB32)
+    track.fill(QColor("#1565c0"))
+    source_painter = QPainter(track)
+    try:
+        source_painter.fillRect(QRectF(0., 0., 100., 10.), QColor("#ef4444"))
+        source_painter.fillRect(QRectF(0., 70., 100., 10.), QColor("#16a34a"))
+    finally:
+        source_painter.end()
+    snapshot = TabletPrintSnapshot(
+        (track,), AdaptiveColumnLayout((100,), spacing=0),
+        content_height=100, header_height=80,
+    )
+    scale = dpi / REFERENCE_PRINT_DPI
+    canvas = QImage(240, 240, QImage.Format.Format_ARGB32)
+    dots_per_meter = round(dpi / 0.0254)
+    canvas.setDotsPerMeterX(dots_per_meter)
+    canvas.setDotsPerMeterY(dots_per_meter)
+    canvas.fill(QColor("white"))
+    page = QRectF(10., 10., 100. * scale, (80. if fits else 70.) * scale)
+    painter = QPainter(canvas)
+    try:
+        if fits:
+            paint_tablet_header_repeat(
+                painter, page, snapshot, scale_mode=PrintScaleMode.ACTUAL_SIZE,
+                fit_width=True,
+            )
+        else:
+            with pytest.raises(TabletPrintError, match="выберите больший лист"):
+                paint_tablet_header_repeat(
+                    painter, page, snapshot, scale_mode=PrintScaleMode.ACTUAL_SIZE,
+                    fit_width=True,
+                )
+    finally:
+        painter.end()
+    x = int(10 + 50 * scale)
+    if fits:
+        assert canvas.pixelColor(x, int(10 + 5 * scale)) == QColor("#ef4444")
+        assert canvas.pixelColor(x, int(10 + 75 * scale)) == QColor("#16a34a")
+    else:
+        assert canvas.pixelColor(x, int(10 + 35 * scale)) == QColor("white")
