@@ -277,6 +277,19 @@ def build_document_plan(
             first_logical_capacity = round(
                 canonical_body_height * first_physical_ratio
             )
+            if (
+                first_logical_capacity <= header_height < canonical_body_height
+                and full_header_band_mm is not None
+                and full_header_band_mm > PRINT_SIMPLE_HEADER_MM
+                and job.header_placement is PrintHeaderPlacement.FIRST_PAGE
+                and not media.is_roll
+            ):
+                # The passport, rather than the legend alone, prevents the
+                # first graph from retaining the regular Fit density. Move it
+                # to a cover and budget the first legend on the regular band.
+                separate_passport_page = True
+                first_body_height_mm = regular_body_height_mm
+                first_logical_capacity = canonical_body_height
             if first_logical_capacity <= header_height:
                 # A tall document passport plus a dense curve header cannot keep
                 # the continuation-page engineering scale on the first sheet.

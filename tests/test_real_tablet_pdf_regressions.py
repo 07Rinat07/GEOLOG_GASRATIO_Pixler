@@ -667,3 +667,100 @@ def test_actual_size_moves_first_only_passport_to_cover_without_losing_depths(
     finally:
         tablet.close()
         qapp.processEvents()
+
+
+def test_fit_moves_overflowing_first_only_passport_to_cover(qapp, tmp_path, monkeypatch):
+    from geoworkbench.domain.models import MasterlogHeaderElement, MasterlogTemplate
+    from geoworkbench.printing import document_renderer as renderer
+    from geoworkbench.printing.print_job import PrintHeaderPlacement
+    from geoworkbench.project.session import ProjectSession
+
+    tablet = _complex_tablet(domain=DepthDomain.MD, start=0.0, end=100.0)
+    tablet.show()
+    qapp.processEvents()
+    before = tablet.visible_depth_range
+    # Supply a compact logical viewport to the real geometry solver, independent
+    # of desktop DPI and Qt's platform-dependent minimum widget dimensions.
+    # The PDF renderer and every subsequent planning step remain real.
+    original_geometry = renderer.automatic_tablet_page_geometry
+
+    def compact_geometry(**kwargs):
+        header = kwargs["header_height_px"]
+        assert header > 4
+        return original_geometry(
+            **{
+                **kwargs,
+                "source_width_px": min(kwargs["source_width_px"], header),
+                "source_content_height_px": header + round(header * 1.25),
+            }
+        )
+
+    monkeypatch.setattr(renderer, "automatic_tablet_page_geometry", compact_geometry)
+    template = MasterlogTemplate(
+        "fit-cover", "Masterlog", header_height_mm=100.0,
+        header_elements=[MasterlogHeaderElement(
+            "title", "text", 0., 0., 277., 100.,
+            {"text": "FIT COVER MARKER", "font_size_mm": 3.0},
+        )],
+    )
+    context = PrintDocumentContext(
+        "Masterlog", header_template=template, session=ProjectSession(),
+    )
+    target = tmp_path / "fit-cover.pdf"
+    job = PrintJobSettings(
+        output_format=PrintOutputFormat.PDF, target=target, dpi=150,
+        page=PrintPageSettings(
+            page_format=PrintPageFormat.A4, orientation=PrintOrientation.LANDSCAPE,
+            scale_mode=PrintScaleMode.FIT,
+        ),
+        included_track_ids=("depth", "absolute"),
+        pagination=PrintPaginationSettings(
+            range_mode=PrintRangeMode.FULL, units_per_page=50.,
+            auto_units_per_page=False,
+        ),
+        header_placement=PrintHeaderPlacement.FIRST_PAGE,
+        repeat_column_header_at_bottom=True,
+        strict_unicode=False,
+    )
+    try:
+        plan = build_document_plan(tablet, job, context=context)
+        assert plan.pages[0].is_passport_page
+        assert not plan.pages[0].has_vertical_range
+        assert plan.continuation_count == 1
+        assert plan.tablet_header_height_px is not None
+        assert plan.target_content_height_px is not None
+        header = plan.tablet_header_height_px
+        body = plan.target_content_height_px - header
+        assert body > header
+        assert plan.first_page_target_content_height_px == body
+        assert plan.first_page_units_per_page == pytest.approx(50. * (body - header) / body)
+        graphs = [page for page in plan.pages if page.has_vertical_range]
+        assert graphs[0].start == pytest.approx(0.)
+        assert graphs[-1].end == pytest.approx(100.)
+        assert all(left.end == pytest.approx(right.start)
+                   for left, right in zip(graphs, graphs[1:]))
+        assert renderer._should_paint_column_header_at_top(graphs[0])
+        assert sum(page.is_column_header_page for page in plan.pages) == 1
+        assert [page.index for page in plan.pages] == list(range(1, plan.page_count + 1))
+        result = export_document_pdf(tablet, target, job, context=context, overwrite=True)
+        assert tablet.visible_depth_range == before
+        assert result.page_count == plan.page_count
+        with fitz.open(target) as document:
+            assert document.page_count == plan.page_count
+            assert "FIT COVER MARKER" in document[0].get_text()
+            assert not document[0].get_image_info()
+            for page in document:
+                if page.number == 0:
+                    continue
+                assert "FIT COVER MARKER" not in page.get_text()
+                assert page.get_image_info()
+        from dataclasses import replace
+
+        repeated = build_document_plan(
+            tablet, replace(job, header_placement=PrintHeaderPlacement.EVERY_PAGE),
+            context=context,
+        )
+        assert not any(page.is_passport_page for page in repeated.pages)
+    finally:
+        tablet.close()
+        qapp.processEvents()
