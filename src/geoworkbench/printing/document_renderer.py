@@ -72,6 +72,7 @@ class PrintDocumentPage:
     total: int
     is_column_header_page: bool = False
     rock_appendix_index: int | None = None
+    is_passport_page: bool = False
 
     @property
     def start(self) -> float | None:
@@ -89,6 +90,7 @@ class PrintDocumentPage:
     def is_last_vertical_page(self) -> bool:
         return (
             not self.is_column_header_page
+            and not self.is_passport_page
             and self.rock_appendix_index is None
             and self.vertical.index == self.vertical.total
         )
@@ -184,6 +186,7 @@ def build_document_plan(
     first_page_units_per_page: float | None = None
     pagination = job.pagination
     preferred_breaks: tuple[float, ...] = ()
+    separate_passport_page = False
 
     if isinstance(widget, TabletView):
         if job.page.scale_mode is PrintScaleMode.ACTUAL_SIZE and widget.printable_tracks():
@@ -326,9 +329,11 @@ def build_document_plan(
                 and job.header_placement is PrintHeaderPlacement.EVERY_PAGE
                 else PRINT_SIMPLE_HEADER_MM
             )
-            regular_height = round(printable_tablet_body_height_mm(
+            regular_height_px = printable_tablet_body_height_mm(
                 media.content_height_mm, header_band_mm=regular_band,
-            ) * REFERENCE_PRINT_DPI / 25.4)
+            ) * REFERENCE_PRINT_DPI / 25.4
+            regular_height = round(regular_height_px)
+            regular_total = floor(regular_height_px)
             first_height = floor(printable_tablet_body_height_mm(
                 media.content_height_mm, header_band_mm=full_band or PRINT_SIMPLE_HEADER_MM,
             ) * REFERENCE_PRINT_DPI / 25.4)
@@ -344,10 +349,21 @@ def build_document_plan(
             # single-width sheets, its entire capture must fit on paper at 100%.
             # Increasing the viewport beyond that band silently clips data.
             if first_height <= header_height + 1:
-                raise ValueError(
-                    "Print column legends leave no room for the graph; "
-                    "choose larger media or Fit"
-                )
+                if (
+                    full_band is not None
+                    and job.header_placement is PrintHeaderPlacement.FIRST_PAGE
+                    and not media.is_roll
+                    and regular_total > header_height + 1
+                ):
+                    # The passport alone causes the overflow. Give it a cover
+                    # sheet; preserve the complete legend on the first graph.
+                    separate_passport_page = True
+                    first_height = regular_total
+                else:
+                    raise ValueError(
+                        "Print column legends leave no room for the graph; "
+                        "choose larger media or Fit"
+                    )
             first_page_target_content_height_px = first_height
             first_page_units_per_page = resolved_units_per_page
             if source_width * 25.4 / REFERENCE_PRINT_DPI > media.content_width_mm:
@@ -355,12 +371,7 @@ def build_document_plan(
                 # height on all sheets and use one body density for the first
                 # depth group and the following groups. Do not add header
                 # pixels to the printable paper height.
-                regular_total = floor(printable_tablet_body_height_mm(
-                    media.content_height_mm, header_band_mm=regular_band,
-                ) * REFERENCE_PRINT_DPI / 25.4)
-                first_total = floor(printable_tablet_body_height_mm(
-                    media.content_height_mm, header_band_mm=full_band or PRINT_SIMPLE_HEADER_MM,
-                ) * REFERENCE_PRINT_DPI / 25.4)
+                first_total = first_height
                 if min(regular_total, first_total) <= header_height + 1:
                     raise ValueError("Print column legends leave no room for the graph; choose larger media")
                 target_content_height = regular_total
@@ -416,7 +427,7 @@ def build_document_plan(
         and bool(widget.printable_tracks())
         and job.repeat_column_header_at_bottom
     )
-    total = len(vertical_pages) * len(continuations)
+    total = len(vertical_pages) * len(continuations) + int(separate_passport_page)
     if add_column_header_pages:
         total += len(continuations)
     appendix: RockAppendixPlan | None = None
@@ -444,6 +455,12 @@ def build_document_plan(
     validate_print_page_count(total)
     pages: list[PrintDocumentPage] = []
     index = 1
+    if separate_passport_page:
+        pages.append(PrintDocumentPage(
+            PrintPageSlice(None, None, 1, 1), continuations[0], index, total,
+            is_passport_page=True,
+        ))
+        index += 1
     for vertical in vertical_pages:
         for continuation in continuations:
             pages.append(PrintDocumentPage(vertical, continuation, index, total))
@@ -679,6 +696,36 @@ def paint_document_page(
         return
     simple_header_height, footer_height = _band_heights(painter, page_rect)
     vertical_gap = _vertical_gap_height(painter)
+    if page.is_passport_page:
+        if context.header_template is None or context.session is None:
+            raise ValueError("Missing planned Masterlog passport")
+        footer = QRectF(
+            page_rect.left(), page_rect.bottom() - footer_height,
+            page_rect.width(), footer_height,
+        )
+        cover = QRectF(
+            page_rect.left(), page_rect.top(), page_rect.width(),
+            max(1.0, footer.top() - page_rect.top() - vertical_gap / 2.0),
+        )
+        painter.save()
+        try:
+            painter.fillRect(page_rect, Qt.GlobalColor.white)
+            paint_masterlog_header(
+                painter, cover,
+                _print_header_template(
+                    context.header_template, unfixed_vertical_scale=True,
+                    language=context.language,
+                ),
+                context.session, language=context.language,
+            )
+            _paint_footer(
+                painter, footer, page=page,
+                show_page_numbers=job.pagination.show_page_numbers,
+                localizer=localizer,
+            )
+        finally:
+            painter.restore()
+        return
     paint_full_header = _should_paint_full_header(job, page, context)
     # Reserve the same document-header band across every horizontal part of
     # the first depth group, even if the full passport is printed only once.
@@ -686,6 +733,7 @@ def paint_document_page(
         isinstance(widget, TabletView)
         and page.continuation.total > 1
         and page.vertical.index == 1
+        and not plan.pages[0].is_passport_page
         and context.session is not None
     )
     header_height = (
@@ -820,8 +868,8 @@ def _should_paint_column_header_at_top(page: PrintDocumentPage) -> bool:
     # Split sheets may be read independently and their curves may not exist
     # on page one. Give every horizontal continuation its own local legend.
     # Preserve the existing single-width, assembled-roll header policy.
-    return not page.is_column_header_page and (
-        page.index == 1 or page.continuation.total > 1
+    return not page.is_column_header_page and not page.is_passport_page and (
+        page.vertical.index == 1 or page.continuation.total > 1
     )
 
 
