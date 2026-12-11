@@ -128,6 +128,7 @@ artifacts workflow `.github/workflows/release-gate.yml`.
   [INTERPRETATION_ALGORITHM_CATALOG.md](INTERPRETATION_ALGORITHM_CATALOG.md) —
   источники, региональные границы, контроль исходных параметров и очередь реализации.
 - Расчёты и события: [DEXP_FORMULAS.md](DEXP_FORMULAS.md),
+  [GEOMECHANICS.md](GEOMECHANICS.md),
   [MUD_GAS_FORMULAS.md](MUD_GAS_FORMULAS.md),
   [FORMULA_METHOD_AUDIT.md](FORMULA_METHOD_AUDIT.md),
   [OPUS_GASOMER_IMPLEMENTATION.md](OPUS_GASOMER_IMPLEMENTATION.md),

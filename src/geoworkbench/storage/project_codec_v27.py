@@ -120,7 +120,7 @@ from geoworkbench.services.semantic_channels import (
     default_semantic_channel_dictionary,
 )
 from geoworkbench.services.uom_dictionary import QuantityClass
-from geoworkbench.services.text_normalization import clean_display_text, clean_mnemonic
+from geoworkbench.services.text_normalization import clean_display_text, clean_mnemonic, clean_uom_text
 from geoworkbench.printing.image_assets import ImageAsset, ImageAssetError, load_image_assets
 from geoworkbench.storage.source_artifacts import (
     SourceArtifactError,
@@ -176,8 +176,8 @@ def _semantic_binding_from_dict(data: dict[str, Any]) -> SemanticChannelBinding:
             canonical_kind=str(_required(data, "canonical_kind", str)),
             canonical_mnemonic=clean_mnemonic(_required(data, "canonical_mnemonic", str)),
             quantity_class=QuantityClass(str(_required(data, "quantity_class", str))),
-            canonical_uom=clean_display_text(data.get("canonical_uom")) or None,
-            source_uom=clean_display_text(data.get("source_uom")) or None,
+            canonical_uom=clean_uom_text(data.get("canonical_uom")) or None,
+            source_uom=clean_uom_text(data.get("source_uom")) or None,
             aliases=tuple(raw_aliases),
             sensor_id=(str(data["sensor_id"]) if data.get("sensor_id") is not None else None),
             source=(str(data["source"]) if data.get("source") is not None else None),
@@ -218,7 +218,7 @@ def _curve_from_dict(data: dict[str, Any]) -> CurveData:
         if metadata_data.get("canonical_mnemonic")
         else None
     )
-    unit = clean_display_text(metadata_data.get("unit")) or None
+    unit = clean_uom_text(metadata_data.get("unit")) or None
     description = clean_display_text(metadata_data.get("description")) or None
     inferred_canonical = infer_canonical_mnemonic(
         original_mnemonic,
@@ -290,7 +290,7 @@ def _index_from_dict(data: dict[str, Any]) -> DatasetIndex:
             mnemonic=clean_mnemonic(_required(data, "mnemonic", str)),
             index_type=index_type,
             role=role,
-            unit=clean_display_text(data.get("unit")) or None,
+            unit=clean_uom_text(data.get("unit")) or None,
             values=values,
             confidence=float(data.get("confidence", 1.0)),
             evidence=tuple(evidence),
@@ -737,7 +737,7 @@ def _acquisition_curve_schema_from_dict(data: dict[str, Any]) -> AcquisitionCurv
         if metadata_data.get("canonical_mnemonic")
         else None
     )
-    unit = clean_display_text(metadata_data.get("unit")) or None
+    unit = clean_uom_text(metadata_data.get("unit")) or None
     description = clean_display_text(metadata_data.get("description")) or None
     inferred_canonical = infer_canonical_mnemonic(
         original_mnemonic,

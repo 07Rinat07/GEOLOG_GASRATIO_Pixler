@@ -1,0 +1,6 @@
+test_id,test_type,stage,tvd_m,datum,pressure,unit,basis,pressure_location,date,quality,source
+DEMO-FIT-01,FIT,TEST_MAX,1000,RKB,45,bar,gauge,surface,2026-01-01,accepted,Demo report A
+DEMO-LOT-01,LOT,LOP,1300,RKB,7.3,MPa,gauge,surface,2026-01-02,questionable,Demo report B
+DEMO-XLOT-01,XLOT,ISIP,1500,RKB,22.8,MPa,gauge,downhole,2026-01-03,accepted,Demo report C
+DEMO-XLOT-01,XLOT,FCP,1500,RKB,215,bar,gauge,downhole,2026-01-03,accepted,Demo report C
+DEMO-XLOT-02,XLOT,REOPENING,1500,RKB,229,bar,gauge,downhole,2026-01-03,accepted,Demo report C

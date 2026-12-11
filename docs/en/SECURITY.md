@@ -52,6 +52,12 @@ their source has been confirmed.
 A successful parser does not prove that the data is correct. Compare critical channels and
 intervals with the source report. Export creates a separate file and does not replace **Ctrl+S**
 for the project.
+
+Formation-pressure and `FIT/LOT/XLOT` CSV files are validated in full before records are added.
+Each file is limited to 4 MiB and 5,000 data rows. Test values and source references are stored in
+the project. Use synthetic data for Git and examples shared outside the approved channel.
+[Input format and validation](../GEOMECHANICS.md)
+
 When making a backup, copy the single `*.geologpkg` file. For legacy `*.geolog.json`, copy the JSON
 together with its matching `.assets` directory. See the [project workflow](PROJECT_WORKFLOW.md)
 for the complete save and daily-continuation procedure.

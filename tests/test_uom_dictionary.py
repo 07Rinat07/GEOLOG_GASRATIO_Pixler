@@ -9,8 +9,14 @@ def test_uom_dictionary_normalizes_common_russian_and_las_units() -> None:
     assert dictionary.resolve("м/ч").canonical == "m/h"
     assert dictionary.resolve("м/ч").quantity_class is QuantityClass.LINEAR_VELOCITY
     assert dictionary.resolve("g/cm³").canonical == "g/cm3"
+    density = dictionary.conversion("G/C3", "kg/m3")
+    assert density is not None
+    assert density.convert_scalar(2.4) == 2400.0
     assert dictionary.resolve("ohm*m").quantity_class is QuantityClass.RESISTIVITY
     assert dictionary.resolve("µs/ft").quantity_class is QuantityClass.SLOWNESS
+    slowness = dictionary.conversion("US/M", "s/m")
+    assert slowness is not None
+    assert slowness.convert_scalar(1.0) == 1.0e-6
 
 
 def test_uom_dictionary_keeps_unknown_vendor_unit_explicit() -> None:

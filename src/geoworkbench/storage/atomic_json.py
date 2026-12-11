@@ -18,6 +18,7 @@ from geoworkbench.domain.rock_code_profiles import (
     RockCodeSourceBindingRecord,
 )
 from geoworkbench.domain.well_passport import validate_passport
+from geoworkbench.project.integrity_tests import validate_integrity_tests
 from geoworkbench.printing.image_assets import ImageAsset, save_image_assets
 from geoworkbench.domain.report_annotations import (
     report_annotation_scope_id,
@@ -32,7 +33,10 @@ from geoworkbench.domain.report_composition import (
     ensure_report_composition_id,
 )
 from geoworkbench.services.report_preview_marks import preview_marks_to_list
-from geoworkbench.storage.project_codec import PROJECT_FORMAT_VERSION
+from geoworkbench.storage.project_codec import (
+    INTEGRITY_TESTS_PROJECT_FORMAT_VERSION,
+    PROJECT_FORMAT_VERSION,
+)
 from geoworkbench.storage.source_artifacts import save_source_documents
 from geoworkbench.tablet.layout_codec import layout_to_dict
 from geoworkbench.tablet.models import TabletLayout
@@ -169,7 +173,11 @@ def save_project(
     rock_code_source_bindings: dict[str, RockCodeSourceBindingRecord] | None = None,
     payload_transform: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> None:
+    format_version = PROJECT_FORMAT_VERSION
     for well in project.wells.values():
+        validate_integrity_tests(well.integrity_test_observations)
+        if well.integrity_test_observations:
+            format_version = INTEGRITY_TESTS_PROJECT_FORMAT_VERSION
         if well.passport is not None:
             passport = validate_passport(well.passport)
             if set(filter(None, passport.logo_refs.values())) - set(image_assets or {}):
@@ -212,9 +220,13 @@ def save_project(
     _validate_report_compositions(project, compositions)
     source_artifacts = save_source_documents(target, documents)
     image_asset_manifest = save_image_assets(target, image_assets or {})
+    project_payload = asdict(project)
+    for well_payload in project_payload["wells"].values():
+        if not well_payload["integrity_test_observations"]:
+            del well_payload["integrity_test_observations"]
     document = {
-        "format_version": PROJECT_FORMAT_VERSION,
-        "project": asdict(project),
+        "format_version": format_version,
+        "project": project_payload,
         "tablet_layouts": {
             dataset_id: layout_to_dict(layout)
             for dataset_id, layout in (tablet_layouts or {}).items()

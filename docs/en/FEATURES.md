@@ -42,6 +42,7 @@ details remain in Git.
 | Operational events | drilling, gas, shows, samples, casing, formation tops, QC | [Operational events](OPERATIONAL_EVENTS.md) |
 | Channels and Sensors | semantic kinds, units, bindings, sensor catalog | [Semantic dictionary](SEMANTIC_CHANNEL_DICTIONARY.md) |
 | Calculations | Gas Ratio/Haworth/Pixler, normalized gas, DEXP/NCT, isolated OPUS for percent/ppm, show detection and automatic interpretation | [Mud-gas interpretation](MUD_GAS_INTERPRETATION.md), [User guide](README.md) |
+| Geomechanics | DEXPC/NCT quality checks, vertical stress, hydrostatics, dynamic moduli, MDT/RFT/DST measurement points and a FIT/LOT/XLOT journal from CSV | [Workflow](README.md#calculated-geomechanics-profiles), [Methods](../GEOMECHANICS.md) |
 | Lag/depth | correction revisions, preview, derived dataset, rollback | [Lag/depth correction](LAG_DEPTH_CORRECTION.md) |
 | Masterlog forms | library, independent headers, tracks, symbols | [Constructor](CONSTRUCTOR.md), [Form Engine](FORM_ENGINE.md) |
 | Constructor | text, shapes, images, lithotypes, asset import, templates | [Constructor](CONSTRUCTOR.md) |

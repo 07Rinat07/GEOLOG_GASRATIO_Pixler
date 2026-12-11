@@ -156,6 +156,9 @@ from geoworkbench.project.interpretation_calculation_controller import (
 from geoworkbench.project.lithotype_catalog_controller import LithotypeCatalogController
 from geoworkbench.project.stratigraphy_controller import StratigraphyController
 from geoworkbench.project.stratigraphy_catalog_controller import StratigraphyCatalogController
+from geoworkbench.project.geomechanics_controller import GeomechanicsController
+from geoworkbench.project.integrity_test_journal import IntegrityTestJournal
+from geoworkbench.services.curve_point_presentation import PRESSURE_OBSERVATION_PREFIX
 from geoworkbench.project.nct_controller import NctCalculationController
 from geoworkbench.project.new_las_controller import NewLasController
 from geoworkbench.services.well_update_plan import WellNumericalUpdatePlan
@@ -303,6 +306,10 @@ from geoworkbench.ui.form_manager_dialog import FormManagerDialog
 from geoworkbench.ui.form_create_dialog import FormCreateDialog
 from geoworkbench.ui.constructor_dialog import UniversalConstructorDialog
 from geoworkbench.ui.formula_dialog import FormulaExecutionDialog
+from geoworkbench.ui.directional_survey_dialog import DirectionalSurveyDialog
+from geoworkbench.ui.geomechanics_dialog import GeomechanicsDialog
+from geoworkbench.ui.geomechanics_pilot_dialog import GeomechanicsPilotDialog
+from geoworkbench.ui.integrity_test_journal_dialog import IntegrityTestJournalDialog
 from geoworkbench.ui.gis_reference_dialog import GisReferenceDialog
 from geoworkbench.ui.gis_reference_profile_dialog import GisProfileTabletRequest
 from geoworkbench.services.gis_archie_handoff import ArchieTabletSourceSeal
@@ -2047,6 +2054,22 @@ class MainWindow(QMainWindow):
         self.nct_action = self._localized_action("nct.action")
         self.nct_action.triggered.connect(self.calculate_nct)
         calc_menu.addAction(self.nct_action)
+
+        self.directional_survey_action = self._localized_action("directional_survey.menu")
+        self.directional_survey_action.triggered.connect(self.show_directional_survey)
+        calc_menu.addAction(self.directional_survey_action)
+
+        self.geomechanics_action = self._localized_action("geomechanics.action")
+        self.geomechanics_action.triggered.connect(self.show_geomechanics_dialog)
+        calc_menu.addAction(self.geomechanics_action)
+
+        self.geomechanics_pilot_action = self._localized_action("geomechanics_pilot.action")
+        self.geomechanics_pilot_action.triggered.connect(self.show_geomechanics_pilot)
+        calc_menu.addAction(self.geomechanics_pilot_action)
+
+        self.integrity_tests_action = self._localized_action("integrity_tests.action")
+        self.integrity_tests_action.triggered.connect(self.show_integrity_test_journal)
+        calc_menu.addAction(self.integrity_tests_action)
 
         self.interval_statistics_action = self._localized_action("statistics.action")
         self.interval_statistics_action.triggered.connect(self.show_interval_statistics)
@@ -6088,7 +6111,7 @@ class MainWindow(QMainWindow):
         ):
             provenance = (curve.metadata.provenance or "").strip().casefold()
             if (
-                provenance.startswith(("calculation:", "custom-formula:"))
+                provenance.startswith(("calculation:", "custom-formula:", PRESSURE_OBSERVATION_PREFIX))
                 or provenance == "derived"
             ):
                 continue
@@ -8303,6 +8326,11 @@ class MainWindow(QMainWindow):
         if dataset is None:
             QMessageBox.information(self, self._t("nct.title"), self._t("formula.select_dataset"))
             return
+        if dataset.active_index.role is not IndexRole.DEPTH or dataset.active_index.index_type not in {
+            IndexType.MD, IndexType.TVD, IndexType.TVDSS,
+        }:
+            QMessageBox.information(self, self._t("nct.title"), self._t("geomechanics.depth_only"))
+            return
         finite_depth = dataset.depth[np.isfinite(dataset.depth)]
         if finite_depth.size < 2:
             QMessageBox.information(self, self._t("nct.title"), self._t("statistics.no_depth"))
@@ -8316,13 +8344,103 @@ class MainWindow(QMainWindow):
         )
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.calculation_result is None:
             return
-        self.curve_view.show_dataset(dataset, ["DEXPC", "NCT", "DEXPC_NCT"])
+        result = dialog.calculation_result
+        source = dialog.source_input.currentData() or "DEXPC"
+        self.curve_view.show_dataset(dataset, [source, "NCT", "DEXPC_NCT"])
         self.tablet_view.set_dataset(dataset)
         self._refresh_tree()
         self._update_title()
         self.statusBar().showMessage(
-            self._t("nct.completed", points=dialog.calculation_result.calibration_points)
+            self._t(
+                "nct.completed_qc", points=result.calibration_points,
+                excluded=result.excluded_points, extrapolated=result.extrapolated_points,
+            )
         )
+
+    def show_directional_survey(self) -> None:
+        dataset = self.session.current_dataset
+        title = self._t("directional_survey.title")
+        if dataset is None:
+            QMessageBox.information(self, title, self._t("directional_survey.select_dataset"))
+            return
+        if dataset.active_index.role is not IndexRole.DEPTH or dataset.active_index.index_type is not IndexType.MD:
+            QMessageBox.information(self, title, self._t("directional_survey.survey_md_only"))
+            return
+        dialog = DirectionalSurveyDialog(
+            GeomechanicsController(self.session, dataset), self, language=self.language,
+        )
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted or dialog.result_profile is None:
+                return
+            result = dialog.result_profile
+        finally:
+            dialog.deleteLater()
+        self.curve_view.show_dataset(dataset, list(result.mnemonics))
+        self.tablet_view.set_dataset(dataset)
+        self._show_workspace(self.curve_view)
+        self._refresh_tree()
+        self._update_title()
+        self.statusBar().showMessage(self._t(
+            "directional_survey.completed", count=result.valid_samples, total=result.total_samples,
+        ))
+
+    def show_geomechanics_dialog(self) -> None:
+        dataset = self.session.current_dataset
+        title = self._t("geomechanics.title")
+        if dataset is None:
+            QMessageBox.information(self, title, self._t("formula.select_dataset"))
+            return
+        if dataset.active_index.role is not IndexRole.DEPTH:
+            QMessageBox.information(self, title, self._t("geomechanics.depth_only"))
+            return
+        dialog = GeomechanicsDialog(GeomechanicsController(self.session, dataset), self, language=self.language)
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted or dialog.result_profile is None:
+                return
+            result = dialog.result_profile
+            append_track = dialog.add_to_tablet.isChecked()
+        finally:
+            dialog.deleteLater()
+        self.curve_view.show_dataset(dataset, list(result.mnemonics))
+        self.tablet_view.set_dataset(dataset)
+        if append_track:
+            self._add_curves_from_browser(list(result.mnemonics))
+        else:
+            self._show_workspace(self.curve_view)
+        self._refresh_tree()
+        self._update_title()
+        self.statusBar().showMessage(self._t(
+            "geomechanics.completed", count=result.valid_samples, total=result.total_samples,
+        ))
+
+    def show_geomechanics_pilot(self) -> None:
+        well = self.session.current_well
+        if well is None:
+            QMessageBox.information(
+                self, self._t("geomechanics_pilot.title"), self._t("geomechanics_pilot.select_well"),
+            )
+            return
+        dialog = GeomechanicsPilotDialog(well, self.session.current_dataset, self, language=self.language)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
+    def show_integrity_test_journal(self) -> None:
+        well = self.session.current_well
+        if well is None:
+            QMessageBox.information(
+                self, self._t("integrity_tests.title"), self._t("integrity_tests.select_well"),
+            )
+            return
+        dialog = IntegrityTestJournalDialog(
+            IntegrityTestJournal(self.session, well), self, language=self.language,
+        )
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+        self._update_title()
 
     def show_depth_annotations(self) -> None:
         if self.session.current_well is None:
