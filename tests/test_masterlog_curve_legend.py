@@ -75,7 +75,7 @@ def test_point_key_and_curve_share_the_same_source_identifiers(qapp, monkeypatch
     def point_presentation(values):
         identifiers.append(tuple(values))
         return True
-    monkeypatch.setattr(renderer, 'uses_gas_point_presentation', point_presentation)
+    monkeypatch.setattr(renderer, 'uses_curve_point_presentation', point_presentation)
     column = MasterlogColumnTemplate('gas', 'Gas', 'curves', 50, ['TG'], show_legend=True)
     painter = recording_painter()
     renderer._paint_column_heading(painter, QRectF(0, 0, 50, 12), column, dataset, bindings)
