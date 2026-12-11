@@ -145,13 +145,13 @@ def test_gas_curve_is_not_a_gis_input_merely_because_it_has_a_binding():
     assert "unsupported_gis_family" in row.issues
 
 
-@pytest.mark.parametrize("relative_path,count,bounds", [
-    ("las/1.2/sample.las", 3, (1669.75, 1670.0)),
-    ("las/2.0/sample_2.0.las", 3, (1669.75, 1670.0)),
-    ("las/2.0/sample_2.0_wrapped.las", 2, (909.875, 910.0)),
+@pytest.mark.parametrize("relative_path,count,bounds,sonic_issues", [
+    ("las/1.2/sample.las", 3, (1669.75, 1670.0), ()),
+    ("las/2.0/sample_2.0.las", 3, (1669.75, 1670.0), ()),
+    ("las/2.0/sample_2.0_wrapped.las", 2, (909.875, 910.0), ("no_finite_paired_samples",)),
 ])
-def test_real_las_inventory_keeps_source_bytes_values_and_unrecognized_units(
-    relative_path, count, bounds,
+def test_real_las_inventory_preserves_source_with_recognized_sonic_unit(
+    relative_path, count, bounds, sonic_issues,
 ):
     from geoworkbench.data.las_adapter import import_las_with_report
     from tools.fetch_external_format_fixtures import CORPUS
@@ -168,7 +168,7 @@ def test_real_las_inventory_keeps_source_bytes_values_and_unrecognized_units(
     assert rows["NPHI"].finite_sample_count == count
     assert rows["NPHI"].sample_md_bounds == bounds
     assert rows["DT"].unit == "US/M"
-    assert "unknown_unit" in rows["DT"].issues
+    assert rows["DT"].issues == sonic_issues
     assert imported.source_document.to_bytes() == source.read_bytes() == original
     for key, values in before.items():
         np.testing.assert_array_equal(dataset.curves[key].values, values)
