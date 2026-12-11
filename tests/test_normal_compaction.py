@@ -37,6 +37,31 @@ def test_normal_compaction_trend_respects_eligible_mask() -> None:
     assert result.calibration_points == 3
 
 
+def test_multi_interval_fit_reports_excluded_and_extrapolated_samples() -> None:
+    depth = np.array([900.0, 1000.0, 1100.0, 1200.0, 1300.0, 1400.0, 1500.0, 1600.0, np.nan])
+    dc = np.array([0.9, 1.0, 99.0, 1.2, 1.3, 1.4, 3.0, np.nan, 1.0])
+    result = calculate_normal_compaction_trend(
+        depth,
+        dc,
+        NormalCompactionConfig(
+            1000.0,
+            1100.0,
+            additional_calibration_intervals=((1300.0, 1400.0),),
+            exclusion_intervals=((1090.0, 1110.0),),
+        ),
+    )
+
+    assert result.fit_depth_range == (1000.0, 1400.0)
+    assert result.calibration_points == 3
+    assert result.excluded_points == 1
+    assert result.extrapolated_points == 2
+    assert result.slope == pytest.approx(0.001)
+    np.testing.assert_array_equal(result.quality_codes, [3, 1, 4, 2, 1, 1, 3, 5, np.nan])
+    assert np.isnan(result.deviation[2])
+    assert result.deviation[3] == pytest.approx(0.0)
+    assert result.deviation[6] == pytest.approx(1.5)
+
+
 def test_normal_compaction_trend_rejects_insufficient_or_declining_calibration() -> None:
     depth = np.array([1000.0, 1100.0, 1200.0])
 

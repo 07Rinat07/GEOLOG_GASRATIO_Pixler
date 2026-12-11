@@ -8,9 +8,11 @@ from numpy.typing import NDArray
 
 from geoworkbench.domain.models import CalculationState, CurveData, Dataset
 from geoworkbench.project.session import ProjectSession
+from geoworkbench.services.curve_point_presentation import PRESSURE_OBSERVATION_PREFIX
 from geoworkbench.services.dependency_graph import DependencyGraph
 from geoworkbench.services.edit_history import CommandHistory, CurveEditCommand, CurveEditHistory
 from geoworkbench.services.dependent_recalculation import recalculate_existing_dependents
+from geoworkbench.services.geomechanics_provenance import SURVEY_TVD_PREFIX
 
 if TYPE_CHECKING:
     from geoworkbench.calculations.pixler import FormulaProfileRegistry
@@ -48,6 +50,10 @@ class CurveEditingController:
         curve = dataset.curves.get(curve_id)
         if curve is None:
             raise KeyError(f"Кривая не найдена: {curve_id}")
+        if curve.metadata.provenance.startswith(PRESSURE_OBSERVATION_PREFIX):
+            raise ValueError("Фактический замер защищён от редактирования кривой")
+        if curve.metadata.provenance.startswith(SURVEY_TVD_PREFIX):
+            raise ValueError("Расчётную TVD можно обновить по исходной инклинометрии")
         command = CurveEditCommand.create(
             curve,
             indices,

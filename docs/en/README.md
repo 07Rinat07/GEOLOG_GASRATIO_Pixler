@@ -327,10 +327,49 @@ must enter reference ROP, flow, bit diameter, and gas-system efficiency.
 
 ## DEXP, NCT, and overpressure indicators
 
-Calculate `DEXP` and then `DEXPC` through Formula Profiles. The NCT command requests a normally
-compacted shale calibration interval, creates `NCT` and `DEXPC_NCT`, and displays all three
-curves. A negative deviation supports an overpressure hypothesis but must be checked against
-lithology, drilling conditions, sensor quality, and other pressure-evaluation methods.
+Calculate `DEXP` and then `DEXPC` through Formula Profiles. Open the **Build NCT and DEXPC
+deviation...** command in the Calculations menu. Verify the axis and source in the dialog, select
+depth intervals of normally compacted shale, and confirm their suitability. Exclude intervals
+with a bit change, drilling-mode change, or another known disturbance.
+
+The command creates `NCT`, the `DEXPC_NCT` deviation, and `NCT_QC`. Code `1` marks calibration
+samples, `2` samples between the outermost fitted points, `3` extrapolation, `4` exclusions,
+and `5` missing or nonfinite `DEXPC`. Check negative deviations against lithology, drilling conditions,
+sensor quality, and independent pressure evidence. [Geomechanics methods](../GEOMECHANICS.md)
+
+## Calculated geomechanics profiles
+
+Open **Calculations → Geomechanics…** in a depth-indexed dataset and choose
+one method.
+
+- **Vertical stress.** Select `TVD` and `RHOB`, enter the datum, an upper anchor at a `TVD` sample,
+  the stress there, and the maximum integration step. `GEO_SV` is in MPa.
+- **Hydrostatics.** Select `TVD` and enter the datum, reference depth and pressure, and formation-fluid
+  density in kg/m³. `GEO_PH` is in MPa.
+- **Dynamic moduli.** Select `RHOB` and separate compressional and shear acoustic curves.
+  `GEO_EDYN`, `GEO_GDYN`, and `GEO_KDYN` are in GPa and `GEO_NUDYN` is dimensionless.
+
+The command writes derived curves to the current dataset. If needed, select the tablet option before
+calculating and save the project. Rerun the calculation after changing its inputs.
+[Formulas, inputs, and quality checks](../GEOMECHANICS.md)
+
+To plot observed pressures, open **Pressure measurements** in the same window. Select the
+`MDT/RFT/DST` CSV, a confirmed `TVD` source, datum, and matching tolerance in metres. A zero
+tolerance requires a matching depth sample. Enable the tablet option to add a track and select
+**Import measurements**. Accepted measurements appear as points. Save the project to keep the
+original records and depth ties. [CSV fields and example](../GEOMECHANICS.md#импорт-пластовых-замеров-давления)
+
+For integrity tests, select the well, open **Calculations → FIT/LOT/XLOT tests…**, and choose
+**Import CSV…**. The journal shows saved stages with their original units and pressure in MPa. Check
+the pressure basis and measurement location. Identical records are skipped. A conflict stops the
+whole file import. Save the project after importing.
+[Journal fields and example](../GEOMECHANICS.md#журнал-испытаний-fit-lot-и-xlot)
+
+Before the field pilot, open **Calculations → Check geomechanics data…** and choose one dataset
+from the well. Check the depth axis, channel availability, and whether saved results match their
+current inputs. The table shows accepted test records and pressure measurements covered by `Sv`
+on the same `TVD` reference. The check is read-only.
+[Statuses and worked example](../GEOMECHANICS.md#подготовка-к-полевой-проверке)
 
 ## Mud-gas interpretation reports
 

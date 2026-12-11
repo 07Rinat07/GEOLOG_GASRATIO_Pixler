@@ -1,4 +1,4 @@
-"""Project codec v37 for persisted report composition and project state."""
+"""Native project codec with optional well-level integrity-test observations."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from geoworkbench.domain.gas_context_events import (
     GasContextEventType,
     InterpretationImpact,
 )
+from geoworkbench.domain.integrity_tests import IntegrityTestObservation
 from geoworkbench.domain.models import DepthDomain, DescriptionTemplateBlock, Project
 from geoworkbench.domain.oil_show_observations import (
     OilShowObservation,
@@ -43,6 +44,7 @@ from geoworkbench.domain.report_composition import (
     ReportTrackVisibility,
     stable_report_composition_id,
 )
+from geoworkbench.project.integrity_tests import integrity_tests_from_records
 from geoworkbench.services.report_preview_marks import preview_marks_from_list
 from geoworkbench.storage import project_codec_v29 as _v29
 from geoworkbench.storage.project_codec_v29 import (
@@ -51,7 +53,9 @@ from geoworkbench.storage.project_codec_v29 import (
 )
 
 
+# The base format is still emitted for projects that do not contain this ledger.
 PROJECT_FORMAT_VERSION = 38
+INTEGRITY_TESTS_PROJECT_FORMAT_VERSION = 39
 _MAX_TEMPLATE_BLOCKS_PER_SAMPLE = 10_000
 _BLOCK_KEYS = {"block_id", "template_id", "template_version", "text_i18n"}
 _GAS_CONTEXT_EVENT_KEYS_V35_LEGACY = {
@@ -349,9 +353,9 @@ def _format_version(data: dict[str, Any]) -> int:
     version = data.get("format_version", 1)
     if isinstance(version, bool) or not isinstance(version, int) or version < 1:
         raise ProjectFormatError("Некорректная версия формата проекта")
-    if version > PROJECT_FORMAT_VERSION:
+    if version > INTEGRITY_TESTS_PROJECT_FORMAT_VERSION:
         raise ProjectFormatError(
-            f"Версия проекта {version} новее поддерживаемой {PROJECT_FORMAT_VERSION}"
+            f"Версия проекта {version} новее поддерживаемой {INTEGRITY_TESTS_PROJECT_FORMAT_VERSION}"
         )
     return version
 
@@ -437,6 +441,7 @@ def _legacy_payload_and_blocks(
     dict[str, dict[str, str]],
     dict[str, list[GasContextEvent]],
     dict[tuple[str, str], list[OilShowObservation]],
+    dict[str, list[IntegrityTestObservation]],
 ]:
     legacy = deepcopy(data)
     found: dict[tuple[str, str], list[DescriptionTemplateBlock]] = {}
@@ -447,6 +452,7 @@ def _legacy_payload_and_blocks(
     authored_field_source_languages: dict[str, dict[str, str]] = {}
     gas_context_events: dict[str, list[GasContextEvent]] = {}
     show_observations: dict[tuple[str, str], list[OilShowObservation]] = {}
+    integrity_test_observations: dict[str, list[IntegrityTestObservation]] = {}
     root = legacy.get("project", legacy)
     wells = root.get("wells", {}) if isinstance(root, dict) else {}
     if not isinstance(wells, dict):
@@ -454,6 +460,14 @@ def _legacy_payload_and_blocks(
     for well_id, well in wells.items():
         if not isinstance(well, dict):
             continue
+        raw_tests = well.pop("integrity_test_observations", [])
+        if version >= INTEGRITY_TESTS_PROJECT_FORMAT_VERSION:
+            try:
+                integrity_test_observations[str(well_id)] = list(integrity_tests_from_records(raw_tests))
+            except (TypeError, ValueError) as exc:
+                raise ProjectFormatError("Некорректный журнал испытаний целостности скважины") from exc
+        elif not isinstance(raw_tests, list) or raw_tests:
+            raise ProjectFormatError("Журнал испытаний целостности требует формат проекта 39")
         raw_gas_context_events = well.pop("gas_context_events", [])
         if version >= 35:
             gas_context_events[str(well_id)] = _gas_context_events_from_dict(
@@ -564,6 +578,7 @@ def _legacy_payload_and_blocks(
         authored_field_source_languages,
         gas_context_events,
         show_observations,
+        integrity_test_observations,
     )
 
 
@@ -577,12 +592,14 @@ def _attach_blocks(
     authored_field_source_languages: dict[str, dict[str, str]],
     gas_context_events: dict[str, list[GasContextEvent]],
     show_observations: dict[tuple[str, str], list[OilShowObservation]],
+    integrity_test_observations: dict[str, list[IntegrityTestObservation]],
 ) -> None:
     for well_id, well in project.wells.items():
         well.translation_statuses = translation_statuses.get(well_id, {})
         well.authored_field_revisions = authored_field_revisions.get(well_id, {})
         well.authored_field_source_languages = authored_field_source_languages.get(well_id, {})
         well.gas_context_events = gas_context_events.get(well_id, [])
+        well.integrity_test_observations = integrity_test_observations.get(well_id, [])
         for sample in well.cuttings:
             sample.description_template_blocks = blocks.get((well_id, sample.sample_id), [])
             sample.show_observations = show_observations.get((well_id, sample.sample_id), [])
@@ -599,7 +616,11 @@ def _attach_blocks(
 def project_from_dict(data: dict[str, Any]) -> Project:
     # A bare project object has no document-level version marker and therefore
     # follows the current schema. Versioned documents are handled below.
-    version = _format_version(data) if "format_version" in data else PROJECT_FORMAT_VERSION
+    version = (
+        _format_version(data)
+        if "format_version" in data
+        else INTEGRITY_TESTS_PROJECT_FORMAT_VERSION
+    )
     (
         legacy,
         blocks,
@@ -610,6 +631,7 @@ def project_from_dict(data: dict[str, Any]) -> Project:
         source_languages,
         gas_context_events,
         show_observations,
+        integrity_test_observations,
     ) = _legacy_payload_and_blocks(data, version)
     project = _v29.project_from_dict(legacy)
     _attach_blocks(
@@ -622,6 +644,7 @@ def project_from_dict(data: dict[str, Any]) -> Project:
         source_languages,
         gas_context_events,
         show_observations,
+        integrity_test_observations,
     )
     return project
 
@@ -645,6 +668,7 @@ def project_document_from_dict(data: dict[str, Any]) -> ProjectDocument:
         source_languages,
         gas_context_events,
         show_observations,
+        integrity_test_observations,
     ) = _legacy_payload_and_blocks(payload, version)
     legacy_document = _v29.project_document_from_dict(legacy)
     document = ProjectDocument(
@@ -668,6 +692,7 @@ def project_document_from_dict(data: dict[str, Any]) -> ProjectDocument:
         source_languages,
         gas_context_events,
         show_observations,
+        integrity_test_observations,
     )
     _validate_report_composition_bindings(document)
     return document

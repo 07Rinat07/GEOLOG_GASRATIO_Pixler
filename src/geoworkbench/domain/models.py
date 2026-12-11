@@ -4,6 +4,7 @@ from geoworkbench.domain.oil_show_observations import OilShowObservation
 from geoworkbench.domain.analysis_update import AnalysisUpdateRecord
 from geoworkbench.domain.numerical_update import NumericalUpdateRecord
 from geoworkbench.domain.geology_update import GeologyUpdateRecord
+from geoworkbench.domain.integrity_tests import IntegrityTestObservation
 from geoworkbench.domain.translation_status import TranslationStatus
 
 from dataclasses import dataclass, field
@@ -775,6 +776,7 @@ class Well:
     passport: WellPassport | None = None
     analysis_update_history: list[AnalysisUpdateRecord] = field(default_factory=list)
     gas_context_events: list[GasContextEvent] = field(default_factory=list)
+    integrity_test_observations: list[IntegrityTestObservation] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if not isinstance(self.analysis_update_history, list) or not all(
@@ -790,6 +792,10 @@ class Well:
         event_ids = [item.event_id for item in self.gas_context_events]
         if len(event_ids) != len(set(event_ids)):
             raise ValueError("ID gas context events не должны повторяться")
+        if not isinstance(self.integrity_test_observations, list) or not all(
+            isinstance(item, IntegrityTestObservation) for item in self.integrity_test_observations
+        ):
+            raise ValueError("Некорректный журнал испытаний целостности скважины")
 
 
 @dataclass(slots=True)

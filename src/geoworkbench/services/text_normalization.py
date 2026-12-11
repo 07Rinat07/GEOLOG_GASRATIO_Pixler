@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from geoworkbench.services.uom_dictionary import default_uom_dictionary
+
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _SPACES = re.compile(r"[ \t\u00a0]+")
 _WORD = re.compile(r"[A-Za-zА-Яа-яЁёӘәҒғҚқҢңӨөҰұҮүҺһІі]{3,}")
@@ -54,6 +56,18 @@ def clean_mnemonic(value: object, *, fallback: str = "CURVE") -> str:
     # LAS mnemonic must stay single-line; spaces are made deterministic.
     text = "_".join(text.split())
     return text or fallback
+
+
+def clean_uom_text(value: object) -> str:
+    """Preserve recognized units before applying free-text encoding repair."""
+    if isinstance(value, str):
+        stripped = value.strip()
+        # Earlier text repair decoded the micro sign as this CP866 glyph.
+        if stripped.casefold() in {"╡s/ft", "╡s/m"}:
+            return "µ" + stripped[1:]
+        if stripped.isprintable() and default_uom_dictionary().resolve(stripped).recognized:
+            return stripped
+    return clean_display_text(value)
 
 
 def display_text_score(text: str) -> tuple[int, int, int, int, int]:

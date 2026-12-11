@@ -8,6 +8,10 @@ from PySide6.QtWidgets import QApplication, QComboBox, QHBoxLayout, QLabel, QVBo
 
 from geoworkbench.domain.models import CurveData, Dataset
 from geoworkbench.services.curve_editing import DrawPoint, interpolate_drawn_curve
+from geoworkbench.services.curve_point_presentation import (
+    PRESSURE_OBSERVATION_PREFIX,
+    uses_curve_point_presentation,
+)
 from geoworkbench.services.channel_groups import default_curve_mnemonics
 from geoworkbench.services.dataset_selection import DatasetIntervalSelection
 from geoworkbench.services.localization import AppLanguage, Localizer
@@ -15,7 +19,6 @@ from geoworkbench.services.gas_curve_presentation import (
     GAS_SCREEN_POINT_SIZE_PX,
     gas_scatter_point_budget,
     select_gas_scatter_samples,
-    uses_gas_point_presentation,
 )
 from geoworkbench.services.time_display import format_index_at_row, format_time_curve_at_row
 from geoworkbench.tablet.sampling import MAX_RENDERED_POINTS, select_visible_samples
@@ -119,7 +122,7 @@ class CurveView(QWidget):
     def _curve_is_directly_editable(curve: CurveData) -> bool:
         provenance = (curve.metadata.provenance or "").strip().casefold()
         description = (curve.metadata.description or "").strip().casefold()
-        calculated_prefixes = ("calculation:", "custom-formula:")
+        calculated_prefixes = ("calculation:", "custom-formula:", PRESSURE_OBSERVATION_PREFIX)
         # Older project snapshots sometimes stored the calculation marker in
         # description before the dedicated provenance field was introduced.
         # Treat both representations as derived data: pencil editing must only
@@ -329,6 +332,7 @@ class CurveView(QWidget):
             self._edit_preview_item = None
 
     def show_dataset(self, dataset: Dataset, selected: list[str] | None = None) -> None:
+        """Show selected curve IDs or mnemonics on the dataset depth scale."""
         self._depth_range_guard = True
         self._dataset = dataset
         self._editable_curve = None
@@ -348,21 +352,21 @@ class CurveView(QWidget):
         selected_names = default_curve_mnemonics(dataset) if selected is None else selected
         finite_depth = dataset.depth[np.isfinite(dataset.depth)]
         if len(selected_names) == 1:
-            candidate = dataset.curve_by_mnemonic(selected_names[0])
+            candidate = dataset.curves.get(selected_names[0]) or dataset.curve_by_mnemonic(selected_names[0])
             if candidate is not None and self._curve_is_directly_editable(candidate):
                 self._editable_curve = candidate
         self._populate_curve_selector()
         count = 0
         displayed_curve_ids: list[str] = []
         for selected_mnemonic in selected_names:
-            curve = dataset.curve_by_mnemonic(selected_mnemonic)
+            curve = dataset.curves.get(selected_mnemonic) or dataset.curve_by_mnemonic(selected_mnemonic)
             if curve is None or curve.metadata.curve_id in displayed_curve_ids:
                 continue
             mnemonic = curve.metadata.original_mnemonic
             values = np.asarray(curve.values, dtype=np.float64)
             if finite_depth.size == 0:
                 continue
-            point_series = uses_gas_point_presentation(
+            point_series = uses_curve_point_presentation(
                 (
                     selected_mnemonic,
                     curve.metadata.original_mnemonic,
@@ -462,7 +466,7 @@ class CurveView(QWidget):
             if curve is None:
                 item.setData([], [])
                 continue
-            point_series = uses_gas_point_presentation(
+            point_series = uses_curve_point_presentation(
                 (
                     curve.metadata.original_mnemonic,
                     curve.metadata.canonical_mnemonic,

@@ -1,0 +1,3 @@
+tvd_m,datum,pressure,unit,method,date,formation,phase,quality,source,basis
+1001,RKB,10.2,MPa,MDT,2026-01-01,Synthetic shale pilot,water,accepted,Demo MDT 01,gauge
+1003,RKB,105,bar,RFT,2026-01-02,Synthetic shale pilot,water,accepted,Demo RFT 01,gauge

@@ -107,10 +107,13 @@ from geoworkbench.ui.gis_reference_profile_track import GisReferenceProfileTrack
 from geoworkbench.services.gis_vsh_profile import GisVshProfile, LINEAR_VSH_METHOD_ID
 from geoworkbench.services.gis_archie_profile import ArchieProfile, ArchieProfileRow
 from geoworkbench.services.gis_archie_handoff import ArchieTabletSourceSeal
+from geoworkbench.services.curve_point_presentation import (
+    PRESSURE_OBSERVATION_PREFIX,
+    uses_curve_point_presentation,
+)
 from geoworkbench.services.gas_curve_presentation import (
     GAS_SCREEN_POINT_SIZE_PX,
     gas_scatter_point_budget,
-    uses_gas_point_presentation,
 )
 from geoworkbench.services.geology_labels import (
     localized_lithotype_name,
@@ -4102,7 +4105,7 @@ class TabletView(QWidget):
     def _curve_is_directly_editable(curve: CurveData) -> bool:
         provenance = (curve.metadata.provenance or "").strip().casefold()
         description = (curve.metadata.description or "").strip().casefold()
-        calculated_prefixes = ("calculation:", "custom-formula:")
+        calculated_prefixes = ("calculation:", "custom-formula:", PRESSURE_OBSERVATION_PREFIX)
         return (
             not provenance.startswith(calculated_prefixes)
             and not description.startswith(calculated_prefixes)
@@ -9455,7 +9458,7 @@ class TabletView(QWidget):
             )
             point_series = (
                 not relative_gas
-                and uses_gas_point_presentation(
+                and uses_curve_point_presentation(
                     (
                         mnemonic,
                         curve.metadata.original_mnemonic if curve is not None else "",
@@ -9590,7 +9593,7 @@ class TabletView(QWidget):
             source_values = np.asarray(curve.values, dtype=float)
             settings = rendered.definition.curve_display_settings(mnemonic)
             logarithmic = settings.x_scale is XScale.LOGARITHMIC
-            point_series = uses_gas_point_presentation(
+            point_series = uses_curve_point_presentation(
                 (
                     mnemonic,
                     curve.metadata.original_mnemonic,
@@ -9882,7 +9885,7 @@ class TabletView(QWidget):
                 }[resolved_style.line_style],
             )
             minimum, maximum = self._curve_display_range(definition, mnemonic, values)
-            point_series = uses_gas_point_presentation(
+            point_series = uses_curve_point_presentation(
                 (
                     mnemonic,
                     curve.metadata.original_mnemonic,

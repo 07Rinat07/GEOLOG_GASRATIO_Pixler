@@ -8,6 +8,7 @@ from numpy.typing import NDArray
 
 from geoworkbench.domain.models import CurveData, Dataset
 from geoworkbench.project.session import ProjectSession
+from geoworkbench.services.curve_point_presentation import PRESSURE_OBSERVATION_PREFIX
 from geoworkbench.services.edit_history import CurveEditCommand
 from geoworkbench.services.dataset_selection import depth_interval_indices
 from geoworkbench.services.dependent_recalculation import (
@@ -389,7 +390,7 @@ class LasRangeEditingController:
         calculated = [
             curve.metadata.original_mnemonic
             for curve in curves
-            if curve.metadata.provenance.startswith("calculation:")
+            if curve.metadata.provenance.startswith(("calculation:", PRESSURE_OBSERVATION_PREFIX))
         ]
         if calculated:
             raise ValueError(

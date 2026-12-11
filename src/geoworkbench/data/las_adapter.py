@@ -47,7 +47,7 @@ from geoworkbench.services.index_detection import IndexColumn, detect_index_cand
 from geoworkbench.services.las_parameter_resolver import infer_canonical_mnemonic
 from geoworkbench.services.process_metrics import process_memory_snapshot
 from geoworkbench.services.semantic_channels import default_semantic_channel_dictionary
-from geoworkbench.services.text_normalization import clean_display_text, clean_mnemonic
+from geoworkbench.services.text_normalization import clean_display_text, clean_mnemonic, clean_uom_text
 
 
 class LasImportError(RuntimeError):
@@ -164,7 +164,7 @@ def import_las_with_report(
             IndexColumn(
                 curve_id="source-index",
                 mnemonic=clean_mnemonic(index_curve.mnemonic, fallback="DEPT"),
-                unit=clean_display_text(index_curve.unit) if index_curve.unit else None,
+                unit=clean_uom_text(index_curve.unit) if index_curve.unit else None,
                 description=clean_display_text(index_curve.descr) if index_curve.descr else None,
                 values=depth,
             ),
@@ -185,7 +185,7 @@ def import_las_with_report(
         source_path=source,
     )
     dataset.active_index.mnemonic = clean_mnemonic(index_curve.mnemonic, fallback="DEPT")
-    dataset.active_index.unit = clean_display_text(index_curve.unit) if index_curve.unit else None
+    dataset.active_index.unit = clean_uom_text(index_curve.unit) if index_curve.unit else None
     dataset.active_index.confidence = index_candidate.confidence
     dataset.active_index.evidence = index_candidate.evidence
     dataset.active_index.datetime_format = index_candidate.datetime_format
@@ -208,7 +208,7 @@ def import_las_with_report(
         for curve_index, item in enumerate(list(las.curves)[1:], start=1):
             raw_mnemonic = str(item.mnemonic)
             mnemonic = clean_mnemonic(raw_mnemonic)
-            unit = clean_display_text(item.unit) if item.unit else ""
+            unit = clean_uom_text(item.unit) if item.unit else ""
             description = clean_display_text(item.descr) if item.descr else ""
             curve_stage_started_ns = perf_counter_ns()
             try:

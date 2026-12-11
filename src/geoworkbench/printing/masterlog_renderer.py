@@ -80,10 +80,10 @@ from geoworkbench.printing.text_rendering import (
     draw_oriented_text,
 )
 from geoworkbench.services.localization import AppLanguage, Localizer
+from geoworkbench.services.curve_point_presentation import uses_curve_point_presentation
 from geoworkbench.services.gas_curve_presentation import (
     GAS_PRINT_POINT_RADIUS_PT,
     select_gas_scatter_samples,
-    uses_gas_point_presentation,
 )
 from geoworkbench.services.report_passport import ReportPassport
 from geoworkbench.services.report_output_transaction import (
@@ -3174,7 +3174,7 @@ def _parameter_symbol_x(
 
 
 def _curve_uses_point_presentation(mnemonic: str, curve: CurveData) -> bool:
-    return uses_gas_point_presentation(
+    return uses_curve_point_presentation(
         (mnemonic, curve.metadata.original_mnemonic, curve.metadata.canonical_mnemonic)
     )
 

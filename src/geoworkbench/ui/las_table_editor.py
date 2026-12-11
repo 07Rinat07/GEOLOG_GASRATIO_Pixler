@@ -47,6 +47,7 @@ from geoworkbench.data.number_format import (
 )
 from geoworkbench.domain.models import CurveData, Dataset, IndexRole, IndexType
 from geoworkbench.project.las_range_editor import LasRangeEditingController, RangeClipboard
+from geoworkbench.services.curve_point_presentation import PRESSURE_OBSERVATION_PREFIX
 from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.services.dataset_selection import DatasetIntervalSelection
 from geoworkbench.services.las_parameter_resolver import LasParameterResolver, ParameterMatch
@@ -217,7 +218,7 @@ class LasTableModel(QAbstractTableModel):
         if not index.isValid() or self.dataset is None or index.column() == 0:
             return flags
         curve = list(self.dataset.curves.values())[index.column() - 1]
-        if not curve.metadata.provenance.startswith("calculation:"):
+        if not curve.metadata.provenance.startswith(("calculation:", PRESSURE_OBSERVATION_PREFIX)):
             flags |= Qt.ItemFlag.ItemIsEditable
         return flags
 
