@@ -48,6 +48,11 @@
 абсолютное давление на первой станции того же прохода MDT. Сверка характеризует короткий
 газовый интервал `MDZ-01`. [PVT, таблица 7](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/3096973184#page=11) · [Протокол MDT 3E](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/330285497)
 
+Локальный прогон расчёта для вкладки «Сверка давления» использует MDT 116 на 1716,99 м `TVD` как опору,
+а MDT 119 на 1735,28 м `TVD` загружает отдельным замером. Разность по привязанному отсчёту
+каротажа 1735,31363 м составила −4,457 кПа. Разницу между двумя глубинами показывает таблица
+сверки. Обе станции относятся к одному проходу MDT. [Протокол MDT 3E, NLOG](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/330285497)
+
 ## Q08-A-01
 
 В `RBMVL` пластовое давление есть у 16 из 30 станций RFT. Три значения отмечены как выходящие
@@ -107,4 +112,5 @@ DST № 3 от 14.05.1982 зарегистрировал газ и конден�
 $env:PYTHONPATH = 'src'
 .\.venv\Scripts\python.exe diagnostics/geomech-github-20261210/nlog-pp/check_nlog_depths.py
 .\.venv\Scripts\python.exe diagnostics/geomech-github-20261210/nlog-pp/run_mdz_pilot.py
+.\.venv\Scripts\python.exe diagnostics/geomech-github-20261210/nlog-pp/mdz-primary/replay_pressure_comparison.py
 ```
