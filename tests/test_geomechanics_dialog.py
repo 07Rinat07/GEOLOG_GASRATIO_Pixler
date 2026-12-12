@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 from PySide6.QtWidgets import QDialog
 
@@ -5,6 +7,8 @@ from geoworkbench.domain.models import Dataset, DatasetKind, DepthDomain
 from geoworkbench.project.geomechanics_controller import GeomechanicsController
 from geoworkbench.project.session import ProjectSession
 from geoworkbench.services.localization import AppLanguage
+from geoworkbench.storage.atomic_json import save_project
+from geoworkbench.storage.project_codec import load_project
 from geoworkbench.ui.geomechanics_dialog import GeomechanicsDialog
 from geoworkbench.ui.main_window import MainWindow
 
@@ -63,6 +67,33 @@ def test_calculation_menu_adds_hydrostatics_to_existing_tablet(qapp, monkeypatch
     assert window.tabs.currentWidget() is window.tablet_view
     window.session.dirty = False
     window.close()
+
+
+def test_hydrostatic_pressure_basis_is_preserved_when_reopening_project(qapp, tmp_path) -> None:
+    session = ProjectSession()
+    dataset = _add_dataset(session)
+    dialog = GeomechanicsDialog(GeomechanicsController(session, dataset), language=AppLanguage.EN)
+    dialog.tabs.setCurrentIndex(1)
+    assert dialog.hydro_basis.currentText() == "Unspecified"
+    assert dialog.hydro_basis.currentData() is None
+    assert dialog.hydro_basis.findData("gauge") >= 0
+    absolute = dialog.hydro_basis.findData("absolute")
+    assert absolute >= 0
+    dialog.hydro_basis.setCurrentIndex(absolute)
+    dialog.hydro_datum.setText("KB")
+    dialog.hydro_reference.setText("0")
+    dialog.hydro_pressure.setText("1")
+    dialog.hydro_density.setText("1000")
+    dialog._calculate()
+    assert dialog.result() == QDialog.DialogCode.Accepted
+
+    path = tmp_path / "hydrostatic-pressure.geolog.json"
+    save_project(session.project, path)
+    restored = next(iter(load_project(path).wells.values())).datasets[dataset.dataset_id]
+    curve = restored.curve_by_mnemonic("GEO_PH")
+    provenance = json.loads(curve.metadata.provenance.split(":", 3)[3])
+    assert provenance["parameters"]["basis"] == "absolute"
+    np.testing.assert_allclose(curve.values, [1.0, 10.80665])
 
 
 def test_pressure_measurements_open_as_unconnected_observed_points(qapp, monkeypatch, tmp_path) -> None:

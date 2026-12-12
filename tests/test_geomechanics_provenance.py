@@ -130,6 +130,26 @@ def test_pressure_points_binding_and_output_shape_are_checked(example):
     assert _status(dataset, "GEO_PH") is Status.CHANGED
 
 
+def test_hydrostatic_provenance_accepts_a_known_pressure_basis_and_legacy_curves(example):
+    dataset, session = example
+    hydro = dataset.curve_by_mnemonic("GEO_PH")
+    assert _status(dataset, "GEO_PH") is Status.CURRENT
+    controller = GeomechanicsController(session, dataset)
+    controller.hydrostatic_pressure(
+        "index:tvd", datum="KB", fluid_density_kg_m3=1000.0,
+        reference_tvd_m=400.0, reference_pressure_mpa=1.0, basis="gauge",
+    )
+    assert _status(dataset, "GEO_PH") is Status.CURRENT
+    prefix, delimiter, payload = hydro.metadata.provenance.partition("{")
+    record = json.loads(delimiter + payload)
+    assert record["parameters"]["basis"] == "gauge"
+    assert hydro.values[1] == 1.0
+
+    record["parameters"]["basis"] = "unrecognized"
+    hydro.metadata = replace(hydro.metadata, provenance=prefix + json.dumps(record))
+    assert _status(dataset, "GEO_PH") is Status.UNVERIFIED
+
+
 def test_changed_states_or_detached_sources_are_distinct_from_invalid_provenance(example):
     dataset, _ = example
     density = dataset.curve_by_mnemonic("RHOB")

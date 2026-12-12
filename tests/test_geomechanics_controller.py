@@ -68,6 +68,18 @@ def test_hydrostatics_uses_explicit_tvd_curve_and_is_distinct_from_pressure_meas
     assert result.mnemonics == ("GEO_PH",) and result.valid_samples == 2
     curve = controller.dataset.curve_by_mnemonic("GEO_PH")
     np.testing.assert_allclose(curve.values, [np.nan, 2.941995, 7.84532])
+    assert "basis" not in json.loads(curve.metadata.provenance.split(":", 3)[3])["parameters"]
+
+
+def test_hydrostatic_pressure_basis_is_checked_before_publishing() -> None:
+    controller, _ = _controller()
+    with pytest.raises(GeomechanicsInputError, match="invalid_hydro_basis"):
+        controller.hydrostatic_pressure(
+            "index:survey", datum="KB", fluid_density_kg_m3=1000.0,
+            reference_tvd_m=0.0, reference_pressure_mpa=1.0, basis="unrecognized",
+        )
+    assert controller.dataset.curve_by_mnemonic("GEO_PH") is None
+    assert not controller.session.dirty
 
 
 def test_no_fallback_from_md_and_time_axis_does_not_mutate_project() -> None:

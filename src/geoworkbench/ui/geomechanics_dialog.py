@@ -64,6 +64,11 @@ class GeomechanicsDialog(QDialog):
         self.hydro_datum = self._entry(hydro, "datum")
         self.hydro_reference = self._entry(hydro, "reference_depth")
         self.hydro_pressure = self._entry(hydro, "reference_pressure")
+        self.hydro_basis = QComboBox()
+        self.hydro_basis.addItem(self._t("hydro_basis_unspecified"))
+        self.hydro_basis.addItem(self._t("hydro_basis_gauge"), "gauge")
+        self.hydro_basis.addItem(self._t("hydro_basis_absolute"), "absolute")
+        hydro.addRow(self._t("hydro_basis"), self.hydro_basis)
         self.hydro_density = self._entry(hydro, "fluid_density")
 
         elastic = self._tab("elastic")
@@ -185,6 +190,7 @@ class GeomechanicsDialog(QDialog):
                         fluid_density_kg_m3=self._nonnegative(self.hydro_density, "fluid_density", positive=True),
                         reference_tvd_m=self._nonnegative(self.hydro_reference, "reference_depth"),
                         reference_pressure_mpa=self._nonnegative(self.hydro_pressure, "reference_pressure"),
+                        basis=self.hydro_basis.currentData(),
                     )
                 case 2:
                     result = self.controller.elastic_moduli(

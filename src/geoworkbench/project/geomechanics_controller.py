@@ -23,6 +23,7 @@ from geoworkbench.project.pressure_observations import (
 from geoworkbench.project.session import ProjectSession
 from geoworkbench.services.curve_point_presentation import PRESSURE_OBSERVATION_PREFIX
 from geoworkbench.services.geomechanics_provenance import (
+    HYDROSTATIC_PRESSURE_PREFIX,
     SURVEY_TVD_MNEMONIC,
     SURVEY_TVD_PREFIX,
     survey_tvd_datum,
@@ -263,24 +264,30 @@ class GeomechanicsController:
         fluid_density_kg_m3: float,
         reference_tvd_m: float,
         reference_pressure_mpa: float,
+        basis: str | None = None,
     ) -> GeomechanicsResult:
         self._require_current_dataset()
         datum = self._datum(datum)
         tvd, tvd_record = self._tvd(tvd_id, datum)
+        parameters: dict[str, object] = {
+            "datum": datum,
+            "fluid_density_kg_m3": fluid_density_kg_m3,
+            "reference_tvd_m": reference_tvd_m,
+            "reference_pressure_mpa": reference_pressure_mpa,
+        }
+        if basis is not None:
+            if not isinstance(basis, str) or basis not in ("absolute", "gauge"):
+                raise GeomechanicsInputError("invalid_hydro_basis")
+            parameters["basis"] = basis
         values = calculate_hydrostatic_pressure(
             tvd, fluid_density_kg_m3=fluid_density_kg_m3, reference_tvd_m=reference_tvd_m,
             reference_pressure_mpa=reference_pressure_mpa,
         )
         return self._publish(
-            "calculation:geomechanics.hydrostatic:1:",
+            HYDROSTATIC_PRESSURE_PREFIX,
             {"GEO_PH": (values, "MPa", "Calculated fluid hydrostatic pressure")},
             {"tvd": tvd_record},
-            {
-                "datum": datum,
-                "fluid_density_kg_m3": fluid_density_kg_m3,
-                "reference_tvd_m": reference_tvd_m,
-                "reference_pressure_mpa": reference_pressure_mpa,
-            },
+            parameters,
         )
 
     def elastic_moduli(

@@ -31,10 +31,11 @@ class GeomechanicsProvenanceStatus(StrEnum):
 
 SURVEY_TVD_MNEMONIC = "TVD_SURVEY"
 SURVEY_TVD_PREFIX = "calculation:survey.minimum-curvature:1:"
+HYDROSTATIC_PRESSURE_PREFIX = "calculation:geomechanics.hydrostatic:1:"
 _NCT_PREFIX = "calculation:nct.linear:v2:"
 _PROFILE_INPUTS = {
     "calculation:geomechanics.sv:1:": ({"GEO_SV": "MPa"}, ("tvd", "bulk_density")),
-    "calculation:geomechanics.hydrostatic:1:": ({"GEO_PH": "MPa"}, ("tvd",)),
+    HYDROSTATIC_PRESSURE_PREFIX: ({"GEO_PH": "MPa"}, ("tvd",)),
     "calculation:geomechanics.dynamic-elastic:1:": (
         {"GEO_EDYN": "GPa", "GEO_GDYN": "GPa", "GEO_KDYN": "GPa", "GEO_NUDYN": "1"},
         ("bulk_density", "compressional", "shear"),
@@ -285,6 +286,9 @@ def _profile_matches(
     _text(active_record["kind"])
     _integer(record["valid_samples"], minimum=1)
     parameters = _object(record["parameters"])
+    if prefix == HYDROSTATIC_PRESSURE_PREFIX and "basis" in parameters:
+        if _text(parameters["basis"]) not in ("absolute", "gauge"):
+            raise ValueError("Invalid pressure basis")
     datum = _text(parameters["datum"]) if "tvd" in roles else ""
     inputs = _object(record["inputs"])
     matches: list[bool] = []
