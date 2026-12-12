@@ -103,7 +103,7 @@ Tablet output supports three modes:
 - **Full range** — the complete wellbore or time series is split into pages automatically;
 - **Custom range** — output between explicitly entered start and end boundaries.
 
-**Units per page** controls how many metres or active time-axis units are placed on each sheet. The default is `50`. Optional page overlap keeps formations and events visible across page boundaries. Track headers, the page range, and `Page N of M` are repeated on every page.
+**Units per page** controls how many metres or active time-axis units are placed on each sheet. New Masterlog A4 settings enable Auto by default; manual intervals are retained per form. Optional page overlap keeps formations and events visible across page boundaries. The curve legend appears on the first graph page and on every horizontal continuation. Subsequent depth pages of a single-width form do not repeat the top legend. If end repetition is enabled, separate legend sheets are appended. The range and page number are printed according to the settings.
 
 PDF and the physical printer produce one multi-page document. PNG, JPEG/JPG, TIFF, BMP, WebP, and SVG exports create numbered files `_page_001`, `_page_002`, and so on. The original on-screen viewport is restored after output.
 
@@ -148,6 +148,10 @@ Without that evidence, REL-03 is not complete.
 Print Center lists visible VALUE flags in the active well, dataset and form, including previously excluded flags. Confirming saves the individual selection in the project as one Undo command. Cancel and preview do not change the project. The overall switch applies only to the current print job and preserves the individual selection. Preview, PDF and printer use the same selection. Screen visibility and source values are unchanged. Time/XY/WITS flags and physical printer acceptance remain open.
 
 ## Masterlog printing at 100%
+
+On fixed-size media in Fit and 100% modes, a tall first-page-only passport may move to a separate cover sheet. This happens when the passport leaves no room for the legend and graph in the planned layout but sufficient space exists without it. The cover counts in page numbering, contains no depth interval and does not replace the first graph page. This transfer does not apply to passports on every page or roll media. If the legend itself is too tall for the graph at 100%, choose taller media or Fit; automatic pagination of such legend rows is not implemented yet.
+
+100% fixes physical column width, not a verified vertical 1:N scale. The tablet passport scale field is printed as “Not fixed”. PDF verification does not replace physical printer acceptance.
 
 Column widths retain their physical size while graph height comes from the printable page. The screen window height must not crop graphs. The header uses the authored font sizes; the automatic tablet tab title is omitted. Check graphs on every page, including continuations. Report table borders must remain entirely inside the margins.
 
