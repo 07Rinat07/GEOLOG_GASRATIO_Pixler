@@ -7,8 +7,9 @@
 ## Инклинометрия и глубины
 
 Траектории пересчитаны методом минимальной кривизны от первой опубликованной станции.
-В последнем столбце показана разность между пересчитанной вертикальной глубиной вниз от
-NAP и `TVD_SS` в PSNS на `MD` замеров давления. [Тематические данные NLOG, выпуск 09.2026](https://www.nlog.nl/sites/default/files/2026-09/thematische_data_boringen.zip) · [PSNS, редакция 02.2021](https://www.nlog.nl/en/pressure-southern-north-sea-psns-database)
+В последнем столбце приведена разность между пересчитанной `TV_DEPTH_NAP` и `TVD_SS` в PSNS
+на `MD` замеров давления. В морских скважинах NLOG отсчитывает `TV_DEPTH_NAP` вниз от MSL.
+[Тематические данные NLOG, выпуск 09.2026](https://www.nlog.nl/sites/default/files/2026-09/thematische_data_boringen.zip) · [Пояснение к полю глубины](https://openwelldata.org/collections/nlog-v15/) · [PSNS, редакция 02.2021](https://www.nlog.nl/en/pressure-southern-north-sea-psns-database)
 
 | Скважина | Станции инклинометрии | Максимальное расхождение на станциях, м | Разность глубин замеров, м |
 |---|---:|---:|---:|
@@ -48,9 +49,11 @@ NAP и `TVD_SS` в PSNS на `MD` замеров давления. [Темати
 значения PSNS в psia. [Апрельская сводка RFT](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/395973342) · [Майская сводка RFT](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/395973341) · [PSNS, WFT 14675–14704](https://www.nlog.nl/en/pressure-southern-north-sea-psns-database)
 
 В `RBMVL` каждый из проверенных исходных проходов плотностного и акустического каротажа
-содержит пригодные значения `RHOB` или `DT` по всем 431 отсчётам. Исходные LAS и сводки
-RFT указывают `RT` +38 м от MSL, в реестре указано +36 м. Разность требует сверки перед
-совместной привязкой. [Карточка Q08-A-01](https://www.nlog.nl/nlog-mapviewer/brh/106526486) · [Плотностной LAS](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/logdocument/558519647) · [Акустический LAS](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/logdocument/558519653)
+содержит значения `RHOB` или `DT` по всем 431 отсчётам. Буровой отчёт за 15–21 марта указывает
+исходную отметку `RT` +36 м от MSL. После спуска обсадной колонны 13⅜ дюйма стол подняли
+на 2 м. В сводном геологическом каротаже глубины привязаны к новой отметке `RT` +38 м.
+Та же отметка указана в исходных LAS и RFT. Для совместной привязки остаётся проверить,
+к какой отметке отнесена ось `MD` опубликованной инклинометрии. [Ранний буровой отчёт, с. 2](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/877101150#page=2) · [Сводный геологический каротаж](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/146644534) · [Плотностной LAS](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/logdocument/558519647) · [Акустический LAS](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/logdocument/558519653)
 
 DST № 3 от 14.05.1982 зарегистрировал газ и конденсат. Манометр установлен на 1731 м `MD RKB`,
 перфорация открыта на 1735,5–1753,5 м `MD` в `RBMVL`. В трёх циклах закрытия первичный отчёт
