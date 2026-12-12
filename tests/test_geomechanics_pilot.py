@@ -111,7 +111,7 @@ def test_project_loader_repairs_only_known_legacy_slowness_unit_corruption(tmp_p
 
 
 def test_pilot_menu_switches_local_report_without_changing_active_dataset(
-    qapp, monkeypatch
+    qapp, monkeypatch, tmp_path,
 ) -> None:
     window = MainWindow()
     dataset = import_las(_SAMPLES / "pilot.synthetic.las", kind=DatasetKind.GIS)
@@ -122,9 +122,15 @@ def test_pilot_menu_switches_local_report_without_changing_active_dataset(
         tvd_id, datum="RKB", basis="gauge", fluid_density_kg_m3=1000.0,
         reference_tvd_m=1002.0, reference_pressure_mpa=10.0,
     )
-    controller.import_formation_pressure(
-        _SAMPLES / "formation-pressure.synthetic.csv", tvd_id, datum="RKB", maximum_offset_m=0,
+    pressure_path = tmp_path / "partitioned.csv"
+    pressure_path.write_text(
+        "tvd_m,datum,pressure,unit,method,date,formation,phase,quality,source,basis,role,test_group\n"
+        "1001,RKB,10.2,MPa,MDT,2026-01-01,Shale,water,accepted,Demo MDT 01,gauge,,\n"
+        "1002,RKB,10,MPa,MDT,2026-01-01,Shale,water,accepted,Reference,gauge,calibration,Run 1\n"
+        "1003,RKB,10.5,MPa,RFT,2026-01-02,Shale,water,accepted,Evaluation,gauge,evaluation,Run 2\n",
+        encoding="utf-8",
     )
+    controller.import_formation_pressure(pressure_path, tvd_id, datum="RKB", maximum_offset_m=0)
     time_log = Dataset("time-log", "Time series", DatasetKind.GTI, DepthDomain.TIME, np.arange(4.0))
     window.session.add_dataset(time_log)
     window.session.dirty = False
@@ -142,11 +148,15 @@ def test_pilot_menu_switches_local_report_without_changing_active_dataset(
         )
         assert table.item(0, 1).data(Qt.ItemDataRole.UserRole) == "present"
         assert pressure.editTriggers() == QAbstractItemView.EditTrigger.NoEditTriggers
-        assert pressure.rowCount() == 2
+        assert pressure.rowCount() == 3
         assert pressure.item(0, 0).text() == "MDT"
         assert "Demo MDT 01" in pressure.item(0, 0).toolTip()
         assert pressure.item(0, 5).text() == ""
-        assert pressure.item(1, 5).data(Qt.ItemDataRole.UserRole) == pytest.approx(0.49019335)
+        assert pressure.item(2, 5).data(Qt.ItemDataRole.UserRole) == pytest.approx(0.49019335)
+        dialog.evaluation_only.setChecked(True)
+        assert pressure.rowCount() == 1
+        assert "Run 2" in pressure.item(0, 0).toolTip()
+        assert pressure.item(0, 5).data(Qt.ItemDataRole.UserRole) == pytest.approx(0.49019335)
         dialog.dataset_selector.setCurrentIndex(dialog.dataset_selector.findData(time_log.dataset_id))
         assert pressure.rowCount() == 0
         return dialog.result()

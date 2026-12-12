@@ -87,6 +87,25 @@ def test_load_utf8_csv_and_align_observations_in_original_dataset_row_order(tmp_
     assert aligned.observation.formation == "Пласт, II"
     assert aligned.observation.basis == "gauge"
     assert aligned.observation.date == "2026-01-16"
+    assert aligned.observation.role == "unspecified"
+    assert aligned.observation.test_group == ""
+
+
+def test_declared_roles_require_test_groups_and_do_not_change_duplicate_identity(tmp_path) -> None:
+    path = tmp_path / "measurements.csv"
+    header = (*_HEADER, "role", "test_group")
+    (row,) = load_pressure_observations(_write(path, (*_ROW, " Evaluation ", " MDT pass 2 "), header=header))
+    assert row.role == "evaluation"
+    assert row.test_group == "MDT pass 2"
+
+    with pytest.raises(PressureObservationError, match="test_group"):
+        load_pressure_observations(_write(path, (*_ROW, "calibration", ""), header=header))
+    with pytest.raises(PressureObservationError, match="role"):
+        load_pressure_observations(_write(path, (*_ROW, "holdout", "MDT pass 2"), header=header))
+    with pytest.raises(PressureObservationError, match="Повторяющийся"):
+        load_pressure_observations(_write(
+            path, (*_ROW, "calibration", "A"), (*_ROW, "evaluation", "B"), header=header,
+        ))
 
 
 @pytest.mark.parametrize(
