@@ -1,12 +1,14 @@
 # User guide
 
-DIGITAL DIGITAL GEOLOG GASRATIO&PIXLER is an editor for drilling, mud-logging, LAS, and GeoScape2/GS2 data.
+DIGITAL GEOLOG GASRATIO&PIXLER is an editor for drilling, mud-logging, LAS, and GeoScape2/GS2 data.
 
 ## Implemented features and planned stages
 
 Reports already support author conclusions, summaries, remarks and text callouts/arrows.
-The vector author symbol catalog still needs editor and persistence integration.
-Click-to-add value flags, including WITS, with independent print selection are planned.
+Built-in catalog symbols can be inserted into the tablet and saved with the project.
+Value flags are available on depth and time graphs; PDF proof supports gas channel
+and MD selection. Direct clicks on PDF curves and XY/WITS extensions remain separate
+stages. [Annotations and flags](ANNOTATIONS.md).
 Universal formats and petrophysics will be implemented in stages; full LAS 3.x support
 and DLIS/LIS79/SEG-Y binary previews are not yet claimed. `quick_pp` is an evaluation
 candidate, not an installed dependency. See the [canonical project plan](../PROJECT_PLAN.md)
