@@ -2,7 +2,9 @@ from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
+import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QAbstractItemView
 
 from geoworkbench.data.las_adapter import import_las
 from geoworkbench.domain.models import Dataset, DatasetKind, DepthDomain
@@ -114,6 +116,15 @@ def test_pilot_menu_switches_local_report_without_changing_active_dataset(
     window = MainWindow()
     dataset = import_las(_SAMPLES / "pilot.synthetic.las", kind=DatasetKind.GIS)
     window.session.add_dataset(dataset)
+    controller = GeomechanicsController(window.session, dataset)
+    tvd_id = next(iter(tvd_sources(dataset)))
+    controller.hydrostatic_pressure(
+        tvd_id, datum="RKB", basis="gauge", fluid_density_kg_m3=1000.0,
+        reference_tvd_m=1002.0, reference_pressure_mpa=10.0,
+    )
+    controller.import_formation_pressure(
+        _SAMPLES / "formation-pressure.synthetic.csv", tvd_id, datum="RKB", maximum_offset_m=0,
+    )
     time_log = Dataset("time-log", "Time series", DatasetKind.GTI, DepthDomain.TIME, np.arange(4.0))
     window.session.add_dataset(time_log)
     window.session.dirty = False
@@ -123,10 +134,21 @@ def test_pilot_menu_switches_local_report_without_changing_active_dataset(
         assert dialog.dataset_selector.currentData() == time_log.dataset_id
         assert table.item(0, 0).data(Qt.ItemDataRole.UserRole) == "depth"
         assert table.item(0, 1).data(Qt.ItemDataRole.UserRole) == "missing"
+        dialog.tabs.setCurrentWidget(dialog.pressure_page)
+        pressure = dialog.pressure_table
+        assert pressure.rowCount() == 0
         dialog.dataset_selector.setCurrentIndex(
             dialog.dataset_selector.findData(dataset.dataset_id)
         )
         assert table.item(0, 1).data(Qt.ItemDataRole.UserRole) == "present"
+        assert pressure.editTriggers() == QAbstractItemView.EditTrigger.NoEditTriggers
+        assert pressure.rowCount() == 2
+        assert pressure.item(0, 0).text() == "MDT"
+        assert "Demo MDT 01" in pressure.item(0, 0).toolTip()
+        assert pressure.item(0, 5).text() == ""
+        assert pressure.item(1, 5).data(Qt.ItemDataRole.UserRole) == pytest.approx(0.49019335)
+        dialog.dataset_selector.setCurrentIndex(dialog.dataset_selector.findData(time_log.dataset_id))
+        assert pressure.rowCount() == 0
         return dialog.result()
 
     monkeypatch.setattr(GeomechanicsPilotDialog, "exec", show)

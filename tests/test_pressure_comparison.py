@@ -1,0 +1,172 @@
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from geoworkbench.domain.models import Dataset, DatasetIndex, DatasetKind, DepthDomain, IndexRole, IndexType
+from geoworkbench.project.curve_editing_controller import CurveEditingController
+from geoworkbench.project.geomechanics_controller import GeomechanicsController
+from geoworkbench.project.pressure_comparison import compare_hydrostatic_pressure
+from geoworkbench.project.session import ProjectSession
+from geoworkbench.storage.atomic_json import save_project
+from geoworkbench.storage.project_codec import load_project
+
+
+@pytest.fixture
+def controller() -> GeomechanicsController:
+    dataset = Dataset(
+        "pressure-test", "Geomechanics pressures", DatasetKind.GIS, DepthDomain.MD,
+        np.array([1007.0, 1012.0, 1017.0, 1022.0]),
+    )
+    dataset.add_index(DatasetIndex(
+        "survey", "TVD", IndexType.TVD, IndexRole.DEPTH, "ft", np.array([990.0, 995.0, 1000.0, 1005.0]) / 0.3048,
+    ))
+    session = ProjectSession()
+    session.add_dataset(dataset)
+    return GeomechanicsController(session, dataset)
+
+
+def _hydrostatic(
+    controller: GeomechanicsController,
+    *,
+    basis: str | None = "absolute",
+    datum: str = "RKB",
+    tvd_source: str = "index:survey",
+) -> None:
+    controller.hydrostatic_pressure(
+        tvd_source, datum=datum, basis=basis, fluid_density_kg_m3=1000.0,
+        reference_tvd_m=1000.0, reference_pressure_mpa=8.0,
+    )
+
+
+def _import_observations(
+    controller: GeomechanicsController, path: Path, *, tvd_source: str = "index:survey",
+) -> None:
+    path.write_text(
+        "tvd_m,datum,pressure,unit,method,date,formation,phase,quality,source,basis\n"
+        "990,RKB,7000,kPa,MDT,2026-01-01,Sand,water,accepted,Above reference,absolute\n"
+        "1000.03,RKB,81,bar,MDT,2026-01-01,Sand,water,accepted,MDT probe,absolute\n"
+        "1005,RKB,79.9,bar,RFT,2026-01-01,Sand,water,accepted,RFT probe,absolute\n"
+        "1000,RKB,8000,kPa,DST,2026-01-01,Sand,water,accepted,DST interval,absolute\n"
+        "1000,RKB,90,bar,RFT,2026-01-01,Sand,water,questionable,Questionable,absolute\n"
+        "1030,RKB,90,bar,MDT,2026-01-01,Sand,water,rejected,Rejected,absolute\n",
+        encoding="utf-8",
+    )
+    controller.import_formation_pressure(path, tvd_source, datum="RKB", maximum_offset_m=0.05)
+
+
+@pytest.mark.parametrize("use_tvd_curve", [False, True])
+def test_reports_tied_samples_and_roundtrips_without_editing_project(
+    controller, tmp_path, use_tvd_curve,
+) -> None:
+    session = controller.session
+    dataset = controller.dataset
+    tvd_source = "index:survey"
+    if use_tvd_curve:
+        values = dataset.indexes["survey"].values.copy()
+        curve = dataset.upsert_curve("TVD", values, unit="ft")
+        tvd_source = f"curve:{curve.metadata.curve_id}"
+    _hydrostatic(controller, datum="rkb", tvd_source=tvd_source)
+    _import_observations(controller, tmp_path / "pressures.csv", tvd_source=tvd_source)
+    original = {curve_id: curve.values.copy() for curve_id, curve in dataset.curves.items()}
+    session.dirty = False
+
+    result = compare_hydrostatic_pressure(dataset)
+
+    assert result.status.value == "ready"
+    assert result.basis == "absolute"
+    assert result.datum.casefold() == "rkb"
+    assert result.reference_tvd_m == 1000.0
+    rows = {row.observation.source: row for row in result.rows}
+    assert len(result.rows) == len(rows) == 4
+    assert set(rows) == {"Above reference", "MDT probe", "RFT probe", "DST interval"}
+    above = rows["Above reference"]
+    assert above.profile_tvd_m == pytest.approx(990.0)
+    assert above.observed_mpa == pytest.approx(7.0)
+    assert above.calculated_mpa is None and above.residual_mpa is None
+    mdt = rows["MDT probe"]
+    assert mdt.observation.tvd_m == 1000.03
+    assert mdt.profile_tvd_m == pytest.approx(1000.0)
+    assert mdt.observed_mpa == pytest.approx(8.1)
+    assert mdt.calculated_mpa == pytest.approx(8.0)
+    assert mdt.residual_mpa == pytest.approx(0.1)
+    assert rows["DST interval"].profile_tvd_m == mdt.profile_tvd_m
+    assert rows["DST interval"].residual_mpa == pytest.approx(0.0)
+    assert rows["RFT probe"].calculated_mpa == pytest.approx(8.04903325)
+    assert rows["RFT probe"].residual_mpa == pytest.approx(7.99 - 8.04903325)
+    assert not session.dirty
+    assert dataset.curves.keys() == original.keys()
+    for curve_id, values in original.items():
+        np.testing.assert_array_equal(dataset.curves[curve_id].values, values)
+
+    project_path = tmp_path / "pressure-test.geolog.json"
+    save_project(session.project, project_path)
+    restored = next(iter(load_project(project_path).wells.values())).datasets[dataset.dataset_id]
+    assert compare_hydrostatic_pressure(restored) == result
+
+
+@pytest.mark.parametrize(("basis", "status"), [(None, "basis_unspecified"), ("gauge", "basis_mismatch")])
+def test_stops_when_pressure_bases_cannot_be_compared(controller, tmp_path, basis, status) -> None:
+    _hydrostatic(controller, basis=basis)
+    _import_observations(controller, tmp_path / "pressures.csv")
+    result = compare_hydrostatic_pressure(controller.dataset)
+    assert result.status.value == status
+    assert result.rows == ()
+
+
+@pytest.mark.parametrize("same_datum", [False, True])
+def test_requires_matching_datum_and_tvd_source(controller, tmp_path, same_datum) -> None:
+    # A numerically identical TVD index remains a distinct source.
+    if same_datum:
+        index = controller.dataset.indexes["survey"]
+        controller.dataset.add_index(replace(index, index_id="other-survey", mnemonic="OTHER_TVD"))
+        _hydrostatic(controller, tvd_source="index:other-survey")
+    else:
+        _hydrostatic(controller, datum="MSL")
+    _import_observations(controller, tmp_path / "pressures.csv")
+
+    result = compare_hydrostatic_pressure(controller.dataset)
+    assert result.status.value == "depth_mismatch"
+    assert result.rows == ()
+
+
+def test_reports_missing_reference_and_missing_measurements(controller) -> None:
+    assert compare_hydrostatic_pressure(None).status.value == "profile_missing"
+    assert compare_hydrostatic_pressure(controller.dataset).status.value == "profile_missing"
+    _hydrostatic(controller)
+    assert compare_hydrostatic_pressure(controller.dataset).status.value == "observations_missing"
+
+
+def test_rejects_manually_edited_reference(controller, tmp_path) -> None:
+    _hydrostatic(controller)
+    _import_observations(controller, tmp_path / "pressures.csv")
+    curve = controller.dataset.curve_by_mnemonic("GEO_PH")
+    assert curve is not None
+    CurveEditingController(controller.session).edit_curve(
+        curve.metadata.curve_id, np.array([2], dtype=np.int64), np.array([20.0]),
+    )
+
+    result = compare_hydrostatic_pressure(controller.dataset)
+    assert result.status.value == "profile_unverified"
+    assert result.rows == ()
+
+
+@pytest.mark.parametrize("duplicate_method", [False, True])
+def test_rejects_tampered_or_ambiguous_observed_curve(controller, tmp_path, duplicate_method) -> None:
+    _hydrostatic(controller)
+    _import_observations(controller, tmp_path / "pressures.csv")
+    dataset = controller.dataset
+    curve = dataset.curve_by_mnemonic("GEO_POBS_MDT")
+    assert curve is not None
+    if duplicate_method:
+        copy = dataset.upsert_curve(
+            "ALIAS", curve.values.copy(), unit="MPa", provenance=curve.metadata.provenance,
+        )
+        copy.metadata = replace(copy.metadata, canonical_mnemonic="GEO_POBS_MDT")
+    else:
+        curve.values[2] = 20.0
+
+    result = compare_hydrostatic_pressure(dataset)
+    assert result.status.value == "observations_unverified"
+    assert result.rows == ()
