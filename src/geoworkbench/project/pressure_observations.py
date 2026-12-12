@@ -32,6 +32,7 @@ _COLUMNS = (
     "source",
     "basis",
 )
+_OPTIONAL_COLUMNS = ("role", "test_group")
 _DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _ROUNDING_TOLERANCE_M = 1e-9
@@ -41,10 +42,12 @@ class PressureObservationError(ValueError):
     """Pressure measurements cannot be parsed or tied to the confirmed TVD axis."""
 
 
-def _text(value: str, field: str) -> str:
+def _text(value: str, field: str, *, allow_empty: bool = False) -> str:
     if not isinstance(value, str):
         raise PressureObservationError(f"Поле {field} должно быть текстом")
     cleaned = value.strip()
+    if allow_empty and not cleaned:
+        return ""
     if not cleaned or len(cleaned) > _MAX_TEXT_LENGTH or not cleaned.isprintable():
         raise PressureObservationError(f"Некорректное текстовое поле {field}")
     return cleaned
@@ -99,6 +102,8 @@ class PressureObservation:
     quality: str
     source: str
     basis: str
+    role: str = "unspecified"
+    test_group: str = ""
 
     def __post_init__(self) -> None:
         for field in (
@@ -113,6 +118,7 @@ class PressureObservation:
             "basis",
         ):
             object.__setattr__(self, field, _text(getattr(self, field), field))
+        object.__setattr__(self, "role", _text(self.role, "role", allow_empty=True) or "unspecified")
         for field in ("tvd_m", "pressure"):
             object.__setattr__(self, field, _nonnegative(getattr(self, field), field))
         for field, allowed in (
@@ -120,12 +126,17 @@ class PressureObservation:
             ("phase", {"water", "oil", "gas", "unknown"}),
             ("quality", {"accepted", "questionable", "rejected"}),
             ("basis", {"gauge", "absolute"}),
+            ("role", {"unspecified", "calibration", "evaluation"}),
         ):
             text = getattr(self, field)
             normalized = text.upper() if field == "method" else text.casefold()
             if normalized not in allowed:
                 raise PressureObservationError(f"Недопустимое значение поля {field}")
             object.__setattr__(self, field, normalized)
+        object.__setattr__(
+            self, "test_group",
+            _text(self.test_group, "test_group", allow_empty=self.role == "unspecified"),
+        )
         _validate_date(self.date)
         _to_mpa(self.pressure, self.unit)
 
@@ -151,7 +162,10 @@ def _measurement_key(observation: PressureObservation) -> tuple[object, ...]:
 
 
 def _pressure_csv_rows(
-    path: Path, columns: tuple[str, ...]
+    path: Path,
+    columns: tuple[str, ...],
+    *,
+    optional_columns: tuple[str, ...] = (),
 ) -> Iterator[tuple[int, dict[str, str]]]:
     """Read the bounded CSV grammar shared by the pressure measurement imports."""
     try:
@@ -172,7 +186,9 @@ def _pressure_csv_rows(
     count = 0
     try:
         header = next(reader, [])
-        if len(header) != len(columns) or set(header) != set(columns):
+        names = set(header)
+        required = set(columns)
+        if len(header) != len(names) or not required <= names <= required.union(optional_columns):
             raise PressureObservationError("CSV замеров давления содержит неверные столбцы")
         for row in reader:
             if not row:
@@ -197,7 +213,7 @@ def load_pressure_observations(path: Path) -> tuple[PressureObservation, ...]:
     """Read the complete validated CSV batch without altering the dataset."""
     observations: list[PressureObservation] = []
     keys: set[tuple[object, ...]] = set()
-    for line, values in _pressure_csv_rows(path, _COLUMNS):
+    for line, values in _pressure_csv_rows(path, _COLUMNS, optional_columns=_OPTIONAL_COLUMNS):
         try:
             observation = PressureObservation(
                 tvd_m=_parse_number(values["tvd_m"], "tvd_m"),
@@ -211,6 +227,8 @@ def load_pressure_observations(path: Path) -> tuple[PressureObservation, ...]:
                 quality=values["quality"],
                 source=values["source"],
                 basis=values["basis"],
+                role=values.get("role", "unspecified"),
+                test_group=values.get("test_group", ""),
             )
             if observations and observation.basis != observations[0].basis:
                 raise PressureObservationError(

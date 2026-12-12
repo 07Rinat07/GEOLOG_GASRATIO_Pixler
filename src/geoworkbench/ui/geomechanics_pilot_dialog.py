@@ -5,6 +5,7 @@ from html import escape
 from PySide6.QtCore import QLocale, QSize, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -20,7 +21,12 @@ from PySide6.QtWidgets import (
 
 from geoworkbench.domain.models import Dataset, Well
 from geoworkbench.project.geomechanics_pilot import assess_geomechanics_pilot
-from geoworkbench.project.pressure_comparison import compare_hydrostatic_pressure
+from geoworkbench.project.pressure_comparison import (
+    PressureComparisonStatus,
+    PressureEvaluationStatus,
+    compare_hydrostatic_pressure,
+    evaluate_hydrostatic_pressure,
+)
 from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.ui.window_geometry import fit_window_to_screen
 
@@ -71,6 +77,9 @@ class GeomechanicsPilotDialog(QDialog):
 
         self.pressure_page = QWidget()
         pressure_layout = QVBoxLayout(self.pressure_page)
+        self.evaluation_only = QCheckBox(self._t("evaluation_only"))
+        self.evaluation_only.toggled.connect(self._show_pressure_comparison)
+        pressure_layout.addWidget(self.evaluation_only)
         self.pressure_status = QLabel()
         self.pressure_status.setWordWrap(True)
         self.pressure_status.setTextFormat(Qt.TextFormat.PlainText)
@@ -140,18 +149,25 @@ class GeomechanicsPilotDialog(QDialog):
             return
         selected = self.well.datasets.get(self.dataset_selector.currentData())
         comparison = compare_hydrostatic_pressure(selected)
-        covered = sum(row.calculated_mpa is not None for row in comparison.rows)
+        rows = comparison.rows
+        message = f"comparison_{comparison.status.value}"
+        if self.evaluation_only.isChecked() and comparison.status is PressureComparisonStatus.READY:
+            evaluation = evaluate_hydrostatic_pressure(comparison)
+            rows = evaluation.rows
+            if evaluation.status is not PressureEvaluationStatus.READY:
+                message = f"evaluation_{evaluation.status.value}"
+        covered = sum(row.calculated_mpa is not None for row in rows)
         anchor = comparison.reference_tvd_m
         self.pressure_status.setText(self._t(
-            f"comparison_{comparison.status.value}",
+            message,
             covered=covered,
-            total=len(comparison.rows),
+            total=len(rows),
             datum=comparison.datum or "—",
             basis=self._t(f"comparison_basis_{comparison.basis}") if comparison.basis else "—",
             anchor="—" if anchor is None else self.number_locale.toString(anchor, "f", 3),
         ))
-        self.pressure_table.setRowCount(len(comparison.rows))
-        for index, row in enumerate(comparison.rows):
+        self.pressure_table.setRowCount(len(rows))
+        for index, row in enumerate(rows):
             observation = row.observation
             method = QTableWidgetItem(observation.method)
             method.setToolTip(self._t(
@@ -160,6 +176,8 @@ class GeomechanicsPilotDialog(QDialog):
                 phase=self._t(f"comparison_phase_{observation.phase}"),
                 date=escape(observation.date),
                 source=escape(observation.source),
+                role=self._t(f"evaluation_role_{observation.role}"),
+                group=escape(observation.test_group) or "—",
             ))
             self.pressure_table.setItem(index, 0, method)
             for column, value in enumerate((

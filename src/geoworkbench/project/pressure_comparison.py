@@ -34,6 +34,15 @@ class PressureComparisonStatus(StrEnum):
     READY = "ready"
 
 
+class PressureEvaluationStatus(StrEnum):
+    COMPARISON_UNAVAILABLE = "comparison_unavailable"
+    CALIBRATION_MISSING = "calibration_missing"
+    CALIBRATION_AMBIGUOUS = "calibration_ambiguous"
+    PHASE_UNKNOWN = "phase_unknown"
+    EVALUATION_MISSING = "evaluation_missing"
+    READY = "ready"
+
+
 @dataclass(frozen=True, slots=True)
 class PressureComparisonRow:
     observation: PressureObservation
@@ -54,6 +63,13 @@ class PressureComparison:
     datum: str | None = None
     basis: str | None = None
     reference_tvd_m: float | None = None
+    rows: tuple[PressureComparisonRow, ...] = ()
+    reference_pressure_mpa: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PressureEvaluation:
+    status: PressureEvaluationStatus
     rows: tuple[PressureComparisonRow, ...] = ()
 
 
@@ -181,11 +197,12 @@ def compare_hydrostatic_pressure(dataset: Dataset | None) -> PressureComparison:
         return PressureComparison(status.OBSERVATIONS_UNVERIFIED)
     try:
         reference_tvd = _number(parameters["reference_tvd_m"])
+        reference_pressure = _number(parameters["reference_pressure_mpa"])
         expected = calculate_hydrostatic_pressure(
             [row.profile_tvd_m for row in rows],
             fluid_density_kg_m3=_number(parameters["fluid_density_kg_m3"]),
             reference_tvd_m=reference_tvd,
-            reference_pressure_mpa=_number(parameters["reference_pressure_mpa"]),
+            reference_pressure_mpa=reference_pressure,
         )
     except (KeyError, TypeError, ValueError, OverflowError):
         return PressureComparison(status.PROFILE_UNVERIFIED)
@@ -195,4 +212,46 @@ def compare_hydrostatic_pressure(dataset: Dataset | None) -> PressureComparison:
     # GEO_PH can be edited as a curve, even when its source record is still current.
     if not np.array_equal(saved, expected, equal_nan=True):
         return PressureComparison(status.PROFILE_UNVERIFIED)
-    return PressureComparison(status.READY, datum, basis, reference_tvd, rows)
+    return PressureComparison(status.READY, datum, basis, reference_tvd, rows, reference_pressure)
+
+
+def evaluate_hydrostatic_pressure(comparison: PressureComparison) -> PressureEvaluation:
+    """Select declared evaluation points from a separate test group in the anchor's fluid zone."""
+    status = PressureEvaluationStatus
+    reference_tvd = comparison.reference_tvd_m
+    reference_pressure = comparison.reference_pressure_mpa
+    if (
+        comparison.status is not PressureComparisonStatus.READY
+        or reference_tvd is None
+        or reference_pressure is None
+    ):
+        return PressureEvaluation(status.COMPARISON_UNAVAILABLE)
+
+    calibration_rows = [row for row in comparison.rows if row.observation.role == "calibration"]
+    anchors = [
+        row for row in calibration_rows
+        if isclose(row.observed_mpa, reference_pressure, rel_tol=0.0, abs_tol=1e-9)
+        and any(
+            isclose(depth, reference_tvd, rel_tol=0.0, abs_tol=_TIE_TOLERANCE_M)
+            for depth in (row.observation.tvd_m, row.profile_tvd_m)
+        )
+    ]
+    if not anchors:
+        return PressureEvaluation(status.CALIBRATION_MISSING)
+    if len(anchors) != 1:
+        return PressureEvaluation(status.CALIBRATION_AMBIGUOUS)
+    anchor = anchors[0].observation
+    if anchor.phase == "unknown":
+        return PressureEvaluation(status.PHASE_UNKNOWN)
+
+    calibration_groups = {row.observation.test_group.casefold() for row in calibration_rows}
+    rows = tuple(
+        row for row in comparison.rows
+        if row.observation.role == "evaluation"
+        and row.observation.test_group.casefold() not in calibration_groups
+        and row.observation.formation.casefold() == anchor.formation.casefold()
+        and row.observation.phase == anchor.phase
+    )
+    if not rows:
+        return PressureEvaluation(status.EVALUATION_MISSING)
+    return PressureEvaluation(status.READY, rows)

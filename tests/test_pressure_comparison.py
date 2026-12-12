@@ -1,4 +1,5 @@
 from dataclasses import replace
+import json
 from pathlib import Path
 
 import numpy as np
@@ -7,8 +8,13 @@ import pytest
 from geoworkbench.domain.models import Dataset, DatasetIndex, DatasetKind, DepthDomain, IndexRole, IndexType
 from geoworkbench.project.curve_editing_controller import CurveEditingController
 from geoworkbench.project.geomechanics_controller import GeomechanicsController
-from geoworkbench.project.pressure_comparison import compare_hydrostatic_pressure
+from geoworkbench.project.pressure_comparison import (
+    PressureEvaluationStatus,
+    compare_hydrostatic_pressure,
+    evaluate_hydrostatic_pressure,
+)
 from geoworkbench.project.session import ProjectSession
+from geoworkbench.services.curve_point_presentation import PRESSURE_OBSERVATION_PREFIX
 from geoworkbench.storage.atomic_json import save_project
 from geoworkbench.storage.project_codec import load_project
 
@@ -136,6 +142,62 @@ def test_reports_missing_reference_and_missing_measurements(controller) -> None:
     assert compare_hydrostatic_pressure(controller.dataset).status.value == "profile_missing"
     _hydrostatic(controller)
     assert compare_hydrostatic_pressure(controller.dataset).status.value == "observations_missing"
+
+
+def test_legacy_observation_provenance_has_no_evaluation_assignment(controller, tmp_path) -> None:
+    _hydrostatic(controller)
+    _import_observations(controller, tmp_path / "pressures.csv")
+    for curve in controller.dataset.curves.values():
+        provenance = curve.metadata.provenance
+        if not provenance.startswith(PRESSURE_OBSERVATION_PREFIX):
+            continue
+        prefix, separator, record_json = provenance.partition("{")
+        record = json.loads(separator + record_json)
+        for line in record["inputs"]["measurements"]:
+            line["observation"].pop("role")
+            line["observation"].pop("test_group")
+        curve.metadata = replace(curve.metadata, provenance=prefix + json.dumps(record))
+
+    result = compare_hydrostatic_pressure(controller.dataset)
+    assert result.status.value == "ready"
+    assert len(result.rows) == 4
+    assert all(row.observation.role == "unspecified" for row in result.rows)
+    assert evaluate_hydrostatic_pressure(result).status is PressureEvaluationStatus.CALIBRATION_MISSING
+
+
+def test_evaluation_keeps_a_separate_group_even_at_the_anchor_depth(controller, tmp_path) -> None:
+    _hydrostatic(controller)
+    path = tmp_path / "partitioned.csv"
+    path.write_text(
+        "tvd_m,datum,pressure,unit,method,date,formation,phase,quality,source,basis,role,test_group\n"
+        "1000,RKB,80,bar,MDT,2026-01-01,Sand,water,accepted,Reference,absolute,calibration,Run A\n"
+        "1005,RKB,81,bar,MDT,2026-01-01,Sand,water,accepted,Same run,absolute,evaluation,run a\n"
+        "1005,RKB,81,bar,RFT,2026-01-02,Shale,water,accepted,Other rock,absolute,evaluation,Run B\n"
+        "1000,RKB,81,bar,RFT,2026-01-02,Sand,water,accepted,Repeat,absolute,evaluation,Run B\n"
+        "1005,RKB,81,bar,DST,2026-01-02,Sand,oil,accepted,Other fluid,absolute,evaluation,Run C\n",
+        encoding="utf-8",
+    )
+    controller.import_formation_pressure(path, "index:survey", datum="RKB", maximum_offset_m=0)
+    session = controller.session
+    project_path = tmp_path / "partitioned.geolog.json"
+    save_project(session.project, project_path)
+    restored = next(iter(load_project(project_path).wells.values())).datasets[controller.dataset.dataset_id]
+    comparison = compare_hydrostatic_pressure(restored)
+    result = evaluate_hydrostatic_pressure(comparison)
+
+    assert result.status is PressureEvaluationStatus.READY
+    (control,) = result.rows
+    assert control.observation.source == "Repeat"
+    assert control.residual_mpa == pytest.approx(0.1)
+
+    assert evaluate_hydrostatic_pressure(replace(comparison, reference_pressure_mpa=8.2)).status is (
+        PressureEvaluationStatus.CALIBRATION_MISSING
+    )
+    anchor = next(row for row in comparison.rows if row.observation.role == "calibration")
+    no_phase = replace(anchor, observation=replace(anchor.observation, phase="unknown"))
+    assert evaluate_hydrostatic_pressure(replace(comparison, rows=(no_phase, control))).status is (
+        PressureEvaluationStatus.PHASE_UNKNOWN
+    )
 
 
 def test_rejects_manually_edited_reference(controller, tmp_path) -> None:

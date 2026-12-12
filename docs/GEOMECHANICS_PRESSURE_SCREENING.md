@@ -53,6 +53,17 @@
 каротажа 1735,31363 м составила −4,457 кПа. Разницу между двумя глубинами показывает таблица
 сверки. Обе станции относятся к одному проходу MDT. [Протокол MDT 3E, NLOG](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/330285497)
 
+**Контроль по отдельному рейсу.** Опору задаёт нормальный предтест №145 из Run 3F от
+27.04.2000 на 1716,98 м `TVD` с пластовым давлением 14,1968 МПа абс. Плотность газа
+100,77 кг/м³ получена по лабораторной пробе №759, отобранной в Run 3F. Контрольное давление
+взято из Run 3E от 26.04.2000, файл №119. На 1735,28 м `TVD` оно равно 14,21148 МПа абс.
+На привязанном отсчёте 1735,31363 м расчёт дал 14,21491684 МПа абс. Разность «замер минус
+расчёт» составила **−3,437 кПа**. Для привязки применён ранее обоснованный допуск 0,083 м.
+Численный результат относится к одной контрольной точке в газовом интервале `RBMVL`.
+Проверка использует разные рейсы одной скважины. Для межскважинной проверки и оценки разброса
+требуются дополнительные контрольные точки в сопоставимом состоянии залежи.
+[MDT 3F, опора и пробоотбор](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/330285494) · [PVT, таблица 7](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/3096973184#page=11) · [MDT 3E, контроль](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/330285497)
+
 ## Q08-A-01
 
 В `RBMVL` пластовое давление есть у 16 из 30 станций RFT. Три значения отмечены как выходящие
@@ -89,6 +100,21 @@ DST № 3 от 14.05.1982 зарегистрировал газ и конден�
 возможную гидравлическую связь и влияние отбора на Castricum-Zee. Для сравнения нужен
 сопоставимый момент или модель изменения пластового давления во времени. [Отчёт SodM/TNO, с. 12–13](https://www.sodm.nl/binaries/staatstoezicht-op-de-mijnen/documenten/rapporten/2018/07/11/oorzaak-bevingen-uit-2013-en-2015-in-noord-holland-ook-na-studies-nog-onbekend/TNO%2Brapport%2BCastricum%2BZeebevingen__Geredigeerd.pdf#page=13)
 
+## NYSTA Tandem Lot 1
+
+В `Flow Unit 1` есть два испытания разных типов. Зондовый MDT Run 2H, файл 163 от
+19.10.2011, даёт 900,22 psia на 2321,97 ft `MD`. На этой станции отобрана пластовая вода
+R1.02. Пакерный Run 2I, файл 186 от 20.10.2011, даёт последнее давление восстановления
+896,30 psia на 2324,98 ft `MD`. Оба протокола используют отсчёт от `KB`. Пакерная запись
+содержит циклы откачки, а итоговый показатель требует проверки устойчивости восстановления
+и приведения к единой `TVD`. [Зондовый MDT, с. 7](https://mlp.ldeo.columbia.edu/data/nnbasin/tandem1/field_log_plots/tandem1_mdt_2.pdf#page=7) · [Пакерный MDT, с. 45](https://mlp.ldeo.columbia.edu/data/nnbasin/tandem1/field_log_plots/tandem1_mdt-dst_2.pdf#page=45) · [Анализ флюида, табл. 3.2](https://escholarship.org/content/qt8365p366/qt8365p366_noSplash_746b6f3d620ed741a23ec80aa651996d.pdf?t=p0lnmt#page=69)
+
+Эта пара пригодна для дальнейшего отбора контрольных данных водонасыщенного интервала.
+Для расчёта нужно подтвердить фазу пакерной пробы, принадлежность обеих станций одному
+гидравлическому интервалу и сопоставимую глубинную привязку. Каротаж и инклинометрия доступны
+через LDEO. В репозитории приведены ссылки и результаты отбора, оригиналы отчётов и кривых
+хранятся локально. [Каталог LDEO](https://mlp.ldeo.columbia.edu/data/nnbasin/tandem1/) · [Паспорт материалов NETL](https://doi.org/10.18141/2476834)
+
 ## Продолжение
 
 Для локальной оценки `Pp` нужны обоснование механизма давления, опорный профиль с явным
@@ -113,4 +139,5 @@ $env:PYTHONPATH = 'src'
 .\.venv\Scripts\python.exe diagnostics/geomech-github-20261210/nlog-pp/check_nlog_depths.py
 .\.venv\Scripts\python.exe diagnostics/geomech-github-20261210/nlog-pp/run_mdz_pilot.py
 .\.venv\Scripts\python.exe diagnostics/geomech-github-20261210/nlog-pp/mdz-primary/replay_pressure_comparison.py
+.\.venv\Scripts\python.exe diagnostics/geomech-github-20261210/nlog-pp/mdz-primary/replay_independent_pressure.py
 ```
