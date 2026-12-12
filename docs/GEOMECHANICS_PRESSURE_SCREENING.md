@@ -45,22 +45,32 @@
 
 В `RBMVL` пластовое давление есть у 16 из 30 станций RFT. Три значения отмечены как выходящие
 из градиента. У одной станции указана смесь газа и воды. На графиках пластового давления
-в апрельской и майской сводках RFT указана единица psig. Для трёх проверенных майских значений прибавление 14,7 psi воспроизводит
-значения PSNS в psia. [Апрельская сводка RFT](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/395973342) · [Майская сводка RFT](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/395973341) · [PSNS, WFT 14675–14704](https://www.nlog.nl/en/pressure-southern-north-sea-psns-database)
+в апрельской и майской сводках RFT указана единица psig. Для трёх проверенных майских значений
+прибавление 14,7 psi воспроизводит значения PSNS в psia. Из семи записей PSNS выше
+предполагаемого газоводяного контакта без отметки о выходе из градиента четыре имеют
+замечания о качестве в первичном отчёте. [Апрельская сводка RFT](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/395973342) · [Майская сводка RFT](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/395973341) · [Геологический отчёт, с. 11–12](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/877100951#page=11) · [PSNS, WFT 14675–14704](https://www.nlog.nl/en/pressure-southern-north-sea-psns-database)
 
 В `RBMVL` каждый из проверенных исходных проходов плотностного и акустического каротажа
 содержит значения `RHOB` или `DT` по всем 431 отсчётам. Буровой отчёт за 15–21 марта указывает
 исходную отметку `RT` +36 м от MSL. После спуска обсадной колонны 13⅜ дюйма стол подняли
 на 2 м. В сводном геологическом каротаже глубины привязаны к новой отметке `RT` +38 м.
-Та же отметка указана в исходных LAS и RFT. Для совместной привязки остаётся проверить,
-к какой отметке отнесена ось `MD` опубликованной инклинометрии. [Ранний буровой отчёт, с. 2](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/877101150#page=2) · [Сводный геологический каротаж](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/146644534) · [Плотностной LAS](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/logdocument/558519647) · [Акустический LAS](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/logdocument/558519653)
+Та же отметка указана в ведомостях RFT. [Ранний буровой отчёт, с. 2](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/877101150#page=2) · [Сводный геологический каротаж](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/146644534) · [Плотностной LAS](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/logdocument/558519647) · [Акустический LAS](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/logdocument/558519653)
+
+В инклинометрии `NGM103` после подъёма стола глубины `MD` совпадают с NLOG на четырёх
+проверенных станциях у пласта. Вертикальные глубины NLOG на этих станциях получаются
+вычитанием 36,00 м из исходной `TVD`. Вычитание 38,00 м согласуется со станцией на дне
+54 м от `RT` и водной толщей 16 м. Оригинал инклинометрии обозначает опору как `RKB`,
+а в ведомости RFT высота `KB` указана 38,4 м. Поэтому глубины с поправкой от +38,0 м
+рассматриваются как рабочий вариант до согласования `RT` и `RKB` для каждого ряда.
+[Первичная инклинометрия, с. 89–91](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/877100952#page=89) · [Тематические данные NLOG](https://www.nlog.nl/thematische-gegevens-boringen)
 
 DST № 3 от 14.05.1982 зарегистрировал газ и конденсат. Манометр установлен на 1731 м `MD RKB`,
 перфорация открыта на 1735,5–1753,5 м `MD` в `RBMVL`. В трёх циклах закрытия первичный отчёт
-указывает 2530, 2523 и 2523 psia. В PSNS каждое значение выше на 14,7 psi. Величина близка
+указывает 2530, 2523 и 2523 psia. Эти значения также приведены в геологическом отчёте.
+В PSNS каждое значение выше на 14,7 psi. Величина близка
 к атмосферной поправке. Причина расхождения и давление по Хорнеру документально не подтверждены.
 Перед использованием замера нужно подтвердить основу отсчёта и привести давление от глубины
-манометра к интервалу перфорации с учётом флюида. [Well Testing Report, том 2, лист 7](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/273664104#page=7) · [PSNS, DST 1110 и DST cycle data 24871–24873](https://www.nlog.nl/en/pressure-southern-north-sea-psns-database) · [Методика TNO, разд. 3.1.1](https://www.nlog.nl/sites/default/files/2020-05/TNO-Report-2015-R10065-final-public2020.pdf#page=17)
+манометра к интервалу перфорации с учётом флюида. [Well Testing Report, том 2, лист 7](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/273664104#page=7) · [Геологический отчёт, с. 13](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/877100951#page=13) · [PSNS, DST 1110 и DST cycle data 24871–24873](https://www.nlog.nl/en/pressure-southern-north-sea-psns-database) · [Методика TNO, разд. 3.1.1](https://www.nlog.nl/sites/default/files/2020-05/TNO-Report-2015-R10065-final-public2020.pdf#page=17)
 
 Разница давления при открытии Castricum-Zee и начального давления Q8-A составляет 34 бар
 по отчёту TNO. Добыча Q8-A началась за 14 лет до бурения `MDZ-01`. TNO рассматривает
