@@ -89,15 +89,28 @@ def test_no_fallback_from_md_and_time_axis_does_not_mutate_project() -> None:
     assert list(controller.dataset.curves) == [density_id]
 
 
-def _sonics(controller: GeomechanicsController) -> tuple[str, str]:
-    compressional = controller.dataset.upsert_curve("DTC", np.array([76.2, 76.2, 0]), unit="µs/ft")
-    shear = controller.dataset.upsert_curve("DTS", np.array([400.0] * 3), unit="µs/m")
+def _sonics(
+    controller: GeomechanicsController,
+    compressional_unit: str = "µs/ft",
+    shear_unit: str = "µs/m",
+    shear_slowness: float = 400.0,
+) -> tuple[str, str]:
+    compressional = controller.dataset.upsert_curve(
+        "DTC", np.array([76.2, 76.2, 0]), unit=compressional_unit,
+    )
+    shear = controller.dataset.upsert_curve("DTS", np.full(3, shear_slowness), unit=shear_unit)
     return compressional.metadata.curve_id, shear.metadata.curve_id
 
 
-def test_dynamic_moduli_resolve_independent_sonic_units_and_preserve_invalid_sample() -> None:
+@pytest.mark.parametrize(
+    ("compressional_unit", "shear_unit", "shear_slowness"),
+    [("µs/ft", "µs/m", 400.0), ("US/F", "US/F", 121.92)],
+)
+def test_dynamic_moduli_resolve_independent_sonic_units_and_preserve_invalid_sample(
+    compressional_unit: str, shear_unit: str, shear_slowness: float,
+) -> None:
     controller, density_id = _controller()
-    p_id, s_id = _sonics(controller)
+    p_id, s_id = _sonics(controller, compressional_unit, shear_unit, shear_slowness)
     with pytest.raises(GeomechanicsInputError, match="wave_types"):
         controller.elastic_moduli(density_id, p_id, p_id)
 
