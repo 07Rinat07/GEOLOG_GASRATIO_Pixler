@@ -107,7 +107,7 @@ _DEFAULT_UOMS: tuple[UomDefinition, ...] = (
     UomDefinition("m/h", QuantityClass.LINEAR_VELOCITY, ("m/hr", "м/ч", "м/час")),
     UomDefinition("ft/h", QuantityClass.LINEAR_VELOCITY, ("ft/hr",)),
     UomDefinition("min/m", QuantityClass.SLOWNESS, ("мин/м",)),
-    UomDefinition("us/ft", QuantityClass.SLOWNESS, ("µs/ft", "μs/ft")),
+    UomDefinition("us/ft", QuantityClass.SLOWNESS, ("µs/ft", "μs/ft", "us/f")),
     UomDefinition("us/m", QuantityClass.SLOWNESS, ("µs/m", "μs/m", "мкс/м")),
     UomDefinition("s/m", QuantityClass.SLOWNESS, ("с/м",)),
     UomDefinition(
