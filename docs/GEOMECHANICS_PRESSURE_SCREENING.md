@@ -1,8 +1,9 @@
 # Полевая сверка данных для GEOMECH-04
 
-12.12.2026. Для песчаника Lower Volpriehausen (`RBMVL`) проверены замеры пластового давления,
-инклинометрия и каротаж `MDZ-01`. По `Q08-A-01` проверены условия использования соседней
-скважины для контроля. Оценка `Pp` на этом этапе ещё не выполнена.
+13.12.2026. Для песчаника Lower Volpriehausen (`RBMVL`) проверены замеры пластового давления,
+инклинометрия и каротаж `MDZ-01`. Локальный профиль `Pp` проверен на замере из отдельного
+рейса. По `Q08-A-03` выполнена условная межскважинная сверка на общем интервале глубин,
+по `Q08-A-01` проверены условия использования исторических замеров.
 
 ## Инклинометрия и глубины
 
@@ -63,6 +64,44 @@
 Проверка использует разные рейсы одной скважины. Для межскважинной проверки и оценки разброса
 требуются дополнительные контрольные точки в сопоставимом состоянии залежи.
 [MDT 3F, опора и пробоотбор](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/330285494) · [PVT, таблица 7](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/3096973184#page=11) · [MDT 3E, контроль](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/330285497)
+
+## Q08-A-03 и MDZ-01
+
+План разработки подтверждает, что обе скважины относятся к Lower Volpriehausen
+месторождения Castricum-Zee. В PVT-отчёте Expro FAC 3615 от 23.07.2001 для `Q08-A-03`
+указаны пластовые условия **142,5 бар абс.** (14,25 МПа) и 78 °C. **30.06.2001** — дата
+отбора сепараторного газа. В таблице приведено отдельное давление сепаратора 27,85 бар абс.
+Дата, глубина и метод определения 142,5 бар абс. в отчёте отсутствуют.
+[План разработки, с. 3](https://www.nlog.nl/nlog-mapviewer-api/rest/field/document/279938356#page=3) · [PVT FAC 3615, табл. 1](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/3096975795#page=4)
+
+Оператор подтвердил перфорацию 4928,3–5093,8 м `MD BRT` (1677,4–1701,2 м `TVDSS`),
+отметку роторного стола +43,0 м MSL и мониторинг восстановления давления после закрытия
+скважины. На 01.07.2001 15:00 датирована приостановка работы буровой после испытаний.
+В отчёте приведены устьевые давления при очистке, а забойный ряд и его интерпретация отсутствуют.
+Журнал Halliburton от 08.06.2001 показывает расчётный эквивалент градиента по данным
+бурения. В публичной карточке скважины, PSNS и вкладках давления годовых отчётов NLOG
+за 2003–2004 годы запись о замере 142,5 бар абс. с датой и глубиной не найдена.
+[Отчёт оператора, с. 7, 10, 22](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/936274269#page=22) · [Журнал оценки давления](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/357215104) · [Карточка NLOG](https://www.nlog.nl/nlog-mapviewer/brh/106531831) · [PSNS](https://www.nlog.nl/en/pressure-southern-north-sea-psns-database) · [Годовые отчёты](https://www.nlog.nl/gasvelden)
+
+Для анализа чувствительности из глубин MDZ-01 вычтена отметка `DF` +38,70 м MSL.
+Опора 3F и точка 3E ограничивают интервал **1678,28–1696,58 м TVDSS**, который целиком
+входит в перфорацию Q08-A-03. На его концах профиль MDZ-01 с плотностью газа
+`1000 / 9,924` кг/м³ даёт 14,19680 и 14,21488 МПа абс. Если паспортные 14,25 МПа
+условно отнести к глубине в этом интервале, они выше профиля на **35,12–53,20 кПа**.
+Диапазон отражает чувствительность к неизвестной глубине. Точечная ошибка модели,
+допуск приёмки и межскважинная валидация по нему не определяются.
+[Плотностной LAS MDZ-01](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/logdocument/539179933) · [PVT MDZ-01, табл. 7](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/3096973184#page=11)
+
+От опорного замера MDZ-01 до отбора сепараторного газа прошло 429 дней. Добыча
+Castricum-Zee началась в июле 2001 года. Для сопоставимости состояния залежи нужно
+учесть возможное влияние более ранней добычи соседнего Q8-A и связь участков залежи.
+Показатель 40 бар на глубине приведения 1760 м относится к ликвидации в 2011 году.
+Для точечной сверки требуется первичный отчёт о восстановлении давления Q08-A-03 с
+датой, глубиной прибора или отметкой приведения и исходным видом давления.
+[Годовой отчёт Conoco за 2001 год](https://www.sec.gov/Archives/edgar/data/1066806/000095012902001321/h94945e10-k.txt) · [SodM/TNO, с. 12–14](https://www.sodm.nl/binaries/staatstoezicht-op-de-mijnen/documenten/rapporten/2018/07/11/oorzaak-bevingen-uit-2013-en-2015-in-noord-holland-ook-na-studies-nog-onbekend/TNO%2Brapport%2BCastricum%2BZeebevingen__Geredigeerd.pdf#page=12)
+В Национальном архиве Нидерландов в фонде 2.06.195 значатся физические дела Castricum-Zee
+№ 512 и № 526. Наличие протокола испытания в этих делах не подтверждено.
+[Опись фонда](https://www.nationaalarchief.nl/onderzoeken/archief/2.06.195/download/pdf#page=82)
 
 ## Q08-A-01
 
@@ -140,4 +179,23 @@ $env:PYTHONPATH = 'src'
 .\.venv\Scripts\python.exe diagnostics/geomech-github-20261210/nlog-pp/run_mdz_pilot.py
 .\.venv\Scripts\python.exe diagnostics/geomech-github-20261210/nlog-pp/mdz-primary/replay_pressure_comparison.py
 .\.venv\Scripts\python.exe diagnostics/geomech-github-20261210/nlog-pp/mdz-primary/replay_independent_pressure.py
+```
+
+Анализ чувствительности Q08-A-03 воспроизводится из корня проекта по опубликованным значениям.
+
+```powershell
+$env:PYTHONPATH = 'src'
+@'
+from geoworkbench.calculations.geomechanics import calculate_hydrostatic_pressure
+
+depths_tvdss_m = [1716.98 - 38.70, 1735.28 - 38.70]
+profile_mpa = calculate_hydrostatic_pressure(
+    depths_tvdss_m,
+    fluid_density_kg_m3=1000 / 9.924,
+    reference_tvd_m=depths_tvdss_m[0],
+    reference_pressure_mpa=14.1968,
+)
+for depth, pressure in zip(depths_tvdss_m, profile_mpa, strict=True):
+    print(f"{depth:.2f} m TVDSS: {pressure:.8f} MPa abs, PVT - profile {(14.25 - pressure) * 1000:.2f} kPa")
+'@ | .\.venv\Scripts\python.exe -
 ```

@@ -28,6 +28,7 @@ _CHILD_FLAG = "--geolog-single-shard"
 _DEFAULT_WINDOWS_SHARDS = 16
 _NATIVE_HEAVY_TEST_THRESHOLD = 24
 _NATIVE_TEST_BATCH_SIZE = 4
+_WORKSPACE_FOCUS_TEST_PATH = "tests/test_tablet_workspace_focus.py"
 _FORCED_NATIVE_BATCH_FILES = frozenset(
     {
         # Windows offscreen runs can fail when successive geology dialog tests
@@ -69,6 +70,9 @@ _FORCED_NATIVE_BATCH_FILES = frozenset(
         # Release gate 38324037518 aborted while constructing MainWindow's
         # ViewBoxMenu before this lifecycle assertion ran in the shared shard.
         "tests/test_tablet_plot_close_order.py",
+        # Main 49022468698 aborted in ViewBoxMenu on the third workspace-focus
+        # language case. Each language needs its own native Qt process.
+        _WORKSPACE_FOCUS_TEST_PATH,
         # Main run 38964585485 aborted in PlotItem menu construction when
         # track resize followed unrelated Qt cases in a shared shard. Keep
         # both resize tests mandatory with a fresh native heap per function.
@@ -320,6 +324,15 @@ def _heavy_test_batches(
         if not _requires_native_batch(path, nodes):
             continue
         path_name = path.as_posix()
+        if path_name == _WORKSPACE_FOCUS_TEST_PATH:
+            from geoworkbench.services.localization import AppLanguage
+
+            language_test = (
+                f"{path_name}::test_tablet_workspace_focus_restores_chrome_and_keeps_form_editing"
+            )
+            nodes = tuple(node for node in nodes if node != language_test) + tuple(
+                f"{language_test}[{language.value}]" for language in AppLanguage
+            )
         if not nodes:
             # Forced native files can hold pytest-collected cases not visible
             # to the top-level AST test-function finder, such as a unittest
