@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from geoworkbench.services.localization import AppLanguage
 from scripts import run_tests
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,6 +111,15 @@ def test_word_ui_language_orientation_cases_use_separate_native_processes() -> N
     batches = run_tests._heavy_test_batches((path,))
     assert all(len(selectors) == 1 for _, selectors in batches)
     assert all((path.as_posix(), (case,)) in batches for case in cases)
+
+
+def test_workspace_focus_language_cases_use_separate_native_processes() -> None:
+    path = Path("tests/test_tablet_workspace_focus.py")
+    selector = f"{path.as_posix()}::test_tablet_workspace_focus_restores_chrome_and_keeps_form_editing"
+    assert run_tests._test_file_shards(1, (path,)) == ()
+    assert run_tests._heavy_test_batches((path,)) == tuple(
+        (path.as_posix(), (f"{selector}[{language.value}]",)) for language in AppLanguage
+    )
 
 
 def test_forced_native_unittest_case_keeps_separate_native_process(
