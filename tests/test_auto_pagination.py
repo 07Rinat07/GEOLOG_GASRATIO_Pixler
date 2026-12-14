@@ -9,6 +9,11 @@ from geoworkbench.printing.auto_pagination import (
     bounded_automatic_page_capacities,
     printable_tablet_body_height_mm,
 )
+from geoworkbench.printing.pagination import (
+    PrintPaginationSettings,
+    PrintRangeMode,
+    build_page_slices,
+)
 
 
 def test_auto_interval_expands_wide_landscape_form_to_printable_height() -> None:
@@ -157,3 +162,35 @@ def test_automatic_capacities_preserve_readable_small_job() -> None:
         first_units_per_page=500.0,
         regular_units_per_page=650.0,
     ) == (500.0, 650.0)
+
+
+@pytest.mark.parametrize("mode", (
+    PrintRangeMode.FULL, PrintRangeMode.CUSTOM, PrintRangeMode.SELECTION,
+))
+@pytest.mark.parametrize("length", (5.0, 10.0, 15.0, 50.0))
+def test_short_range_fits_one_page_regardless_of_overlap(mode, length) -> None:
+    # With length == overlap the old implementation divided by zero.
+    interval = (100.0, 100.0 + length)
+    full_range = interval if mode is PrintRangeMode.FULL else (0.0, 300.0)
+    pages = build_page_slices(
+        pagination=PrintPaginationSettings(
+            range_mode=mode, units_per_page=50.0, overlap=10.0,
+            custom_start=interval[0], custom_end=interval[1],
+        ),
+        current_range=None, full_range=full_range, selection_range=interval,
+    )
+    assert [(p.start, p.end, p.index, p.total) for p in pages] == [
+        (interval[0], interval[1], 1, 1),
+    ]
+
+
+def test_multi_page_range_still_preserves_requested_overlap() -> None:
+    pages = build_page_slices(
+        pagination=PrintPaginationSettings(
+            range_mode=PrintRangeMode.FULL, units_per_page=50.0, overlap=10.0,
+        ),
+        current_range=None, full_range=(100.0, 220.0),
+    )
+    assert [(p.start, p.end, p.index, p.total) for p in pages] == [
+        (100.0, 150.0, 1, 3), (140.0, 190.0, 2, 3), (180.0, 220.0, 3, 3),
+    ]

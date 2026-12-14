@@ -103,7 +103,7 @@ Tablet output supports three modes:
 - **Full range** — the complete wellbore or time series is split into pages automatically;
 - **Custom range** — output between explicitly entered start and end boundaries.
 
-**Units per page** controls how many metres or active time-axis units are placed on each sheet. New Masterlog A4 settings enable Auto by default; manual intervals are retained per form. Optional page overlap keeps formations and events visible across page boundaries. The curve legend appears on the first graph page and on every horizontal continuation. Subsequent depth pages of a single-width form do not repeat the top legend. If end repetition is enabled, separate legend sheets are appended. The range and page number are printed according to the settings.
+**Units per page** controls how many metres or active time-axis units are placed on each sheet. New Masterlog A4 settings enable Auto by default; manual intervals are retained per form. In the general pagination model, overlap applies only between sheets: a selected interval that fits one sheet is printed in full. Multi-page tablet output with calculated first and subsequent page capacities uses contiguous vertical intervals without overlap. Horizontal continuations at 100% have a separate overlap setting. The curve legend appears on the first graph page and on every horizontal continuation. Subsequent depth pages of a single-width form do not repeat the top legend. If end repetition is enabled, separate legend sheets are appended. The range and page number are printed according to the settings.
 
 PDF and the physical printer produce one multi-page document. PNG, JPEG/JPG, TIFF, BMP, WebP, and SVG exports create numbered files `_page_001`, `_page_002`, and so on. The original on-screen viewport is restored after output.
 
@@ -145,7 +145,7 @@ Without that evidence, REL-03 is not complete.
 
 ## Saved value flags
 
-Print Center lists visible VALUE flags in the active well, dataset and form, including previously excluded flags. Confirming saves the individual selection in the project as one Undo command. Cancel and preview do not change the project. The overall switch applies only to the current print job and preserves the individual selection. Preview, PDF and printer use the same selection. Screen visibility and source values are unchanged. Time/XY/WITS flags and physical printer acceptance remain open.
+Print Center lists visible VALUE flags in the active well, dataset and form, including previously excluded flags. Confirming saves the individual selection in the project as one Undo command. Cancel and preview do not change the project. The overall switch applies only to the current print job and preserves the individual selection. Preview, PDF and printer use the same selection. Screen visibility and source values are unchanged. Time-form flags follow their time samples; extension to XY/WITS and physical printer acceptance remain open.
 
 ## Masterlog printing at 100%
 
