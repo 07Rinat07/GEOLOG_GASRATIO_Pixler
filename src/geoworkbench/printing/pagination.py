@@ -122,8 +122,9 @@ def build_page_slices(
     else:
         start, end = domain_start, domain_end
 
-    span = min(float(pagination.units_per_page), end - start)
-    if span <= 0:
+    span = float(pagination.units_per_page)
+    # Overlap applies only between pages, not to a single-page interval.
+    if end - start <= span:
         return (PrintPageSlice(start, end, 1, 1),)
     step = span - float(pagination.overlap)
     total = max(1, int(ceil(max(0.0, end - start - pagination.overlap) / step)))
