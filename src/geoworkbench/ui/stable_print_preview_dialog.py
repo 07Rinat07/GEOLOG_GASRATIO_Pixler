@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from shiboken6 import delete, isValid
 from PySide6.QtCore import QSize
 from PySide6.QtPrintSupport import QPrinter, QPrintPreviewWidget
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QVBoxLayout, QWidget
@@ -27,6 +28,8 @@ class StablePrintPreviewDialog(QDialog):
         if title:
             self.setWindowTitle(title)
         self.setObjectName("stable-print-preview-dialog")
+        # QPrintPreviewWidget borrows the QPrinter; retain it until Qt teardown.
+        self._printer = printer
         self.preview_widget = QPrintPreviewWidget(printer, self)
         self.preview_widget.setObjectName("stable-print-preview-widget")
 
@@ -45,6 +48,17 @@ class StablePrintPreviewDialog(QDialog):
             preferred=QSize(1000, 720),
             minimum=QSize(640, 480),
         )
+
+
+    def exec_and_dispose(self) -> int:
+        """Destroy the page cache and borrowed-printer widget after modal exit."""
+        try:
+            return self.exec()
+        finally:
+            # The modal loop has returned. Delete synchronously so the preview
+            # cannot outlive its printer or remain a child of the main window.
+            if isValid(self):
+                delete(self)
 
 
 __all__ = ["StablePrintPreviewDialog"]

@@ -5018,7 +5018,7 @@ class MainWindow(QMainWindow):
             self,
             title=self._t("print.preview_title"),
         )
-        preview_error: list[Exception] = []
+        preview_error: list[str] = []
 
         def render_preview_safely(requested) -> None:
             if preview_error:
@@ -5037,18 +5037,28 @@ class MainWindow(QMainWindow):
                 # Preview painting runs inside an application-owned widget rather
                 # than QPrintPreviewDialog's native Windows dialog path.  Keep
                 # Python failures contained as well and close the preview safely.
-                preview_error.append(exc)
+                # Keep the chained renderer failure in the rotating log, not
+                # in a traceback retained by the preview closure.
+                log_exception(
+                    "print.preview.render_failed",
+                    exc,
+                    dpi=normalized_job.dpi,
+                    page_format=normalized_job.page.page_format.value,
+                    scale_mode=normalized_job.page.scale_mode.value,
+                    range_mode=normalized_job.pagination.range_mode.value,
+                )
+                preview_error.append(str(exc))
                 self._log(f"Ошибка предварительного просмотра печати: {exc}")
-                QTimer.singleShot(0, preview.reject)
+                QTimer.singleShot(0, preview, preview.reject)
 
         preview.preview_widget.paintRequested.connect(render_preview_safely)
-        QTimer.singleShot(0, preview.preview_widget.updatePreview)
-        preview.exec()
+        QTimer.singleShot(0, preview, preview.preview_widget.updatePreview)
+        preview.exec_and_dispose()
         if preview_error:
             QMessageBox.critical(
                 self,
                 self._t("print_center.title"),
-                str(preview_error[0]),
+                preview_error[0],
             )
 
     def _execute_print_job(
