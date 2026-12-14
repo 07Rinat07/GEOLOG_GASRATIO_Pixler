@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -37,9 +39,12 @@ def test_print_preview_avoids_native_dialog_and_contains_renderer_exceptions() -
     assert "QPrintPreviewDialog(" not in source
     assert "StablePrintPreviewDialog" in source
     assert "preview.preview_widget.paintRequested.connect(render_preview_safely)" in source
-    assert "QTimer.singleShot(0, preview.preview_widget.updatePreview)" in source
+    assert "QTimer.singleShot(0, preview, preview.preview_widget.updatePreview)" in source
     assert "except (RuntimeError, ValueError) as exc:" in source
-    assert "QTimer.singleShot(0, preview.reject)" in source
+    assert "QTimer.singleShot(0, preview, preview.reject)" in source
+    assert "preview.exec_and_dispose()" in source
+    assert '"print.preview.render_failed",' in source
+    assert "preview_error.append(str(exc))" in source
     assert "QPrintPreviewWidget" in preview_dialog
 
 
@@ -72,3 +77,47 @@ def test_rock_description_interpretation_track_uses_geological_edit_routing() ->
     right_click_block = source[source.index("event.button() == Qt.MouseButton.RightButton") :]
     assert "TrackKind.INTERPRETATION" in right_click_block
     assert "kind in {TrackKind.TEXT, TrackKind.INTERPRETATION}" in source
+
+
+@pytest.mark.parametrize("fail", (False, True))
+def test_preview_disposes_native_children_before_printer_release(qapp, monkeypatch, fail) -> None:
+    from PySide6.QtCore import QTimer
+    from PySide6.QtPrintSupport import QPrinter
+    from PySide6.QtWidgets import QWidget
+    from shiboken6 import isValid
+
+    from geoworkbench.ui.stable_print_preview_dialog import StablePrintPreviewDialog
+
+    parent = QWidget()
+    printer = QPrinter()
+    printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+    callbacks = []
+    try:
+        for _ in range(3):
+            preview = StablePrintPreviewDialog(printer, parent)
+            child = preview.preview_widget
+            assert len(parent.findChildren(StablePrintPreviewDialog)) == 1
+            QTimer.singleShot(0, preview, lambda: callbacks.append("late"))
+
+            def finish():
+                if fail:
+                    raise RuntimeError("synthetic preview failure")
+                return 0
+
+            # Exercise the real Qt ownership cleanup without opening a native
+            # printer or depending on the test runner's modal window manager.
+            monkeypatch.setattr(preview, "exec", finish)
+            if fail:
+                with pytest.raises(RuntimeError, match="synthetic preview failure"):
+                    preview.exec_and_dispose()
+            else:
+                assert preview.exec_and_dispose() == 0
+            assert not isValid(preview)
+            assert not isValid(child)
+            assert isValid(printer)
+            assert not parent.findChildren(StablePrintPreviewDialog)
+            qapp.processEvents()
+            assert callbacks == []
+    finally:
+        parent.close()
+        qapp.processEvents()

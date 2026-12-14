@@ -1,6 +1,6 @@
 # Application diagnostics
 
-DIGITAL DIGITAL GEOLOG GASRATIO&PIXLER writes a persistent rotating log from version 0.7.51.
+DIGITAL GEOLOG GASRATIO&PIXLER writes a persistent rotating log from version 0.7.51.
 
 Use **Help → Open log folder** to open the directory. The current file is `geolog.log`; older
 files are kept as numbered rotations. `geolog-crash.log` is reserved for Python faulthandler/native
@@ -34,6 +34,8 @@ it outside the support workflow.
 
 For a reproducible report, perform the failing action, create the diagnostics bundle immediately,
 and attach the ZIP together with a brief description of the clicks that caused the problem.
+
+If print preview fails, `geolog.log` records `print.preview.render_failed`, the original exception chain and DPI, media, scale and range settings. Close preview and build a diagnostics bundle after the failure; the preview window and its page cache are released when the dialog exits.
 
 ## Clearing accumulated data
 
