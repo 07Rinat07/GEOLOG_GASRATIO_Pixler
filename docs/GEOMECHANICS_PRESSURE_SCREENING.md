@@ -1,9 +1,9 @@
 # Полевая сверка данных для GEOMECH-04
 
-13.12.2026. Для песчаника Lower Volpriehausen (`RBMVL`) проверены замеры пластового давления,
+14.12.2026. Для песчаника Lower Volpriehausen (`RBMVL`) проверены замеры пластового давления,
 инклинометрия и каротаж `MDZ-01`. Локальный профиль `Pp` проверен на замере из отдельного
-рейса. По `Q08-A-03` выполнена условная межскважинная сверка на общем интервале глубин,
-по `Q08-A-01` проверены условия использования исторических замеров.
+рейса. Для межскважинного сравнения газового градиента использован первичный отчёт
+MDT `Q04-C-01`. По `Q08-A-03` доступно условное сравнение на общем интервале глубин.
 
 ## Инклинометрия и глубины
 
@@ -103,6 +103,49 @@ Castricum-Zee началась в июле 2001 года. Для сопоста�
 № 512 и № 526. Наличие протокола испытания в этих делах не подтверждено.
 [Опись фонда](https://www.nationaalarchief.nl/onderzoeken/archief/2.06.195/download/pdf#page=82)
 
+Проверка открытого каталога документов Woo по номеру скважины `BQ080581`, названиям
+Castricum-Zee и операторов, а также приложений к публикации SodM первичного
+протокола восстановления давления за 2001 год не выявила.
+[Каталог Woo](https://open.overheid.nl/) · [Публикация SodM по Castricum](https://www.sodm.nl/documenten/2018/07/11/oorzaak-bevingen-uit-2013-en-2015-in-noord-holland-ook-na-studies-nog-onbekend)
+
+## Сравнение газового градиента с Q04-C-01
+
+Кварцевый MDT в скважине `Q04-C-01` (операторское имя Q4-10) выполнен **26.08.2001**.
+В отчёте нижний интервал интерпретирован как газовый. В отчёте оператора отметка
+`RT` равна +40,30 м относительно MSL, кровля `RBMVL` находится на 2633,0 м `MD`,
+подошва — на 2767,3 м `MD`. Для сравнения взяты конечные давления восстановления
+на самой мелкой и самой глубокой станциях газового интервала с принятыми предтестами.
+Нестабилизированный замер из файла 115 исключён по отметке в отчёте.
+[MDT, с. 2–3](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/2685465550#page=2) · [Геологический отчёт, табл. 1](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/936274268#page=12)
+
+| Файл MDT | MD от RT, м | TVD от RT, м | TVDSS, м | Давление, МПа абс. |
+|---|---:|---:|---:|---:|
+| 98 | 2639,99 | 2232,81 | 2192,51 | 25,76367 |
+| 114 | 2754,39 | 2325,32 | 2285,02 | 25,90748 |
+
+PSNS WFT 14523 и 14539 подтверждают абсолютную основу давления по значениям 3736,70
+и 3757,56 psia. Глубины PSNS отличаются от пересчитанных по отметке RT менее чем на
+0,03 м. Оба источника описывают те же станции.
+[Первичная таблица MDT](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/2685465550#page=3) · [База PSNS](https://www.nlog.nl/en/pressure-southern-north-sea-psns-database)
+
+Перенесли из MDZ-01 только градиент по газовой плотности `1000 / 9,924` кг/м³,
+а давление первой станции Q04-C-01 задали как локальную опору. На **92,51 м** измеренное
+приращение составило **143,81 кПа** (1,555 кПа/м), расчётное — **91,42 кПа**
+(0,988 кПа/м). Перенос градиента MDZ-01 занизил приращение на **52,39 кПа**.
+В первичном отчёте градиент по группе газовых точек округлён до 1,5 кПа/м.
+Для `Q04-C-01` следует определять градиент по локальному флюиду или замерам.
+Скважина относится к другому месторождению Q01-B, обе станции существенно глубже
+подтверждённого газового интервала MDZ-01. Это количественная проверка переносимости
+градиента. Точечная проверка абсолютного давления Castricum-Zee остаётся открытой.
+[PVT MDZ-01, табл. 7](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/3096973184#page=11) · [MDT Q04-C-01, выводы](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/2685465550#page=2) · [Q01-B, отчёт по разработке, с. 31](https://www.commissiemer.nl/docs/mer/p12/p1246/1246-034mer.pdf#page=31)
+
+В качестве дополнительного аналога проверен `EGMB-01`. Оператор приводит забойное
+давление закрытой скважины **14,38 МПа абс. на 19.04.2006**, приведённое к отметке
+**1438,0 м TV-NAP**. Сводная таблица обозначает резервуар `RBMVL`, а испытание
+охватывало перфорации `RBMVC` и `RBMVL`. Для сопоставления абсолютного давления
+с MDZ-01 потребовались бы связь резервуаров, единая вертикальная отметка и учёт
+разницы во времени. [Отчёт оператора EGMB-01, с. 2, 6](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/3820668161#page=6)
+
 ## Q08-A-01
 
 В `RBMVL` пластовое давление есть у 16 из 30 станций RFT. Три значения отмечены как выходящие
@@ -197,5 +240,28 @@ profile_mpa = calculate_hydrostatic_pressure(
 )
 for depth, pressure in zip(depths_tvdss_m, profile_mpa, strict=True):
     print(f"{depth:.2f} m TVDSS: {pressure:.8f} MPa abs, PVT - profile {(14.25 - pressure) * 1000:.2f} kPa")
+'@ | .\.venv\Scripts\python.exe -
+```
+
+Сравнение приращений Q04-C-01 и MDZ-01 на диапазоне глубин двух станций MDT.
+
+```powershell
+$env:PYTHONPATH = 'src'
+@'
+from geoworkbench.calculations.geomechanics import calculate_hydrostatic_pressure
+
+depths_tvd_m = [2232.81, 2325.32]
+observed_mpa = [257.6367 / 10, 259.0748 / 10]
+calculated_mpa = calculate_hydrostatic_pressure(
+    depths_tvd_m,
+    fluid_density_kg_m3=1000 / 9.924,
+    reference_tvd_m=depths_tvd_m[0],
+    reference_pressure_mpa=observed_mpa[0],
+)
+observed_increment_kpa = 1000 * (observed_mpa[1] - observed_mpa[0])
+calculated_increment_kpa = 1000 * (calculated_mpa[1] - calculated_mpa[0])
+print(f"Observed increment: {observed_increment_kpa:.2f} kPa")
+print(f"Calculated increment: {calculated_increment_kpa:.2f} kPa")
+print(f"Observed minus calculated: {observed_increment_kpa - calculated_increment_kpa:.2f} kPa")
 '@ | .\.venv\Scripts\python.exe -
 ```
