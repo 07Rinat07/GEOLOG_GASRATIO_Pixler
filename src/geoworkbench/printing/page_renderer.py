@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from math import floor
+from collections.abc import Callable
+from dataclasses import dataclass
+from math import floor, isfinite
 
 from PySide6.QtCore import QPoint, QRectF, Qt
 from PySide6.QtGui import QPainter
@@ -14,6 +16,8 @@ from geoworkbench.printing.print_layout import (
 from geoworkbench.printing.tablet_print import (
     TabletPrintError,
     TabletPrintSnapshot,
+    TabletRasterPlacement,
+    physical_depth_samples_from_placement,
     capture_tablet_print_snapshot,
     paint_tablet_header_repeat,
     paint_tablet_snapshot,
@@ -25,6 +29,73 @@ from geoworkbench.tablet.tablet_view import TabletView
 
 class PageRenderError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class PageDepthCoordinates:
+    track_index: int
+    track_id: str
+    samples_mm: tuple[tuple[float, float], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PageDepthCoordinateProbe:
+    """Opt-in measurement, not a scale setting or printer calibration.
+
+    The caller establishes the active depth axis, units, sample values and DPI
+    in the actual device-pixel coordinate system. Results are emitted only
+    after all captured graph columns have been mapped successfully.
+    """
+
+    values: tuple[float, ...]
+    device_dpi_y: float
+    receive: Callable[[tuple[PageDepthCoordinates, ...]], None]
+
+    def __post_init__(self) -> None:
+        if (
+            len(self.values) < 3
+            or any(not isfinite(v) for v in self.values)
+            or any(a >= b for a, b in zip(self.values, self.values[1:]))
+        ):
+            raise ValueError("Depth probe requires three increasing finite values")
+        if (
+            isinstance(self.device_dpi_y, bool)
+            or not isfinite(self.device_dpi_y)
+            or self.device_dpi_y <= 0.0
+        ):
+            raise ValueError("Depth probe requires positive finite device DPI")
+        if not callable(self.receive):
+            raise ValueError("Depth probe requires a receiver")
+
+
+def _emit_depth_coordinates(
+    probe: PageDepthCoordinateProbe,
+    snapshot: TabletPrintSnapshot,
+    placements: list[TabletRasterPlacement],
+) -> None:
+    captured = {
+        index for index, raster in enumerate(snapshot.pixmaps) if raster is not None
+    }
+    by_track = {item.track_index: item for item in snapshot.depth_raster_samples}
+    drawn = {item.track_index: item for item in placements}
+    if (
+        not captured
+        or set(by_track) != captured
+        or set(drawn) != captured
+        or len(by_track) != len(snapshot.depth_raster_samples)
+        or len(drawn) != len(placements)
+    ):
+        raise TabletPrintError("Incomplete or duplicate depth evidence for captured graph columns")
+    results = []
+    for index in sorted(captured):
+        evidence = by_track[index]
+        if tuple(value for value, _ in evidence.samples) != probe.values:
+            raise TabletPrintError("Captured depth values differ from the requested probe")
+        samples = physical_depth_samples_from_placement(
+            evidence, drawn[index], device_dpi_y=probe.device_dpi_y,
+        )
+        results.append(PageDepthCoordinates(index, evidence.track_id, samples))
+    probe.receive(tuple(results))
 
 
 _MIN_HIGH_QUALITY_RASTER_SCALE = 2.5
@@ -66,6 +137,7 @@ def paint_widget_page(
     target_content_height: int | None = None,
     layout_content_height: int | None = None,
     page_aspect_ratio: float | None = None,
+    depth_probe: PageDepthCoordinateProbe | None = None,
 ) -> None:
     """Render a chart/tablet into one deterministic paper continuation."""
 
@@ -75,6 +147,11 @@ def paint_widget_page(
         raise PageRenderError("Визуализация не имеет допустимого размера")
     if content_rect.width() <= 0 or content_rect.height() <= 0:
         raise PageRenderError("Устройство печати не предоставило допустимую область страницы")
+
+    if depth_probe is not None and (
+        column_header_only or not isinstance(widget, TabletView) or not widget.printable_tracks()
+    ):
+        raise PageRenderError("Depth probe requires a tablet graph page")
 
     painter.save()
     try:
@@ -103,6 +180,8 @@ def paint_widget_page(
                     max_visible_height = floor(content_rect.height() * REFERENCE_PRINT_DPI / dpi)
                     if max_visible_height <= 0:
                         raise TabletPrintError("Устройство печати не оставляет места для графика")
+                placements: list[TabletRasterPlacement] = []
+                observe = placements.append if depth_probe is not None else None
                 snapshot = capture_tablet_print_snapshot(
                     widget,
                     page_aspect_ratio=(
@@ -122,6 +201,7 @@ def paint_widget_page(
                     target_content_height=target_content_height,
                     max_visible_height=max_visible_height,
                     layout_content_height=layout_content_height,
+                    depth_sample_values=depth_probe.values if depth_probe is not None else (),
                     continuation=(
                         continuation if scale_mode is PrintScaleMode.ACTUAL_SIZE else None
                     ),
@@ -143,6 +223,7 @@ def paint_widget_page(
                         scale_mode=scale_mode,
                         continuation=continuation,
                         show_column_header=show_column_header,
+                        on_raster_placement=observe,
                     )
                 else:
                     paint_tablet_snapshot(
@@ -153,7 +234,10 @@ def paint_widget_page(
                         continuation=continuation,
                         fill_height=False,
                         show_column_header=show_column_header,
+                        on_raster_placement=observe,
                     )
+                if depth_probe is not None:
+                    _emit_depth_coordinates(depth_probe, snapshot, placements)
             except TabletPrintError as exc:
                 raise PageRenderError(str(exc)) from exc
             return
@@ -198,6 +282,7 @@ def _paint_tablet_with_repeated_header(
     scale_mode: PrintScaleMode,
     continuation: PrintContinuationSlice | None,
     show_column_header: bool,
+    on_raster_placement: Callable[[TabletRasterPlacement], None] | None = None,
 ) -> None:
     """Paint body and optional header copies with one common geometric scale."""
 
@@ -276,6 +361,7 @@ def _paint_tablet_with_repeated_header(
         continuation=continuation,
         fill_height=False,
         show_column_header=False,
+        on_raster_placement=on_raster_placement,
     )
     paint_tablet_header_repeat(
         painter,

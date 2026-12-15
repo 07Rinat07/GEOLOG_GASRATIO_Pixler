@@ -19,6 +19,10 @@ vertical interval may therefore contain several horizontal continuations.
 The 100% mode does not guarantee a physical 1:N depth scale. Verification requires
 vertical graph coordinates in millimetres and separate physical printer acceptance.
 
+The internal diagnostic mechanism can measure the submitted vertical coordinates of graph
+columns during rendering. It excludes separate legend sheets and does not certify the
+physical scale; a user-selectable 1:N mode is not yet enabled.
+
 ## Physical printer
 
 After the native system dialog, the application validates media support, custom/roll bounds,
