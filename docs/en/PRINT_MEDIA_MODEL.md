@@ -4,7 +4,7 @@ Version 0.7.38 uses one model for preview, PDF, paged file export, and the physi
 
 ## Media
 
-- A4 and A3;
+- A0, A1, A2, A3, A4, Letter and Legal;
 - custom sheets from 25 to 5000 mm;
 - roll media with a user-defined width and content-derived segment length capped at 5000 mm.
 
@@ -16,6 +16,8 @@ printable medium. Continuation overlap is configured in millimetres.
 
 The vertical interval is selected independently as current, full, custom, or selection. One
 vertical interval may therefore contain several horizontal continuations.
+The 100% mode does not guarantee a physical 1:N depth scale. Verification requires
+vertical graph coordinates in millimetres and separate physical printer acceptance.
 
 ## Physical printer
 

@@ -765,6 +765,73 @@ class TabletRasterPlacement:
     device_transform: QTransform
 
 
+def physical_depth_samples_from_placement(
+    evidence: TabletDepthRasterSamples,
+    placement: TabletRasterPlacement,
+    *,
+    device_dpi_y: float,
+) -> tuple[tuple[float, float], ...]:
+    """Map captured depth ordinates to submitted device millimetres.
+
+    The caller supplies DPI in the same device-pixel space as deviceTransform.
+    Only vertical coverage of the recorded source and page clip is certified;
+    this is neither a printer calibration nor a check of other painter clips.
+    """
+    if evidence.track_index != placement.track_index:
+        raise TabletPrintError("Depth evidence and raster placement track differ")
+    if (
+        isinstance(device_dpi_y, bool)
+        or not isfinite(device_dpi_y)
+        or device_dpi_y <= 0.0
+    ):
+        raise TabletPrintError("Device DPI must be finite and positive")
+    source = placement.source_rect
+    target = placement.target_rect
+    clip = placement.page_clip_rect
+    for rect in (source, target, clip):
+        if not rect.isValid() or not all(
+            isfinite(value) for value in (
+                rect.left(), rect.top(), rect.right(), rect.bottom(),
+            )
+        ):
+            raise TabletPrintError("Invalid depth placement rectangle")
+    transform = placement.device_transform
+    if (
+        not transform.isAffine()
+        or transform.m12() != 0.0
+        or transform.m21() != 0.0
+        or transform.m33() != 1.0
+        or not all(isfinite(value) for value in (
+            transform.m11(), transform.m22(), transform.dx(), transform.dy(),
+        ))
+        or transform.m11() <= 0.0
+        or transform.m22() <= 0.0
+    ):
+        raise TabletPrintError("Depth evidence requires a positive axis-aligned device transform")
+    if min(target.right(), clip.right()) <= max(target.left(), clip.left()):
+        raise TabletPrintError("Depth placement lies outside the page clip")
+    if len(evidence.samples) < 3:
+        raise TabletPrintError("Depth evidence requires at least three samples")
+    result: list[tuple[float, float]] = []
+    for depth, source_y in evidence.samples:
+        if not isfinite(depth) or not isfinite(source_y):
+            raise TabletPrintError("Non-finite depth evidence")
+        if not source.top() <= source_y <= source.bottom():
+            raise TabletPrintError("Depth sample lies outside the source crop")
+        fraction = (source_y - source.top()) / source.height()
+        target_y = target.top() + fraction * target.height()
+        if not clip.top() <= target_y <= clip.bottom():
+            raise TabletPrintError("Depth sample lies outside the page clip")
+        device_y = transform.map(QPointF(target.left(), target_y)).y()
+        millimetres = device_y / device_dpi_y * 25.4
+        if not isfinite(millimetres):
+            raise TabletPrintError("Non-finite physical depth coordinate")
+        if result and (depth <= result[-1][0] or millimetres <= result[-1][1]):
+            raise TabletPrintError("Physical depth samples must increase")
+        result.append((depth, millimetres))
+    return tuple(result)
+
+
 def _raster_placement(
     painter: QPainter,
     track_index: int,

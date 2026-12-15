@@ -1,8 +1,9 @@
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QRectF
-from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+from PySide6.QtGui import QColor, QImage, QPainter, QPixmap, QTransform
 
 import geoworkbench.printing.page_renderer as page_renderer
 from geoworkbench.printing.document_renderer import (
@@ -28,7 +29,11 @@ from geoworkbench.printing.print_job import (
 )
 from geoworkbench.printing.print_layout import PrintContinuationSlice, PrintScaleMode
 from geoworkbench.printing.tablet_print import (
+    TabletDepthRasterSamples,
+    TabletPrintError,
     TabletPrintSnapshot,
+    TabletRasterPlacement,
+    physical_depth_samples_from_placement,
     maximum_tablet_body_height_with_repeated_header,
     paint_tablet_header_repeat,
     paint_tablet_snapshot,
@@ -706,3 +711,97 @@ def test_actual_size_legend_never_clips_vertical_rows(qapp, dpi, fits):
         assert canvas.pixelColor(x, int(10 + 75 * scale)) == QColor("#16a34a")
     else:
         assert canvas.pixelColor(x, int(10 + 35 * scale)) == QColor("white")
+
+
+@pytest.mark.parametrize("show_header", (True, False))
+def test_physical_depth_coordinates_follow_actual_fit_draw(qapp, show_header):
+    from geoworkbench.domain.models import IndexType
+    from geoworkbench.printing.physical_depth_scale import (
+        build_physical_depth_plan, validate_physical_depth_coordinates,
+    )
+
+    raster = QImage(200, 200, QImage.Format.Format_ARGB32)
+    raster.fill(QColor("white"))
+    source_painter = QPainter(raster)
+    try:
+        for y in (50, 100, 150):
+            source_painter.fillRect(QRectF(0., y - 2., 200., 4.), QColor("#1565c0"))
+    finally:
+        source_painter.end()
+    snapshot = TabletPrintSnapshot(
+        (raster,), AdaptiveColumnLayout((100,), spacing=0),
+        content_height=100, header_height=20, raster_scale=2.,
+    )
+    canvas = QImage(400, 400, QImage.Format.Format_ARGB32)
+    canvas.setDotsPerMeterX(10000)
+    canvas.setDotsPerMeterY(10000)
+    canvas.fill(QColor("white"))
+    painter = QPainter(canvas)
+    observed = []
+    try:
+        painter.translate(3., 4.)
+        painter.scale(2., 2.)
+        paint_tablet_snapshot(
+            painter, QRectF(10., 20., 100., 140.), snapshot,
+            show_column_header=show_header, on_raster_placement=observed.append,
+        )
+    finally:
+        painter.end()
+    assert canvas.logicalDpiY() == 254
+    evidence = TabletDepthRasterSamples(0, "curve", ((100., 50.), (102.5, 100.), (105., 150.)))
+    coords = physical_depth_samples_from_placement(
+        evidence, observed[0], device_dpi_y=canvas.logicalDpiY(),
+    )
+    # Independent pixel positions: the header crop removes 40 raster pixels,
+    # and supersampling / painter scaling cancel each other.
+    offset = 44. if show_header else 4.
+    for (depth, mm), (expected_depth, raster_y) in zip(coords, evidence.samples, strict=True):
+        expected_y = offset + raster_y
+        assert depth == expected_depth
+        assert mm == pytest.approx(expected_y / 10.)
+        assert canvas.pixelColor(30, int(expected_y)) == QColor("#1565c0")
+    plan = build_physical_depth_plan(
+        axis_type=IndexType.MD, depth_unit="m", top_depth=100., bottom_depth=105.,
+        denominator=500, first_graph_height_mm=10., regular_graph_height_mm=10.,
+    )
+    assert validate_physical_depth_coordinates(
+        plan, page_index=1, samples=coords, tolerance_mm=0.01,
+    ) == pytest.approx(0.)
+
+
+def _depth_placement_for_validation():
+    return TabletRasterPlacement(
+        1, QRectF(50., 40., 100., 160.), QRectF(10., 30., 50., 80.),
+        QRectF(10., 30., 50., 100.), QTransform(),
+    )
+
+
+@pytest.mark.parametrize("kind", ("track", "crop", "clip", "horizontal", "transform", "dpi", "order"))
+def test_physical_depth_coordinates_reject_unusable_evidence(kind):
+    placement = _depth_placement_for_validation()
+    evidence = TabletDepthRasterSamples(1, "curve", ((100., 50.), (110., 100.), (120., 150.)))
+    dpi = 96.
+    if kind == "track":
+        evidence = replace(evidence, track_index=0)
+    elif kind == "crop":
+        evidence = replace(evidence, samples=((100., 39.), (110., 100.), (120., 150.)))
+    elif kind == "clip":
+        placement = replace(placement, page_clip_rect=QRectF(10., 30., 50., 40.))
+    elif kind == "horizontal":
+        placement = replace(placement, page_clip_rect=QRectF(60., 30., 50., 100.))
+    elif kind == "transform":
+        placement = replace(placement, device_transform=QTransform().rotate(10.))
+    elif kind == "dpi":
+        dpi = float("nan")
+    else:
+        evidence = replace(evidence, samples=((100., 50.), (110., 150.), (120., 100.)))
+    with pytest.raises(TabletPrintError):
+        physical_depth_samples_from_placement(evidence, placement, device_dpi_y=dpi)
+
+
+def test_physical_depth_coordinates_keep_original_horizontal_track_and_source_crop():
+    placement = _depth_placement_for_validation()
+    evidence = TabletDepthRasterSamples(1, "curve", ((100., 40.), (110., 120.), (120., 200.)))
+    coords = physical_depth_samples_from_placement(evidence, placement, device_dpi_y=254.)
+    assert [depth for depth, _ in coords] == [100., 110., 120.]
+    assert [mm for _, mm in coords] == pytest.approx([3., 7., 11.])
