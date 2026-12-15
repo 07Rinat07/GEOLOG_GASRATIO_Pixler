@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, replace
@@ -29,7 +30,7 @@ from geoworkbench.printing.masterlog_renderer import (
     masterlog_header_size_mm,
     paint_masterlog_header,
 )
-from geoworkbench.printing.page_renderer import paint_widget_page
+from geoworkbench.printing.page_renderer import PageDepthCoordinateProbe, paint_widget_page
 from geoworkbench.printing.pagination import (
     PrintPageSlice,
     PrintPaginationSettings,
@@ -604,6 +605,25 @@ def _build_automatic_page_slices(
     )
 
 
+def _is_document_graph_page(page: PrintDocumentPage) -> bool:
+    return (
+        not page.is_passport_page
+        and not page.is_column_header_page
+        and page.rock_appendix_index is None
+        and page.has_vertical_range
+    )
+
+
+def _require_depth_probe_widget(widget: QWidget) -> None:
+    if (
+        not isinstance(widget, TabletView)
+        or widget.vertical_axis_is_time
+        or not widget.printable_tracks()
+        or widget.printable_vertical_range() is None
+    ):
+        raise ValueError("Document depth probe requires a tablet with a depth range")
+
+
 def paint_document_pages(
     widget: QWidget,
     painter: QPainter,
@@ -615,7 +635,17 @@ def paint_document_pages(
     high_quality: bool = True,
     first_page: int | None = None,
     last_page: int | None = None,
+    depth_probe_factory: Callable[[PrintDocumentPage, PrintDocumentPlan], PageDepthCoordinateProbe] | None = None,
 ) -> PrintDocumentPlan:
+    """Paint selected sheets, optionally measuring each actual graph page.
+
+    The factory receives original document page metadata, including the vertical
+    interval and horizontal continuation. It must supply the explicit samples
+    and DPI in device coordinates. It is never called for passport, legend or
+    appendix sheets. Default output and range restoration are unchanged.
+    """
+    if depth_probe_factory is not None:
+        _require_depth_probe_widget(widget)
     plan = build_document_plan(widget, job, context=context)
     selected = tuple(
         page
@@ -631,6 +661,11 @@ def paint_document_pages(
             if output_index > 0 and not page_device.newPage():
                 raise RuntimeError("Принтер/PDF не смог создать следующую страницу")
             _apply_page_range(widget, page)
+            depth_probe = None
+            if depth_probe_factory is not None and _is_document_graph_page(page):
+                depth_probe = depth_probe_factory(page, plan)
+                if not isinstance(depth_probe, PageDepthCoordinateProbe):
+                    raise ValueError("Depth probe factory must return a page probe")
             paint_document_page(
                 widget,
                 painter,
@@ -640,6 +675,7 @@ def paint_document_pages(
                 job=job,
                 context=context,
                 high_quality=high_quality,
+                depth_probe=depth_probe,
             )
     return plan
 
@@ -692,7 +728,15 @@ def paint_document_page(
     job: PrintJobSettings,
     context: PrintDocumentContext,
     high_quality: bool = True,
+    depth_probe: PageDepthCoordinateProbe | None = None,
 ) -> None:
+    if depth_probe is not None:
+        _require_depth_probe_widget(widget)
+        if not _is_document_graph_page(page):
+            raise ValueError("Depth probe requires a document graph page")
+        assert page.start is not None and page.end is not None
+        if not page.start <= depth_probe.values[0] < depth_probe.values[-1] <= page.end:
+            raise ValueError("Depth probe samples must lie within the planned page interval")
     if page_rect.width() <= 0 or page_rect.height() <= 0:
         raise ValueError("Недопустимая область страницы")
 
@@ -818,6 +862,7 @@ def paint_document_page(
             target_content_height=_page_target_content_height(plan, page),
             layout_content_height=plan.target_content_height_px,
             page_aspect_ratio=plan.tablet_page_aspect_ratio,
+            depth_probe=depth_probe,
         )
         _paint_footer(
             painter,

@@ -22,6 +22,8 @@ vertical graph coordinates in millimetres and separate physical printer acceptan
 The internal diagnostic mechanism can measure the submitted vertical coordinates of graph
 columns during rendering. It excludes separate legend sheets and does not certify the
 physical scale; a user-selectable 1:N mode is not yet enabled.
+Measurements retain the original document numbers and intervals of selected graph pages;
+passport sheets and text appendices are also excluded. Time axes are not measured.
 
 ## Physical printer
 
