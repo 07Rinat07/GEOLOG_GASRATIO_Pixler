@@ -83,6 +83,10 @@ ARCHIE_STALE_CONTEXT = (
     "tests/test_gis_archie_tablet_handoff.py::"
     "test_transient_archie_panel_discards_stale_source_or_context"
 )
+CURVE_PICKER_LARGE_CATALOG = (
+    "tests/test_main_window_visible_depth_refresh.py::"
+    "test_tablet_curve_picker_has_operable_scrollbars_for_large_las_catalog"
+)
 DEFAULT_PROFILE = "default"
 REPLAY_PROFILES = {
     DEFAULT_PROFILE: SCENARIOS,
@@ -97,6 +101,10 @@ REPLAY_PROFILES = {
         ("workspace-focus-ru", f"{WORKSPACE_FOCUS}[ru]"),
         ("workspace-focus-kk", f"{WORKSPACE_FOCUS}[kk]"),
         ("workspace-focus-en", f"{WORKSPACE_FOCUS}[en]"),
+    ),
+    "curve-picker-large-catalog": (
+        ("curve-picker-40", f"{CURVE_PICKER_LARGE_CATALOG}[40]"),
+        ("curve-picker-120", f"{CURVE_PICKER_LARGE_CATALOG}[120]"),
     ),
     "archie-stale-context": (
         ("archie-outside-interval", f"{ARCHIE_STALE_CONTEXT}[outside_interval]"),

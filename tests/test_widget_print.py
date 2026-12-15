@@ -354,3 +354,111 @@ def test_capture_rejects_invalid_depth_sample_values_before_layout(qapp, values)
             )
     finally:
         view.close()
+
+
+@pytest.mark.parametrize("mode", ("fit", "repeated", "continuation"))
+def test_page_depth_probe_observes_real_tablet_graph(qapp, mode):
+    import numpy as np
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QImage, QPainter
+
+    from geoworkbench.domain.models import Dataset, DatasetKind, DepthDomain
+    from geoworkbench.printing.form_column_layout import original_column_layout
+    from geoworkbench.printing.page_renderer import (
+        PageDepthCoordinateProbe, paint_widget_page,
+    )
+    from geoworkbench.printing.print_layout import PrintContinuationSlice, PrintScaleMode
+    from geoworkbench.tablet.models import TabletLayout, TrackDefinition, TrackKind
+    from geoworkbench.tablet.tablet_view import TabletView
+
+    view = TabletView()
+    view.resize(900, 620)
+    view.set_layout_model(TabletLayout([
+        TrackDefinition("depth", "Depth", TrackKind.DEPTH, width=120),
+        TrackDefinition("curve", "Curve", TrackKind.CURVE, width=300),
+    ]))
+    view.set_dataset(Dataset("probe", "Probe", DatasetKind.GTI, DepthDomain.MD,
+                             np.array([100., 110., 120.])))
+    view.show()
+    qapp.processEvents()
+    before = view.size(), view.visible_depth_range
+    tracks = view.printable_tracks()
+    widths = tuple(item.widget.width() for item in tracks)
+    layout = original_column_layout([item.definition for item in tracks])
+    continuation = None
+    scale_mode = PrintScaleMode.FIT
+    if mode == "continuation":
+        scale_mode = PrintScaleMode.ACTUAL_SIZE
+        continuation = PrintContinuationSlice(
+            float(layout.widths[0] + layout.spacing), float(layout.total_width),
+            2, 2, 25.4 / 96,
+        )
+
+    canvas = QImage(500, 1800, QImage.Format.Format_ARGB32)
+    canvas.setDotsPerMeterX(round(96 / 0.0254))
+    canvas.setDotsPerMeterY(round(96 / 0.0254))
+    values = (102., 110., 118.)
+    received = []
+    probe = PageDepthCoordinateProbe(values, canvas.logicalDpiY(), received.append)
+    painter = QPainter(canvas)
+    try:
+        paint_widget_page(
+            view, painter, QRectF(10., 10., 400., 1600.),
+            fit_form_columns=False, scale_mode=scale_mode, continuation=continuation,
+            repeat_column_header_at_bottom=(mode == "repeated"),
+            show_column_header=(mode != "continuation"), high_quality=False,
+            depth_probe=probe,
+        )
+        assert len(received) == 1
+        expected = [(1, "curve")] if mode == "continuation" else [(0, "depth"), (1, "curve")]
+        assert [(item.track_index, item.track_id) for item in received[0]] == expected
+        for item in received[0]:
+            assert tuple(value for value, _ in item.samples_mm) == values
+            y0, y1, y2 = (y for _, y in item.samples_mm)
+            assert y0 < y1 < y2
+            assert y1 - y0 == pytest.approx(y2 - y1, abs=1e-5)
+        assert (view.size(), view.visible_depth_range) == before
+        assert tuple(item.widget.width() for item in view.printable_tracks()) == widths
+        paint_widget_page(
+            view, painter, QRectF(10., 10., 400., 1600.), fit_form_columns=False,
+            high_quality=False,
+        )
+        assert len(received) == 1
+    finally:
+        painter.end()
+        view.close()
+
+
+@pytest.mark.parametrize("values,dpi", (
+    ((100., 120.), 96.), ((100., 100., 120.), 96.),
+    ((100., 110., 120.), 0.), ((100., 110., 120.), float("nan")),
+))
+def test_page_depth_probe_rejects_invalid_request(values, dpi):
+    from geoworkbench.printing.page_renderer import PageDepthCoordinateProbe
+
+    with pytest.raises(ValueError):
+        PageDepthCoordinateProbe(values, dpi, lambda _result: None)
+
+
+def test_page_depth_probe_rejects_non_tablet_graph(qapp):
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QImage, QPainter
+    from geoworkbench.printing.page_renderer import (
+        PageDepthCoordinateProbe, PageRenderError, paint_widget_page,
+    )
+
+    widget = QLabel("Not a depth graph")
+    widget.resize(100, 100)
+    canvas = QImage(200, 200, QImage.Format.Format_ARGB32)
+    painter = QPainter(canvas)
+    received = []
+    try:
+        with pytest.raises(PageRenderError, match="tablet graph page"):
+            paint_widget_page(
+                widget, painter, QRectF(0., 0., 100., 100.),
+                depth_probe=PageDepthCoordinateProbe((100., 110., 120.), 96., received.append),
+            )
+        assert not received
+    finally:
+        painter.end()
+        widget.close()
