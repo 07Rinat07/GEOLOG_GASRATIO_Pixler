@@ -1,3 +1,18 @@
+## Qt #544 — воспроизведение каталога кривых LAS (15.12.2026)
+
+Release Gate 49486895492: `[40]` прошёл, `[120]` завершился `0xC0000005` при создании PlotItem.
+Для проверки на Windows с закреплённым окружением выберите профиль `curve-picker-large-catalog`
+в ручном workflow или выполните:
+
+```powershell
+.\.venv\Scripts\python.exe tools/replay_windows_qt_native.py --output-dir build/ci-artifacts/qt-curve-picker --profile curve-picker-large-catalog --mode both --repetitions 4
+```
+
+Проверяются оба исходных варианта отдельно и в общем процессе в порядке 40, 120.
+Максимум 12 дочерних процессов, 30 минут timeout-бюджета. Сверить `native-runtime.json`,
+`results.json`, `verification.json` (workflow), дочерние журналы и WER minidump при наличии.
+Успешный повтор не подтверждает первопричину и не закрывает #544.
+
 ## GEOMECH-03 — полевая сверка GA Enniskillen 1 (10.12.2026)
 
 - Открыть локальный проект из [отчёта о сверке](GEOMECHANICS_FIELD_CHECK.md#воспроизведение).

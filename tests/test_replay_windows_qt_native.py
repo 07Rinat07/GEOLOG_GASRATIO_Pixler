@@ -58,6 +58,7 @@ def test_adaptive_geology_replays_exact_cases_alone_and_in_observed_order() -> N
     assert replay_module.DEFAULT_PROFILE == "default"
     assert set(replay_module.REPLAY_PROFILES) == {
         "default", ADAPTIVE_PROFILE, "workspace-focus", "archie-stale-context",
+        "curve-picker-large-catalog",
     }
     assert replay_plan(1, "both", profile="default") == replay_plan(1, "both")
 
@@ -549,4 +550,44 @@ def test_archie_stale_context_replays_all_five_cases_and_preserves_native_crash(
     assert report["completed"] == report["expected"] == 6
     assert report["all_passed"] is False
     assert [item["status"] for item in report["results"]] == ["passed"] * 5 + ["native_crash"]
+    assert report["results"][-1]["windows_exit_hex"] == "0xC0000005"
+
+
+def test_curve_picker_replays_observed_parameters_in_order_and_preserves_native_failure(tmp_path):
+    # Release Gate 49486895492: [40] passed, then [120] crashed in PlotItem.
+    base = (
+        "tests/test_main_window_visible_depth_refresh.py::"
+        "test_tablet_curve_picker_has_operable_scrollbars_for_large_las_catalog"
+    )
+    selectors = tuple(f"{base}[{count}]" for count in (40, 120))
+    profile = "curve-picker-large-catalog"
+    plan = replay_plan(1, "both", profile=profile)
+    assert plan == (
+        (1, "curve-picker-40", (selectors[0],)),
+        (1, "curve-picker-120", (selectors[1],)),
+        (1, "combined", selectors),
+    )
+    assert replay_plan(1, "isolated", profile=profile) == plan[:-1]
+    assert replay_plan(1, "sequence", profile=profile) == plan[-1:]
+    assert len(replay_plan(MAX_REPETITIONS, "both", profile=profile)) == 12
+    commands = []
+
+    def run(command, **kwargs):
+        commands.append(command[4:])
+        return subprocess.CompletedProcess(
+            command, 0xC0000005 if len(commands) == 3 else 0,
+            stdout="synthetic child", stderr="",
+        )
+
+    assert not execute_replay(
+        tmp_path, repetitions=1, mode="both", profile=profile, runner=run,
+    )
+    assert commands == [(selector,) for selector in selectors] + [selectors]
+    report = json.loads((tmp_path / "results.json").read_text(encoding="utf-8"))
+    assert report["profile"] == profile
+    assert report["completed"] == report["expected"] == 3
+    assert report["all_passed"] is False
+    assert [child["status"] for child in report["results"]] == [
+        "passed", "passed", "native_crash",
+    ]
     assert report["results"][-1]["windows_exit_hex"] == "0xC0000005"
