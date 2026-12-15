@@ -462,3 +462,148 @@ def test_page_depth_probe_rejects_non_tablet_graph(qapp):
     finally:
         painter.end()
         widget.close()
+
+
+@pytest.mark.parametrize("dpi,first", ((72, 1), (300, 2)))
+def test_document_depth_probe_measures_selected_pdf_graph_pages(qapp, tmp_path, dpi, first):
+    import fitz
+    import numpy as np
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QPainter
+    from shiboken6 import delete
+
+    from geoworkbench.domain.models import Dataset, DatasetKind, DepthDomain
+    from geoworkbench.printing.document_renderer import (
+        PrintDocumentContext, build_document_plan, paint_document_pages,
+    )
+    from geoworkbench.printing.page_renderer import PageDepthCoordinateProbe
+    from geoworkbench.printing.page_settings import PrintPageSettings
+    from geoworkbench.printing.pagination import PrintPaginationSettings, PrintRangeMode
+    from geoworkbench.printing.print_job import PrintJobSettings, PrintOutputFormat
+    from geoworkbench.tablet.models import TabletLayout, TrackDefinition, TrackKind
+    from geoworkbench.tablet.tablet_view import TabletView
+
+    view = TabletView()
+    view.resize(900, 620)
+    view.set_layout_model(TabletLayout([
+        TrackDefinition("depth", "Depth", TrackKind.DEPTH, width=120),
+        TrackDefinition("curve", "Curve", TrackKind.CURVE, width=300),
+    ]))
+    view.set_dataset(Dataset("doc-probe", "Probe", DatasetKind.GTI, DepthDomain.MD,
+                             np.linspace(100., 120., 201)))
+    view.show()
+    qapp.processEvents()
+    before = view.size(), view.visible_depth_range
+    widths = tuple(item.widget.width() for item in view.printable_tracks())
+    target = tmp_path / "depth-probe.pdf"
+    job = PrintJobSettings(
+        output_format=PrintOutputFormat.PDF, target=target, dpi=dpi,
+        page=PrintPageSettings(fit_form_columns=False),
+        pagination=PrintPaginationSettings(range_mode=PrintRangeMode.FULL, units_per_page=10.),
+        repeat_column_header_at_bottom=True,
+    )
+    context = PrintDocumentContext("Probe")
+    plan = build_document_plan(view, job, context=context)
+    assert len(plan.pages) >= 3 and plan.pages[-1].is_column_header_page
+    writer = _pdf_writer(target)
+    writer.setResolution(dpi)
+    writer.setPageMargins(job.page.qt_margins, QPageLayout.Unit.Millimeter)
+    requested = []
+    observed = []
+
+    def make_probe(page, document_plan):
+        assert page.has_vertical_range and not page.is_column_header_page
+        assert document_plan.pages[page.index - 1] == page
+        assert view.visible_depth_range == pytest.approx((page.start, page.end))
+        requested.append(page.index)
+        values = tuple(page.start + (page.end - page.start) * fraction
+                       for fraction in (0.2, 0.5, 0.8))
+
+        def receive(coordinates):
+            observed.append((page, coordinates))
+
+        return PageDepthCoordinateProbe(values, writer.logicalDpiY(), receive)
+
+    painter = QPainter(writer)
+    try:
+        result = paint_document_pages(
+            view, painter, writer, QRectF(0., 0., writer.width(), writer.height()),
+            job=job, context=context, high_quality=False, first_page=first,
+            depth_probe_factory=make_probe,
+        )
+        assert result == plan
+        expected = [page.index for page in plan.pages
+                    if page.index >= first and page.has_vertical_range]
+        assert requested == expected
+        assert [page.index for page, _ in observed] == expected
+        assert observed
+        for page, coords in observed:
+            assert [(item.track_index, item.track_id) for item in coords] == [
+                (0, "depth"), (1, "curve"),
+            ]
+            for item in coords:
+                assert page.start < item.samples_mm[0][0] < item.samples_mm[-1][0] < page.end
+                y0, y1, y2 = (y for _, y in item.samples_mm)
+                assert 0. <= y0 < y1 < y2 <= 297.
+                assert y1 - y0 == pytest.approx(y2 - y1, abs=1e-5)
+        assert (view.size(), view.visible_depth_range) == before
+        assert tuple(item.widget.width() for item in view.printable_tracks()) == widths
+    finally:
+        painter.end()
+        delete(writer)
+        view.close()
+
+    with fitz.open(target) as pdf:
+        assert len(pdf) == plan.page_count - first + 1
+
+
+def test_document_depth_probe_rejects_out_of_page_samples_and_restores_range(qapp):
+    import numpy as np
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QImage, QPainter
+
+    from geoworkbench.domain.models import Dataset, DatasetKind, DepthDomain
+    from geoworkbench.printing.document_renderer import PrintDocumentContext, paint_document_pages
+    from geoworkbench.printing.page_renderer import PageDepthCoordinateProbe
+    from geoworkbench.printing.pagination import PrintPaginationSettings, PrintRangeMode
+    from geoworkbench.printing.print_job import PrintJobSettings, PrintOutputFormat
+    from geoworkbench.tablet.models import TabletLayout, TrackDefinition, TrackKind
+    from geoworkbench.tablet.tablet_view import TabletView
+
+    view = TabletView()
+    view.resize(900, 620)
+    view.set_layout_model(TabletLayout([
+        TrackDefinition("depth", "Depth", TrackKind.DEPTH, width=120),
+    ]))
+    view.set_dataset(Dataset("probe-invalid", "Probe", DatasetKind.GTI, DepthDomain.MD,
+                             np.linspace(100., 120., 201)))
+    view.show()
+    qapp.processEvents()
+    view.set_visible_depth(102., 118.)
+    before = view.visible_depth_range
+    canvas = QImage(800, 1000, QImage.Format.Format_ARGB32)
+    painter = QPainter(canvas)
+    received = []
+    job = PrintJobSettings(
+        output_format=PrintOutputFormat.PRINTER,
+        pagination=PrintPaginationSettings(range_mode=PrintRangeMode.FULL, units_per_page=10.),
+    )
+
+    def make_probe(page, _plan):
+        assert view.visible_depth_range == pytest.approx((page.start, page.end))
+        return PageDepthCoordinateProbe(
+            (page.start - 1., page.start, page.end), canvas.logicalDpiY(), received.append,
+        )
+
+    try:
+        with pytest.raises(ValueError, match="planned page interval"):
+            paint_document_pages(
+                view, painter, canvas, QRectF(0., 0., 800., 1000.),
+                job=job, context=PrintDocumentContext("Probe"),
+                depth_probe_factory=make_probe,
+            )
+        assert view.visible_depth_range == before
+        assert not received
+    finally:
+        painter.end()
+        view.close()
