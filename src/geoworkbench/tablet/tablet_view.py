@@ -3119,6 +3119,11 @@ class TabletView(QWidget):
         return index.index_id if index is not None else None
 
     @property
+    def printable_depth_axis_type(self) -> IndexType | None:
+        index = self._vertical_index()
+        return index.index_type if index is not None and index.role is IndexRole.DEPTH else None
+
+    @property
     def vertical_axis_is_time(self) -> bool:
         index = self._vertical_index()
         return index is not None and index.role is IndexRole.TIME

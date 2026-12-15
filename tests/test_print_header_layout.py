@@ -805,3 +805,91 @@ def test_physical_depth_coordinates_keep_original_horizontal_track_and_source_cr
     coords = physical_depth_samples_from_placement(evidence, placement, device_dpi_y=254.)
     assert [depth for depth, _ in coords] == [100., 110., 120.]
     assert [mm for _, mm in coords] == pytest.approx([3., 7., 11.])
+
+
+@pytest.mark.parametrize("case", ("valid", "shift", "stretch", "missing", "duplicate", "wrong-axis",
+                                  "wrong-unit", "wrong-interval", "coarse-tolerance"))
+def test_physical_document_probe_checks_actual_column_evidence(qapp, case):
+    import numpy as np
+
+    from geoworkbench.domain.models import Dataset, DatasetKind, DepthDomain, IndexType
+    from geoworkbench.printing.document_renderer import physical_depth_verification_probe
+    from geoworkbench.printing.page_renderer import PageDepthCoordinates
+    from geoworkbench.printing.physical_depth_scale import build_physical_depth_plan
+    from geoworkbench.tablet.models import TabletLayout, TrackDefinition, TrackKind
+
+    tablet = TabletView()
+    tablet.resize(600, 500)
+    tablet.set_layout_model(TabletLayout([
+        TrackDefinition("depth", "Depth", TrackKind.DEPTH, width=120),
+        TrackDefinition("curve", "Curve", TrackKind.CURVE, width=240),
+    ]))
+    tablet.set_dataset(Dataset("verify", "Verify", DatasetKind.GTI, DepthDomain.MD,
+                               np.linspace(51., 251., 201)))
+    tablet.show()
+    qapp.processEvents()
+    physical = build_physical_depth_plan(
+        axis_type=IndexType.TVD if case == "wrong-axis" else IndexType.MD,
+        depth_unit="ft" if case == "wrong-unit" else "m",
+        top_depth=51., bottom_depth=251., denominator=500,
+        first_graph_height_mm=150., regular_graph_height_mm=170.,
+    )
+    # On the short last vertical interval, sheet 7 follows a passport and two
+    # horizontal continuations for each preceding interval.
+    page = PrintDocumentPage(
+        PrintPageSlice(211., 250. if case == "wrong-interval" else 251., 3, 3),
+        PrintContinuationSlice(200., 400., 2, 2, 25.4 / 96),
+        7, 8,
+    )
+    cover = PrintDocumentPage(
+        PrintPageSlice(None, None, 1, 1), page.continuation, 1, 8, is_passport_page=True,
+    )
+    other = tuple(
+        PrintDocumentPage(
+            PrintPageSlice(p.top_depth, p.bottom_depth, p.index, p.total),
+            PrintContinuationSlice(200. * (part - 1), 200. * part, part, 2, 25.4 / 96),
+            2 + (p.index - 1) * 2 + part - 1, 8,
+        )
+        for p in physical.pages[:2] for part in (1, 2)
+    )
+    preceding = replace(page, index=6, continuation=PrintContinuationSlice(0., 200., 1, 2, 25.4 / 96))
+    legend = replace(cover, index=8, is_passport_page=False, is_column_header_page=True)
+    document = PrintDocumentPlan((cover, *other, preceding, page, legend), axis_unit="m")
+    received = []
+
+    def probe():
+        return physical_depth_verification_probe(
+            tablet, page, document, physical, device_dpi_y=300.,
+            tolerance_mm=20. if case == "coarse-tolerance" else 0.01,
+            receive=lambda *result: received.append(result),
+        )
+
+    try:
+        if case in {"wrong-axis", "wrong-unit", "wrong-interval", "coarse-tolerance"}:
+            with pytest.raises(ValueError):
+                probe()
+        else:
+            check = probe()
+            assert check.values == (211., 231., 251.)
+            a = PageDepthCoordinates(0, "depth", ((211., 34.), (231., 74.), (251., 114.)))
+            b = PageDepthCoordinates(1, "curve", ((211., 34.), (231., 74.), (251., 114.)))
+            if case == "shift":
+                b = replace(b, samples_mm=tuple((depth, y + 1.) for depth, y in b.samples_mm))
+            elif case == "stretch":
+                b = replace(b, samples_mm=((211., 34.), (231., 74.), (251., 115.)))
+            coordinates = () if case == "missing" else (a, a) if case == "duplicate" else (a, b)
+            if case == "valid":
+                check.receive(coordinates)
+                assert len(received) == 1
+                observed_page, tracks = received[0]
+                assert observed_page.index == 7 and observed_page.vertical.index == 3
+                assert [(t.track_index, t.track_id, t.maximum_error_mm) for t in tracks] == [
+                    (0, "depth", 0.), (1, "curve", 0.),
+                ]
+            else:
+                with pytest.raises(ValueError):
+                    check.receive(coordinates)
+        if case != "valid":
+            assert not received
+    finally:
+        tablet.close()

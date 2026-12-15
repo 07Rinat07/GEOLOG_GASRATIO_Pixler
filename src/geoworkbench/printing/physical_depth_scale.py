@@ -123,6 +123,18 @@ def build_physical_depth_plan(
     )
 
 
+def validate_physical_depth_axis(
+    plan: PhysicalDepthPlan, *, axis_type: IndexType | None, depth_unit: str,
+) -> None:
+    """Reject a different coordinate system, allowing only equivalent unit names."""
+    if axis_type is not plan.axis_type:
+        raise ValueError("Physical depth plan axis differs from the active depth axis")
+    expected = _METRES_PER_UNIT.get(plan.depth_unit.strip().casefold())
+    actual = _METRES_PER_UNIT.get(depth_unit.strip().casefold())
+    if expected is None or actual != expected:
+        raise ValueError("Physical depth plan unit differs from the active depth unit")
+
+
 def validate_physical_depth_coordinates(
     plan: PhysicalDepthPlan,
     *,
