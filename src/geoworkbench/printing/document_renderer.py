@@ -634,6 +634,7 @@ class VerifiedDepthTrack:
     track_index: int
     track_id: str
     maximum_error_mm: float
+    samples_mm: tuple[tuple[float, float], ...]
 
 
 def physical_depth_verification_probe(
@@ -701,7 +702,7 @@ def physical_depth_verification_probe(
                 physical_plan, page_index=page.vertical.index,
                 samples=item.samples_mm, tolerance_mm=tolerance_mm,
             )
-            results.append(VerifiedDepthTrack(item.track_index, item.track_id, error))
+            results.append(VerifiedDepthTrack(item.track_index, item.track_id, error, item.samples_mm))
         # Each individual graph can have the correct slope but still be shifted
         # relative to its neighbours on the same physical sheet.
         for sample_index in range(len(values)):
@@ -767,6 +768,120 @@ def paint_document_pages(
                 depth_probe=depth_probe,
             )
     return plan
+
+
+@dataclass(frozen=True, slots=True)
+class VerifiedDepthSheet:
+    page: PrintDocumentPage
+    tracks: tuple[VerifiedDepthTrack, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class VerifiedDepthDocument:
+    document_plan: PrintDocumentPlan
+    physical_plan: PhysicalDepthPlan
+    sheets: tuple[VerifiedDepthSheet, ...]
+    tolerance_mm: float
+
+    @property
+    def maximum_error_mm(self) -> float:
+        return max(track.maximum_error_mm for sheet in self.sheets for track in sheet.tracks)
+
+
+def _physical_document_graph_pages(
+    plan: PrintDocumentPlan, physical: PhysicalDepthPlan,
+) -> tuple[PrintDocumentPage, ...]:
+    if any(page.index != index or page.total != plan.page_count
+           for index, page in enumerate(plan.pages, 1)):
+        raise ValueError("Invalid document page numbering")
+    graph_pages = tuple(page for page in plan.pages if _is_document_graph_page(page))
+    if not graph_pages or not physical.pages:
+        raise ValueError("Physical depth verification requires graph pages")
+    continuations = tuple(page.continuation for page in graph_pages if page.vertical.index == 1)
+    if (
+        not continuations
+        or tuple(part.index for part in continuations) != tuple(range(1, len(continuations) + 1))
+        or any(part.total != len(continuations) for part in continuations)
+    ):
+        raise ValueError("Incomplete horizontal continuations in the physical document")
+    expected = tuple(
+        (p.index, p.total, p.top_depth, p.bottom_depth, part)
+        for p in physical.pages for part in continuations
+    )
+    actual = tuple(
+        (page.vertical.index, page.vertical.total, page.start, page.end, page.continuation)
+        for page in graph_pages
+    )
+    if actual != expected:
+        raise ValueError("Document graph pages do not completely match the physical depth plan")
+    return graph_pages
+
+
+def paint_verified_document_pages(
+    widget: TabletView,
+    painter: QPainter,
+    page_device,
+    page_rect: QRectF,
+    *,
+    job: PrintJobSettings,
+    context: PrintDocumentContext,
+    physical_plan: PhysicalDepthPlan,
+    device_dpi_y: float,
+    tolerance_mm: float,
+    high_quality: bool = True,
+) -> VerifiedDepthDocument:
+    """Render the full document and verify every submitted graph sheet.
+
+    The existing renderer determines actual geometry; the independent physical
+    plan is a verification requirement, not a request to change that geometry.
+    No result is returned after incomplete or failed rendering, and subset
+    printing cannot be used as evidence of the whole document. Device finalization
+    and calibration remain the caller's responsibility.
+    """
+    _require_depth_probe_widget(widget)
+    expected: tuple[PrintDocumentPage, ...] | None = None
+    evidence: list[VerifiedDepthSheet] = []
+    group_bounds: dict[int, tuple[tuple[float, float], ...]] = {}
+
+    def receive(page: PrintDocumentPage, tracks: tuple[VerifiedDepthTrack, ...]) -> None:
+        if expected is None or len(evidence) >= len(expected) or page != expected[len(evidence)]:
+            raise ValueError("Unexpected or duplicate verified graph sheet")
+        # Compare the full envelope across all columns and horizontal parts of
+        # one vertical interval; checking only one reference column could hide
+        # shifts on opposite sides of that reference.
+        bounds = tuple(
+            (min(track.samples_mm[i][1] for track in tracks),
+             max(track.samples_mm[i][1] for track in tracks))
+            for i in range(len(tracks[0].samples_mm))
+        )
+        previous = group_bounds.get(page.vertical.index)
+        if previous is not None:
+            bounds = tuple((min(a, c), max(b, d))
+                           for (a, b), (c, d) in zip(previous, bounds, strict=True))
+        if any(upper - lower > tolerance_mm for lower, upper in bounds):
+            raise ValueError("Depth coordinates differ between horizontal continuations")
+        group_bounds[page.vertical.index] = bounds
+        evidence.append(VerifiedDepthSheet(page, tracks))
+
+    def make_probe(page: PrintDocumentPage, plan: PrintDocumentPlan) -> PageDepthCoordinateProbe:
+        nonlocal expected
+        if expected is None:
+            expected = _physical_document_graph_pages(plan, physical_plan)
+        if len(evidence) >= len(expected) or page != expected[len(evidence)]:
+            raise ValueError("Missing or out-of-order graph sheet measurements")
+        return physical_depth_verification_probe(
+            widget, page, plan, physical_plan, device_dpi_y=device_dpi_y,
+            tolerance_mm=tolerance_mm, receive=receive,
+        )
+
+    plan = paint_document_pages(
+        widget, painter, page_device, page_rect, job=job, context=context,
+        high_quality=high_quality, depth_probe_factory=make_probe,
+    )
+    graph_pages = _physical_document_graph_pages(plan, physical_plan)
+    if tuple(sheet.page for sheet in evidence) != graph_pages:
+        raise ValueError("Incomplete physical depth document measurements")
+    return VerifiedDepthDocument(plan, physical_plan, tuple(evidence), tolerance_mm)
 
 
 def _page_target_content_height(

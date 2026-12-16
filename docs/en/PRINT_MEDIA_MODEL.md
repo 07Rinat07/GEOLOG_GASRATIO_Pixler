@@ -26,6 +26,9 @@ Measurements retain the original document numbers and intervals of selected grap
 passport sheets and text appendices are also excluded. Time axes are not measured.
 Diagnostic verification of one sheet compares measured columns with an independent 1:N plan,
 including axis type, units, boundaries and alignment. It does not certify the entire document.
+Full-document diagnostic verification requires evidence for every graph sheet, including horizontal
+continuations. Missing, duplicate or misaligned measurements fail verification. It does not change
+layout or replace output finalization and physical device calibration.
 
 ## Physical printer
 
