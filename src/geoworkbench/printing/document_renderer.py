@@ -4,7 +4,7 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, replace
-from math import floor
+from math import floor, isfinite
 from typing import Iterator
 
 from PySide6.QtCore import QRectF, Qt
@@ -30,7 +30,12 @@ from geoworkbench.printing.masterlog_renderer import (
     masterlog_header_size_mm,
     paint_masterlog_header,
 )
-from geoworkbench.printing.page_renderer import PageDepthCoordinateProbe, paint_widget_page
+from geoworkbench.printing.page_renderer import (
+    PageDepthCoordinates, PageDepthCoordinateProbe, paint_widget_page,
+)
+from geoworkbench.printing.physical_depth_scale import (
+    PhysicalDepthPlan, validate_physical_depth_axis, validate_physical_depth_coordinates,
+)
 from geoworkbench.printing.pagination import (
     PrintPageSlice,
     PrintPaginationSettings,
@@ -622,6 +627,90 @@ def _require_depth_probe_widget(widget: QWidget) -> None:
         or widget.printable_vertical_range() is None
     ):
         raise ValueError("Document depth probe requires a tablet with a depth range")
+
+
+@dataclass(frozen=True, slots=True)
+class VerifiedDepthTrack:
+    track_index: int
+    track_id: str
+    maximum_error_mm: float
+
+
+def physical_depth_verification_probe(
+    widget: TabletView,
+    page: PrintDocumentPage,
+    document_plan: PrintDocumentPlan,
+    physical_plan: PhysicalDepthPlan,
+    *,
+    device_dpi_y: float,
+    tolerance_mm: float,
+    receive: Callable[[PrintDocumentPage, tuple[VerifiedDepthTrack, ...]], None],
+) -> PageDepthCoordinateProbe:
+    """Verify one submitted graph page against an independent physical plan.
+
+    This does not change page geometry or certify an entire document or printer.
+    A caller must invoke it for every graph page it intends to verify.
+    """
+    _require_depth_probe_widget(widget)
+    validate_physical_depth_axis(
+        physical_plan, axis_type=widget.printable_depth_axis_type,
+        depth_unit=widget.printable_vertical_unit,
+    )
+    validate_physical_depth_axis(
+        physical_plan, axis_type=widget.printable_depth_axis_type,
+        depth_unit=document_plan.axis_unit,
+    )
+    if (
+        not _is_document_graph_page(page)
+        or not 1 <= page.index <= document_plan.page_count
+        or document_plan.pages[page.index - 1] != page
+        or page.vertical.total != len(physical_plan.pages)
+        or not 1 <= page.vertical.index <= len(physical_plan.pages)
+    ):
+        raise ValueError("Document graph page does not match the physical depth plan")
+    physical_page = physical_plan.pages[page.vertical.index - 1]
+    if (page.start, page.end) != (physical_page.top_depth, physical_page.bottom_depth):
+        raise ValueError("Document interval differs from the physical depth plan")
+    if (
+        isinstance(tolerance_mm, bool)
+        or not isinstance(tolerance_mm, (float, int))
+        or not isfinite(tolerance_mm)
+        or not 0.0 < tolerance_mm < physical_page.graph_height_mm / 4.0
+    ):
+        raise ValueError("Physical depth verification requires a positive, sufficiently fine tolerance")
+    if not callable(receive):
+        raise ValueError("Physical depth verification requires a receiver")
+    top, bottom = physical_page.top_depth, physical_page.bottom_depth
+    midpoint = top + (bottom - top) / 2.0
+    if not top < midpoint < bottom:
+        raise ValueError("Physical depth page has no representable interior sample")
+    values = (top, midpoint, bottom)
+
+    def verify(coordinates: tuple[PageDepthCoordinates, ...]) -> None:
+        if (
+            not coordinates
+            or len({item.track_index for item in coordinates}) != len(coordinates)
+            or len({item.track_id for item in coordinates}) != len(coordinates)
+        ):
+            raise ValueError("Missing or duplicate graph column measurements")
+        results = []
+        for item in coordinates:
+            if tuple(depth for depth, _ in item.samples_mm) != values:
+                raise ValueError("Measured depths differ from the verification request")
+            error = validate_physical_depth_coordinates(
+                physical_plan, page_index=page.vertical.index,
+                samples=item.samples_mm, tolerance_mm=tolerance_mm,
+            )
+            results.append(VerifiedDepthTrack(item.track_index, item.track_id, error))
+        # Each individual graph can have the correct slope but still be shifted
+        # relative to its neighbours on the same physical sheet.
+        for sample_index in range(len(values)):
+            ordinates = [item.samples_mm[sample_index][1] for item in coordinates]
+            if max(ordinates) - min(ordinates) > tolerance_mm:
+                raise ValueError("Measured depth coordinates are not aligned across graph columns")
+        receive(page, tuple(results))
+
+    return PageDepthCoordinateProbe(values, device_dpi_y, verify)
 
 
 def paint_document_pages(
