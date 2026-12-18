@@ -1560,7 +1560,7 @@ rounding; these tests do not assert that native font quantization has been elimi
 python scripts/run_tests.py -q -p no:cacheprovider tests/test_masterlog_legend_unicode.py tests/test_masterlog_header_visual_profile.py tests/test_masterlog_control_layout.py tests/test_masterlog_renderer.py
 ```
 
-Документ актуален для **DIGITAL GEOLOG GASRATIO&PIXLER 0.7.93** на 9 сентября 2026 года. Краткая история
+Документ актуален для **STRATOVEY STUDIO 0.7.93** на 9 сентября 2026 года. Краткая история
 находится только в `CHANGELOG.md`; результаты конкретных CI/сборок хранятся как artifacts и не
 заменяют текущие команды проверки.
 
@@ -2248,7 +2248,7 @@ false negative. До этого автоматический результат 
   только `engineering_default` pending field calibration;
 - Report Passport для sourced calculation сохраняет formula id/version/provenance,
   expression hash и source;
-- canonical print wordmark — **DIGITAL GEOLOG GASRATIO&PIXLER** — одинаков в PDF, Masterlog,
+- canonical print wordmark — **STRATOVEY STUDIO** — одинаков в PDF, Masterlog,
   DOCX/XLSX и PDF creator metadata;
 - `tests/test_product_branding.py` дополнительно запрещает полный canonical wordmark literal во всех `src/**/*.py`, кроме `geoworkbench/brand.py`, чтобы новые adapters не создавали второй source of truth;
 - polished interpretation DOCX проверяется с подменённым `ReportVisualProfile`: production OOXML обязан использовать semantic accent/text/muted colours, title/body/table sizes, table header fill и border roles из профиля;

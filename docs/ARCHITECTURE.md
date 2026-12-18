@@ -327,7 +327,7 @@ INTERP-FUSION-01 после проверки лага/MD, газовых ком�
 
 ## Архитектурный стиль
 
-DIGITAL GEOLOG GASRATIO&PIXLER — desktop-модульный монолит на Python 3.11, PySide6, PyQtGraph и NumPy.
+STRATOVEY STUDIO — desktop-модульный монолит на Python 3.11, PySide6, PyQtGraph и NumPy.
 Модульность определяется направлением зависимостей и контрактами, а не количеством процессов.
 
 ```text

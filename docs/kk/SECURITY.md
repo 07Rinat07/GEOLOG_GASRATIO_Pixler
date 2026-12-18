@@ -25,7 +25,7 @@ TIFF, PNG, GIF, JPEG және PDF кескіндері бойынша регре
 Қайнаркөз: [Pillow 13.0.0](https://pypi.org/project/pillow/13.0.0/).
 
 
-Бұл нұсқаулық DIGITAL DIGITAL GEOLOG GASRATIO&PIXLER пайдаланушылары мен әкімшілеріне арналған. Қолданба
+Бұл нұсқаулық STRATOVEY STUDIO пайдаланушылары мен әкімшілеріне арналған. Қолданба
 well-control немесе emergency-shutdown system емес, decision-support tool болып табылады.
 Төмендегі нұсқаулармен бірге ұйымыңыздың access, backup және геологиялық деректерді өңдеу
 ережелерін қолданыңыз.

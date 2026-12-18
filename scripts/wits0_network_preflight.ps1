@@ -65,7 +65,7 @@ function Add-CommandOutput {
     }
 }
 
-Add-ReportLine "GEOLOG GASRATIO@Pixler - WITS0 network preflight"
+Add-ReportLine "STRATOVEY STUDIO - WITS0 network preflight"
 Add-ReportLine ("TimestampLocal={0}" -f (Get-Date -Format "yyyy-MM-ddTHH:mm:ssK"))
 Add-ReportLine ("ComputerName={0}" -f $env:COMPUTERNAME)
 Add-ReportLine ("PowerShell={0}" -f $PSVersionTable.PSVersion)

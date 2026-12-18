@@ -75,7 +75,7 @@ def main() -> int:
         dpi=args.dpi,
     )
     label = QLabel(
-        "GEOLOG GASRATIO@Pixler physical printer gate\n"
+        "STRATOVEY STUDIO physical printer gate\n"
         "A4 / A3 / custom / roll · Fit / 100% · continuation 1…N\n"
         "Русский · Қазақша · English · ΔP · µg/L · Ω · ρ"
     )

@@ -7,7 +7,8 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 
-_LOGO_RESOURCE = "resources/digital-geolog-logo.svg"
+_LOGO_RESOURCE = "resources/stratovey-studio-logo.svg"
+_ICON_RESOURCE = "resources/stratovey-studio-icon.svg"
 _HOME_BACKGROUND_RESOURCE = "resources/home-geology-background.svg"
 
 
@@ -49,4 +50,4 @@ def home_background_pixmap(width: int, height: int) -> QPixmap:
 
 
 def application_icon() -> QIcon:
-    return QIcon(logo_pixmap())
+    return QIcon(_svg_pixmap(_ICON_RESOURCE, 256, 256))

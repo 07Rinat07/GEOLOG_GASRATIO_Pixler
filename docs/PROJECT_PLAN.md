@@ -1,3 +1,12 @@
+## BRAND-01 — STRATOVEY STUDIO (18.12.2026, на проверке)
+
+- Единое отображаемое имя, новые логотипы для интерфейса и печати, общие wordmark отчётов,
+  заводские формы, README и руководства RU/KK/EN. Технические идентификаторы Qt, форматов,
+  пакета и сохранённых шаблонов остаются совместимыми. [Фирменный стиль](BRANDING.md).
+- Условия завершения: успешный обязательный Release Gate на PR, слияние только после всех
+  проверок, затем post-merge Gate на main. Не считать физическую печать принятой по одному CI.
+  Продолжить открытые задачи PRINT-REGRESSION и GEOMECH-03 по существующему плану.
+
 ## PRINT-REGRESSION / P1 — диагностика полевого Masterlog, 7 декабря 2026 (на проверке)
 
 - 10.12.2026: #1016 интегрирован, post-merge Release Gate [48524841703](https://github.com/07Rinat07/GEOLOG_GASRATIO_Pixler/actions/runs/48524841703) успешен 3/3 (`a4fdcfad`). Следующий инкремент #1012 (на проверке): в Fit на фиксированном носителе переносить паспорт только первой страницы на отдельный титульный лист, если паспорт не оставляет места для легенды и графика при плотности обычной страницы, но без паспорта такое место есть. Пересчитать первую глубинную ёмкость с учётом легенды, сохранить непрерывность интервалов, нумерацию и финальную легенду. Не менять EVERY_PAGE, рулон и случай переполнения самой легендой. Регрессия реального PDF с управляемой геометрией компактного viewport; полный CI ещё не подтверждён. Постраничный перенос строк легенды, физический 1:N и натурная печать остаются открытыми.
@@ -3162,7 +3171,7 @@ WITS-NET-01 остаётся внешним условием: пользоват
 для настройки сейчас нет. Разработка остальных независимых задач продолжается.
 Статусы завершения
 ниже относятся к main после интеграции этого инкремента и успешного exact-head Release gate.
-Приложение сохраняет каноническую industrial-blue DIGITAL GEOLOG айдентику. WITS развивается
+Приложение сохраняет каноническую industrial-blue STRATOVEY STUDIO айдентику. WITS развивается
 как операторское рабочее пространство с live-данными и состоянием подключения; расширенные
 настройки и диагностика отделяются от основного сценария.
 
@@ -3642,7 +3651,7 @@ QC-разницу. Source curves не подменяются; confirmed hard exc
 в `ui/application_style.py` и интегрированный последними branding/UI PR, считается текущей
 канонической айдентикой приложения. UI-SYS-01 **не является редизайном**: дальнейшие инкременты
 сохраняют выбранные navy/cyan/bright-work-surface токены, типографическую иерархию, логотип
-DIGITAL GEOLOG GASRATIO&PIXLER и общую визуальную плотность. Допустимы только перенос локальных
+STRATOVEY STUDIO и общую визуальную плотность. Допустимы только перенос локальных
 presentation-QSS в shared palette-aware contract, адаптивность, accessibility, состояния controls
 и устранение конфликтующих локальных стилей. Изменение ключевой палитры, визуального языка,
 брендинга или массовое переоформление компонентов выполняется только отдельным явно согласованным
@@ -3988,7 +3997,7 @@ Unicode legend slice: литологическая легенда и ЛБА Mast
 
 Цель — единый оригинальный профессиональный нефтесервисный стиль, ориентированный на лучшие
 практики полевых/инженерных отчётов, без копирования фирменной айдентики сторонних компаний.
-Печатный visual profile является **адаптацией текущей DIGITAL GEOLOG industrial-blue айдентики**,
+Печатный visual profile является **адаптацией текущей STRATOVEY STUDIO industrial-blue айдентики**,
 а не вторым редизайном приложения: navy/cyan brand-направление, wordmark и визуальная иерархия
 сохраняются, но значения contrast/fills/line weights подбираются для A4/A3/roll и grayscale.
 PRINT-STYLE-01 не меняет application theme tokens из UI-SYS-01.
@@ -4290,7 +4299,7 @@ PRINT-STYLE-01 не меняет application theme tokens из UI-SYS-01.
   внутреннем audit/provenance. RU/KK/EN, save/reopen, formula-like values и неизменность source
   data покрыты существующими document-control regressions; physical-print acceptance остаётся
   отдельным внешним этапом.
-- [x] **Единый печатный wordmark:** **DIGITAL GEOLOG GASRATIO&PIXLER** хранится только в
+- [x] **Единый печатный wordmark:** **STRATOVEY STUDIO** хранится только в
   `geoworkbench.brand.REPORT_BRAND_WORDMARK`/`APPLICATION_DISPLAY_NAME` и используется
   через shared visual/profile adapters в PDF, Masterlog, DOCX/XLSX и печатных формах.
   Regression запрещает повторный hard-code полного canonical wordmark в production Python
@@ -4503,7 +4512,7 @@ PRINT-STYLE-01 не меняет application theme tokens из UI-SYS-01.
   SLB real-time dashboard показывает live gauges/log tracks, Techlog Real Time обновляет streaming
   plots, Halliburton HalVue делает акцент на быстро настраиваемых displays/templates и alerts,
   NOV WellData — на one-click доступе к важному, персонализируемых screens/profiles и alarms.
-  DIGITAL GEOLOG сохраняет собственную industrial-blue айдентику, терминологию и Qt architecture.
+  STRATOVEY STUDIO сохраняет собственную industrial-blue айдентику, терминологию и Qt architecture.
 
   Уже существующие контракты сохраняются: explainable no-data/healthy/stale/degraded health,
   mnemonic-based workspace persistence, LIVE PREVIEW → persistent handoff, editable factory forms,
@@ -5674,7 +5683,7 @@ PR #569 интегрирован после трёх SUCCESS на 989fb6c8 (run3
 
 ### PRINT-STYLE-01 — общий footer geology DOCX (завершено)
 
-- Geology Word export использует существующий shared DIGITAL GEOLOG footer с RU/KK/EN page label и PAGE/NUMPAGES. Footer part, content type, relationship и section reference согласованы; bottom/footer gap 720 twips резервирует 36 pt. Tables, report values и source arrays сохраняются; физическая Word/printer приёмка отдельно.
+- Geology Word export использует существующий shared STRATOVEY STUDIO footer с RU/KK/EN page label и PAGE/NUMPAGES. Footer part, content type, relationship и section reference согласованы; bottom/footer gap 720 twips резервирует 36 pt. Tables, report values и source arrays сохраняются; физическая Word/printer приёмка отдельно.
 
 PR #570 интегрирован после трёх SUCCESS на 8eb6e472 (run38189079224), main aaf0bbf6.
 

@@ -40,7 +40,7 @@ def build_physical_acceptance_widget(case: Any):
     layout.setSpacing(12)
 
     heading = QLabel(
-        "GEOLOG GASRATIO@Pixler — REL-03 / CUT-03\n"
+        "STRATOVEY STUDIO — REL-03 / CUT-03\n"
         "Custom heading: Описание пород / Тау жыныстарының сипаттамасы\n"
         f"Case: {case.case_id}"
     )

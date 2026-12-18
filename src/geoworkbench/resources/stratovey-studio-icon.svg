@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 300 300" role="img">
+  <title>STRATOVEY STUDIO</title>
+  <desc>Standalone stratigraphic contour application icon.</desc>
+  <g transform="translate(0 0) scale(1)">
+      <rect width="300" height="300" rx="61" fill="#102B42"/>
+      <path d="M49 105 L112 65 Q123 58 137 65 L250 126 L250 155 L137 95 Q124 88 112 95 L49 135 Z" fill="#F3F7F8"/>
+      <path d="M49 147 L112 107 Q124 99 137 107 L250 168 L250 197 L137 137 Q124 129 112 137 L49 177 Z" fill="#17A3A1"/>
+      <path d="M49 189 L112 149 Q124 141 137 149 L250 210 L250 239 L137 179 Q124 171 112 179 L49 219 Z" fill="#D9AA60"/>
+    </g>
+</svg>

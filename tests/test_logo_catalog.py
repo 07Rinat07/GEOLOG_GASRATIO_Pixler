@@ -18,14 +18,14 @@ def test_final_digital_geolog_logo_is_installable_and_persistable(tmp_path) -> N
 
     factory = controller.item("factory-digital-geolog")
     assert factory.read_only is True
-    assert factory.name == "DIGITAL GEOLOG GASRATIO&PIXLER"
+    assert factory.name == "STRATOVEY STUDIO"
 
     asset = controller.resolve_asset(factory.logo_id)
     assert asset.media_type == "image/png"
     assert asset.payload.startswith(b"\x89PNG\r\n\x1a\n")
     assert asset.asset_id in session.image_assets
 
-    entry = controller.copy_factory(factory.logo_id, name="DIGITAL GEOLOG — проект")
+    entry = controller.copy_factory(factory.logo_id, name="STRATOVEY STUDIO — проект")
     target = tmp_path / "digital-geolog.geolog.json"
     save_project(session.project, target, image_assets=session.image_assets)
     loaded = load_project_document(target)

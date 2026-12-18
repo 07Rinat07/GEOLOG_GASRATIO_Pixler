@@ -242,7 +242,7 @@ def _write_xlsx(path: Path, report: InterpretationReport, language: AppLanguage)
     for cell in meter["C"][1:]:
         cell.number_format = "0.0%"
     meter.sheet_properties.tabColor = visual.palette.accent.lstrip("#")
-    meter["A1"].comment = Comment(labels["meter_note"], "DIGITAL GEOLOG")
+    meter["A1"].comment = Comment(labels["meter_note"], REPORT_BRAND_WORDMARK)
 
     workbook.save(path)
 

@@ -2,7 +2,7 @@
   "schema_version": 9,
   "form_id": "factory-masterlog-geological-geochemical",
   "name": "МАСТЕРЛОГ — эталонная глубинная форма по образцу",
-  "description": "Заводской шаблон GEOLOG Gas Ratio & Pixler",
+  "description": "Заводской шаблон STRATOVEY STUDIO",
   "axis_kind": "depth",
   "origin": "factory",
   "read_only": true,

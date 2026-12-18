@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "geolog-gasratio-pixler"
 version = "0.7.96"
-description = "Desktop workbench for LAS, gas ratio, Pixler profiles and geological masterlogs"
+description = "STRATOVEY STUDIO — desktop workbench for LAS, gas ratio, Pixler profiles and geological masterlogs"
 authors = [
   { name = "Rinat Sarmuldin", email = "ura07srr@gmail.com" }
 ]
@@ -47,6 +47,7 @@ security = [
 analysis = ["scipy>=1.12", "pandas>=2.2", "pyarrow>=15"]
 
 [project.scripts]
+stratovey-studio = "geoworkbench.app.main:main"
 geolog-gasratio-pixler = "geoworkbench.app.main:main"
 geoworkbench = "geoworkbench.app.main:main"
 

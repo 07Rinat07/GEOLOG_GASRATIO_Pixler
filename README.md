@@ -1,4 +1,6 @@
-# DIGITAL GEOLOG GASRATIO&PIXLER
+# STRATOVEY STUDIO
+
+[Фирменный стиль и совместимость при обновлении](docs/BRANDING.md). После установки запуск доступен командой `stratovey-studio`; прежние команды также поддерживаются.
 
 Настольная платформа для подготовки, проверки, интерпретации и визуализации буровых,
 газокаротажных, LAS- и GeoScape2/GS2-данных. Приложение объединяет работу с исходными данными,
@@ -200,15 +202,15 @@ python scripts/run_tests.py -p no:cacheprovider
 
 <p align="center">
   <img
-    src="src/geoworkbench/resources/digital-geolog-logo.svg"
-    alt="Логотип DIGITAL GEOLOG GASRATIO&PIXLER"
+    src="src/geoworkbench/resources/stratovey-studio-print.svg"
+    alt="Логотип STRATOVEY STUDIO"
     width="720"
   >
 </p>
 
 <p align="center">
   <strong>Rinat Sarmuldin</strong><br>
-  Автор и разработчик проекта DIGITAL GEOLOG GASRATIO&PIXLER.
+  Автор и разработчик проекта STRATOVEY STUDIO.
 </p>
 
 ## Документация

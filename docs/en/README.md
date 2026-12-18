@@ -1,6 +1,6 @@
 # User guide
 
-DIGITAL GEOLOG GASRATIO&PIXLER is an editor for drilling, mud-logging, LAS, and GeoScape2/GS2 data.
+STRATOVEY STUDIO is an editor for drilling, mud-logging, LAS, and GeoScape2/GS2 data.
 
 ## Implemented features and planned stages
 
