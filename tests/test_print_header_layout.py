@@ -893,3 +893,117 @@ def test_physical_document_probe_checks_actual_column_evidence(qapp, case):
             assert not received
     finally:
         tablet.close()
+
+
+def test_full_document_depth_verification_requires_every_graph_sheet(qapp, monkeypatch):
+    import numpy as np
+
+    import geoworkbench.printing.document_renderer as renderer
+    from geoworkbench.domain.models import Dataset, DatasetKind, DepthDomain, IndexType
+    from geoworkbench.printing.page_renderer import PageDepthCoordinates
+    from geoworkbench.printing.physical_depth_scale import build_physical_depth_plan
+    from geoworkbench.tablet.models import TabletLayout, TrackDefinition, TrackKind
+
+    tablet = TabletView()
+    tablet.resize(600, 500)
+    tablet.set_layout_model(TabletLayout([
+        TrackDefinition("depth", "Depth", TrackKind.DEPTH, width=120),
+        TrackDefinition("curve", "Curve", TrackKind.CURVE, width=240),
+    ]))
+    tablet.set_dataset(Dataset("full-verify", "Verify", DatasetKind.GTI, DepthDomain.MD,
+                               np.linspace(100., 115., 151)))
+    tablet.show()
+    qapp.processEvents()
+    tablet.set_visible_depth(102., 110.)
+    before = tablet.visible_depth_range
+    physical = build_physical_depth_plan(
+        axis_type=IndexType.MD, depth_unit="m", top_depth=100., bottom_depth=115.,
+        denominator=500, first_graph_height_mm=20., regular_graph_height_mm=20.,
+    )
+    parts = tuple(PrintContinuationSlice(float(i * 200), float((i + 1) * 200),
+                                         i + 1, 2, 25.4 / 96) for i in range(2))
+    cover = PrintDocumentPage(PrintPageSlice(None, None, 1, 1), parts[0], 1, 6,
+                              is_passport_page=True)
+    graphs = tuple(
+        PrintDocumentPage(PrintPageSlice(p.top_depth, p.bottom_depth, p.index, p.total),
+                          part, 2 + (p.index - 1) * 2 + part.index - 1, 6)
+        for p in physical.pages for part in parts
+    )
+    legend = replace(cover, index=6, is_passport_page=False, is_column_header_page=True)
+    original = PrintDocumentPlan((cover, *graphs, legend), axis_unit="m")
+    job = PrintJobSettings(output_format=PrintOutputFormat.PRINTER)
+    canvas = QImage(600, 800, QImage.Format.Format_ARGB32)
+    painter = QPainter(canvas)
+
+    class PageDevice:
+        def newPage(self):
+            return True
+
+    try:
+        for case in ("valid", "missing", "duplicate", "shift", "stretch", "missing-final",
+                     "missing-continuation", "no-graphs", "failed-legend"):
+            document = original
+            if case == "missing-continuation":
+                remaining = (cover, *graphs[:-1], legend)
+                document = replace(original, pages=tuple(
+                    replace(page, index=i, total=len(remaining))
+                    for i, page in enumerate(remaining, 1)
+                ))
+            elif case == "no-graphs":
+                document = replace(original, pages=(replace(cover, total=1),))
+            monkeypatch.setattr(renderer, "build_document_plan", lambda *a, **k: document)
+            painted = []
+
+            def paint(_widget, _painter, _rect, *, page, depth_probe, **kwargs):
+                painted.append(page.index)
+                if not page.has_vertical_range:
+                    assert depth_probe is None
+                    if case == "failed-legend" and page.is_column_header_page:
+                        raise RuntimeError("synthetic device failure")
+                    return
+                assert depth_probe is not None
+                assert tablet.visible_depth_range == pytest.approx((page.start, page.end))
+                if (case == "missing" and page.index == 2
+                        or case == "missing-final" and page.index == 5):
+                    return
+                # Synthetic, independently specified evidence at 2 mm/m,
+                # with a shorter final interval. The real raster path is
+                # exercised by the separate placement and PDF tests.
+                top = 30. if page.vertical.index == 1 else 10.
+                if case == "shift" and page.index == 3:
+                    top += 1.
+                samples = tuple((depth, top + (depth - page.start) * 2.)
+                                for depth in depth_probe.values)
+                if case == "stretch" and page.index == 5:
+                    samples = samples[:-1] + ((samples[-1][0], samples[-1][1] + 1.),)
+                part = page.continuation.index - 1
+                coordinates = (PageDepthCoordinates(part, ("depth", "curve")[part], samples),)
+                depth_probe.receive(coordinates)
+                if case == "duplicate" and page.index == 2:
+                    depth_probe.receive(coordinates)
+
+            monkeypatch.setattr(renderer, "paint_document_page", paint)
+
+            def render():
+                return renderer.paint_verified_document_pages(
+                    tablet, painter, PageDevice(), QRectF(0., 0., 600., 800.),
+                    job=job, context=PrintDocumentContext("Verify"), physical_plan=physical,
+                    device_dpi_y=300., tolerance_mm=0.01, high_quality=False,
+                )
+
+            if case == "valid":
+                result = render()
+                assert result.document_plan == original and result.physical_plan == physical
+                assert [sheet.page.index for sheet in result.sheets] == [2, 3, 4, 5]
+                assert result.maximum_error_mm == 0.
+                assert result.sheets[-1].tracks[0].samples_mm == (
+                    (110., 10.), (112.5, 15.), (115., 20.),
+                )
+                assert painted == [1, 2, 3, 4, 5, 6]
+            else:
+                with pytest.raises(RuntimeError if case == "failed-legend" else ValueError):
+                    render()
+            assert tablet.visible_depth_range == before
+    finally:
+        painter.end()
+        tablet.close()
