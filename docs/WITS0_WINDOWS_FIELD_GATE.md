@@ -17,7 +17,7 @@ assumed.
 ## Network preflight
 
 Before changing WITS0 framing, parser profiles or channel mapping, verify that the target TCP
-listener is reachable from the GEOLOG workstation. From the repository root on Windows PowerShell:
+listener is reachable from the STRATOVEY STUDIO workstation. From the repository root on Windows PowerShell:
 
 ```powershell
 .\scripts\wits0_network_preflight.ps1

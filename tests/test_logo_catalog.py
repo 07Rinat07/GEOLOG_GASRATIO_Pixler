@@ -9,7 +9,7 @@ def _session() -> ProjectSession:
     return ProjectSession(Project(new_id(), "Logo catalog test"))
 
 
-def test_final_digital_geolog_logo_is_installable_and_persistable(tmp_path) -> None:
+def test_stratovey_studio_logo_is_installable_and_persistable(tmp_path) -> None:
     from geoworkbench.storage.atomic_json import save_project
     from geoworkbench.storage.project_codec import load_project_document
 
@@ -26,7 +26,7 @@ def test_final_digital_geolog_logo_is_installable_and_persistable(tmp_path) -> N
     assert asset.asset_id in session.image_assets
 
     entry = controller.copy_factory(factory.logo_id, name="STRATOVEY STUDIO — проект")
-    target = tmp_path / "digital-geolog.geolog.json"
+    target = tmp_path / "stratovey-studio.geolog.json"
     save_project(session.project, target, image_assets=session.image_assets)
     loaded = load_project_document(target)
 

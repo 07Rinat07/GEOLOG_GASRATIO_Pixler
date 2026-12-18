@@ -64,7 +64,7 @@ python -m pip install -e ".[dev]"
 python -m geoworkbench.app.main
 ```
 
-Каноническая команда запуска — `python -m geoworkbench.app.main`. Она используется в README,
+После установки доступна также команда `stratovey-studio`. Каноническая команда запуска — `python -m geoworkbench.app.main`. Она используется в README,
 тестах и release gate. Команду следует выполнять из активированного виртуального окружения.
 Для запуска без инструментов разработки замените `-e ".[dev]"` на `-e .`. Основной release-gate
 проекта выполняется в Windows; на Linux и macOS перед рабочим применением проверьте GUI, печать и
