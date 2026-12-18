@@ -36,6 +36,12 @@ finalization, reopening the PDF and checking its sheet count. Failure preserves 
 The file-structure check is not a second measurement of the saved raster or printer calibration.
 Ordinary export and layout are unchanged.
 
+Before rendering, the independent plan is reconstructed from its axis, units, denominator,
+depth interval and graph capacities. Inconsistent page numbering, gaps, overlaps or derived
+heights are rejected. All graph sheets, DPI, axis and tolerances (including the short final
+interval) are checked before painting the first sheet. Actual measurements still run during
+rendering; ordinary printing and layout are unchanged.
+
 ## Physical printer
 
 After the native system dialog, the application validates media support, custom/roll bounds,

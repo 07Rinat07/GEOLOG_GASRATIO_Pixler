@@ -941,7 +941,8 @@ def test_full_document_depth_verification_requires_every_graph_sheet(qapp, monke
 
     try:
         for case in ("valid", "missing", "duplicate", "shift", "stretch", "missing-final",
-                     "missing-continuation", "no-graphs", "failed-legend"):
+                     "missing-continuation", "no-graphs", "failed-legend", "wrong-denominator",
+                     "wrong-axis", "coarse-final-tolerance", "invalid-dpi"):
             document = original
             if case == "missing-continuation":
                 remaining = (cover, *graphs[:-1], legend)
@@ -985,10 +986,17 @@ def test_full_document_depth_verification_requires_every_graph_sheet(qapp, monke
             monkeypatch.setattr(renderer, "paint_document_page", paint)
 
             def render():
+                candidate = physical
+                if case == "wrong-denominator":
+                    candidate = replace(physical, denominator=1000)
+                elif case == "wrong-axis":
+                    candidate = replace(physical, axis_type=IndexType.TVD)
                 return renderer.paint_verified_document_pages(
                     tablet, painter, PageDevice(), QRectF(0., 0., 600., 800.),
-                    job=job, context=PrintDocumentContext("Verify"), physical_plan=physical,
-                    device_dpi_y=300., tolerance_mm=0.01, high_quality=False,
+                    job=job, context=PrintDocumentContext("Verify"), physical_plan=candidate,
+                    device_dpi_y=0. if case == "invalid-dpi" else 300.,
+                    tolerance_mm=3. if case == "coarse-final-tolerance" else 0.01,
+                    high_quality=False,
                 )
 
             if case == "valid":
@@ -1003,6 +1011,9 @@ def test_full_document_depth_verification_requires_every_graph_sheet(qapp, monke
             else:
                 with pytest.raises(RuntimeError if case == "failed-legend" else ValueError):
                     render()
+                if case in {"wrong-denominator", "wrong-axis", "coarse-final-tolerance",
+                            "invalid-dpi", "missing-continuation", "no-graphs"}:
+                    assert not painted  # Reject even before submitting the passport.
             assert tablet.visible_depth_range == before
     finally:
         painter.end()
