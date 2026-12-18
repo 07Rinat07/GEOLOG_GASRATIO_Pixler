@@ -26,7 +26,7 @@ from geoworkbench.printing.document_renderer import (
     paint_verified_document_pages,
     printable_content_dimensions,
 )
-from geoworkbench.printing.physical_depth_scale import PhysicalDepthPlan
+from geoworkbench.printing.physical_depth_scale import PhysicalDepthPlan, validate_physical_depth_plan
 from geoworkbench.printing.print_job import PrintJobSettings, PrintOutputFormat
 from geoworkbench.printing.unicode_support import (
     UnicodePrintError,
@@ -139,8 +139,8 @@ def export_document_pdf(
     """
     if (physical_plan is None) != (tolerance_mm is None):
         raise ValueError("Physical PDF verification requires both a plan and a tolerance")
-    if physical_plan is not None and not isinstance(physical_plan, PhysicalDepthPlan):
-        raise ValueError("Physical PDF verification requires a physical depth plan")
+    if physical_plan is not None:
+        validate_physical_depth_plan(physical_plan)
     if job.output_language is not None:
         context = replace(context, language=job.output_language)
     detached = _detached_tablet_source(widget, language=context.language)

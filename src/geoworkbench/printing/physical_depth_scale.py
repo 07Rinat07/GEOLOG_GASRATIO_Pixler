@@ -107,7 +107,9 @@ def build_physical_depth_plan(
         if (bottom - end) * mm_per_unit <= tolerance_mm:
             end = bottom
         height = (end - cursor) * mm_per_unit
-        if not isfinite(height) or height > available + tolerance_mm:
+        if not isfinite(height) or height <= 0.0:
+            raise ValueError("Physical graph height cannot be represented as a positive length")
+        if height > available + tolerance_mm:
             raise ValueError("Physical graph height exceeds its available band")
         raw.append((cursor, end, height, available))
         validate_print_page_count(len(raw))
@@ -123,14 +125,61 @@ def build_physical_depth_plan(
     )
 
 
+def validate_physical_depth_plan(plan: PhysicalDepthPlan) -> None:
+    """Reject contradictory or incomplete externally supplied plan data.
+
+    A frozen dataclass can still be constructed directly or replaced by a caller.
+    Rebuild the canonical page sequence from the declared scale, depth range
+    and graph capacities instead of trusting its stored derived geometry.
+    The page-count bound keeps this check independent of Qt and bounded.
+    """
+    if not isinstance(plan, PhysicalDepthPlan) or not isinstance(plan.pages, tuple):
+        raise ValueError("Physical depth plan is inconsistent: expected a plan and page tuple")
+    validate_print_page_count(len(plan.pages))
+    for index, page in enumerate(plan.pages, 1):
+        if (
+            not isinstance(page, PhysicalDepthPage)
+            or isinstance(page.index, bool)
+            or not isinstance(page.index, int)
+            or page.index != index
+            or isinstance(page.total, bool)
+            or not isinstance(page.total, int)
+            or page.total != len(plan.pages)
+        ):
+            raise ValueError("Physical depth plan is inconsistent: invalid page numbering")
+        # Dataclass equality alone treats True as 1 and does not reject
+        # non-finite or non-representable numeric values.
+        _finite_number(page.top_depth, "Planned top depth")
+        _finite_number(page.bottom_depth, "Planned bottom depth")
+        _finite_number(page.graph_height_mm, "Planned graph height")
+        _finite_number(page.available_graph_height_mm, "Planned available graph height")
+    _finite_number(plan.mm_per_depth_unit, "Planned physical depth scale")
+    first = plan.pages[0]
+    regular = plan.pages[1] if len(plan.pages) > 1 else first
+    canonical = build_physical_depth_plan(
+        axis_type=plan.axis_type,
+        depth_unit=plan.depth_unit,
+        denominator=plan.denominator,
+        top_depth=first.top_depth,
+        bottom_depth=plan.pages[-1].bottom_depth,
+        first_graph_height_mm=first.available_graph_height_mm,
+        regular_graph_height_mm=regular.available_graph_height_mm,
+    )
+    if plan != canonical:
+        raise ValueError("Physical depth plan is inconsistent with its declared scale and capacity")
+
+
 def validate_physical_depth_axis(
     plan: PhysicalDepthPlan, *, axis_type: IndexType | None, depth_unit: str,
 ) -> None:
     """Reject a different coordinate system, allowing only equivalent unit names."""
+    validate_physical_depth_plan(plan)
     if axis_type is not plan.axis_type:
         raise ValueError("Physical depth plan axis differs from the active depth axis")
     expected = _METRES_PER_UNIT.get(plan.depth_unit.strip().casefold())
-    actual = _METRES_PER_UNIT.get(depth_unit.strip().casefold())
+    actual = (
+        _METRES_PER_UNIT.get(depth_unit.strip().casefold()) if isinstance(depth_unit, str) else None
+    )
     if expected is None or actual != expected:
         raise ValueError("Physical depth plan unit differs from the active depth unit")
 
@@ -150,6 +199,7 @@ def validate_physical_depth_coordinates(
     missing coverage, inversion, collapse, or excess error. This checks
     sampled vertical geometry only, not physical printer calibration.
     """
+    validate_physical_depth_plan(plan)
     if (
         isinstance(page_index, bool)
         or not isinstance(page_index, int)

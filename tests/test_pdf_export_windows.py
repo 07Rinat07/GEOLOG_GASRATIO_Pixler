@@ -214,7 +214,15 @@ def test_verified_pdf_publishes_only_complete_finalized_output(qapp, tmp_path, m
         monkeypatch.setattr(renderer, "build_document_plan", lambda *a, **k: plan)
         with pytest.raises(ValueError, match="requires both"):
             export(physical_plan=physical)
-        different = replace(physical, pages=physical.pages[:-1])
+        truncated = replace(physical, pages=physical.pages[:-1])
+        with pytest.raises(ValueError, match="inconsistent"):
+            export(physical_plan=truncated, tolerance_mm=0.01)
+        with pytest.raises(ValueError, match="inconsistent"):
+            export(physical_plan=replace(physical, denominator=1000), tolerance_mm=0.01)
+        different = build_physical_depth_plan(
+            axis_type=IndexType.MD, depth_unit="m", top_depth=100., bottom_depth=110.,
+            denominator=500, first_graph_height_mm=20., regular_graph_height_mm=20.,
+        )
         with pytest.raises(ValueError, match="completely match"):
             export(physical_plan=different, tolerance_mm=0.01)
         assert target.read_bytes() == original

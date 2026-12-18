@@ -35,6 +35,7 @@ from geoworkbench.printing.page_renderer import (
 )
 from geoworkbench.printing.physical_depth_scale import (
     PhysicalDepthPlan, validate_physical_depth_axis, validate_physical_depth_coordinates,
+    validate_physical_depth_plan,
 )
 from geoworkbench.printing.pagination import (
     PrintPageSlice,
@@ -737,6 +738,29 @@ def paint_document_pages(
     if depth_probe_factory is not None:
         _require_depth_probe_widget(widget)
     plan = build_document_plan(widget, job, context=context)
+    _paint_document_plan(
+        widget, painter, page_device, page_rect, plan=plan, job=job, context=context,
+        high_quality=high_quality, first_page=first_page, last_page=last_page,
+        depth_probe_factory=depth_probe_factory,
+    )
+    return plan
+
+
+def _paint_document_plan(
+    widget: QWidget,
+    painter: QPainter,
+    page_device,
+    page_rect: QRectF,
+    *,
+    plan: PrintDocumentPlan,
+    job: PrintJobSettings,
+    context: PrintDocumentContext,
+    high_quality: bool,
+    first_page: int | None = None,
+    last_page: int | None = None,
+    depth_probe_factory: Callable[[PrintDocumentPage, PrintDocumentPlan], PageDepthCoordinateProbe] | None = None,
+) -> None:
+    """Paint an already resolved plan without repeating planning or range changes."""
     selected = tuple(
         page
         for page in plan.pages
@@ -767,7 +791,6 @@ def paint_document_pages(
                 high_quality=high_quality,
                 depth_probe=depth_probe,
             )
-    return plan
 
 
 @dataclass(frozen=True, slots=True)
@@ -839,12 +862,16 @@ def paint_verified_document_pages(
     and calibration remain the caller's responsibility.
     """
     _require_depth_probe_widget(widget)
-    expected: tuple[PrintDocumentPage, ...] | None = None
+    # Reject invalid independent geometry before any page is submitted, including
+    # a separate passport that would be painted before the first graph probe.
+    validate_physical_depth_plan(physical_plan)
+    plan = build_document_plan(widget, job, context=context)
+    expected = _physical_document_graph_pages(plan, physical_plan)
     evidence: list[VerifiedDepthSheet] = []
     group_bounds: dict[int, tuple[tuple[float, float], ...]] = {}
 
     def receive(page: PrintDocumentPage, tracks: tuple[VerifiedDepthTrack, ...]) -> None:
-        if expected is None or len(evidence) >= len(expected) or page != expected[len(evidence)]:
+        if len(evidence) >= len(expected) or page != expected[len(evidence)]:
             raise ValueError("Unexpected or duplicate verified graph sheet")
         # Compare the full envelope across all columns and horizontal parts of
         # one vertical interval; checking only one reference column could hide
@@ -863,23 +890,34 @@ def paint_verified_document_pages(
         group_bounds[page.vertical.index] = bounds
         evidence.append(VerifiedDepthSheet(page, tracks))
 
-    def make_probe(page: PrintDocumentPage, plan: PrintDocumentPlan) -> PageDepthCoordinateProbe:
-        nonlocal expected
-        if expected is None:
-            expected = _physical_document_graph_pages(plan, physical_plan)
-        if len(evidence) >= len(expected) or page != expected[len(evidence)]:
-            raise ValueError("Missing or out-of-order graph sheet measurements")
-        return physical_depth_verification_probe(
+    # Resolve every graph probe before submitting the first sheet. A wrong axis,
+    # invalid device DPI or too-coarse tolerance on a short final interval must
+    # not discover the invalid request only after earlier sheets were rendered.
+    probes = {
+        page.index: physical_depth_verification_probe(
             widget, page, plan, physical_plan, device_dpi_y=device_dpi_y,
             tolerance_mm=tolerance_mm, receive=receive,
         )
+        for page in expected
+    }
 
-    plan = paint_document_pages(
-        widget, painter, page_device, page_rect, job=job, context=context,
+    def make_probe(page: PrintDocumentPage, document: PrintDocumentPlan) -> PageDepthCoordinateProbe:
+        if document is not plan or len(evidence) >= len(expected) or page != expected[len(evidence)]:
+            raise ValueError("Missing or out-of-order graph sheet measurements")
+        # Keep the live-axis check at actual submission as well; a detached PDF
+        # clone is stable, but other diagnostic callers may own a live tablet.
+        _require_depth_probe_widget(widget)
+        validate_physical_depth_axis(
+            physical_plan, axis_type=widget.printable_depth_axis_type,
+            depth_unit=widget.printable_vertical_unit,
+        )
+        return probes[page.index]
+
+    _paint_document_plan(
+        widget, painter, page_device, page_rect, plan=plan, job=job, context=context,
         high_quality=high_quality, depth_probe_factory=make_probe,
     )
-    graph_pages = _physical_document_graph_pages(plan, physical_plan)
-    if tuple(sheet.page for sheet in evidence) != graph_pages:
+    if tuple(sheet.page for sheet in evidence) != expected:
         raise ValueError("Incomplete physical depth document measurements")
     return VerifiedDepthDocument(plan, physical_plan, tuple(evidence), tolerance_mm)
 

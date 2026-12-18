@@ -1,9 +1,13 @@
+from dataclasses import replace
+
 import pytest
 
 from geoworkbench.domain.models import IndexType
 from geoworkbench.printing.physical_depth_scale import (
     build_physical_depth_plan,
+    validate_physical_depth_axis,
     validate_physical_depth_coordinates,
+    validate_physical_depth_plan,
 )
 
 
@@ -176,3 +180,94 @@ def test_measured_geometry_requires_existing_integer_page_index(page_index):
             samples=((211., 34.), (231., 74.), (251., 114.)),
             tolerance_mm=0.01,
         )
+
+
+@pytest.mark.parametrize("options", (
+    {},
+    {"top_depth": 100., "bottom_depth": 102.},
+    {"axis_type": IndexType.TVDSS, "depth_unit": "feet", "top_depth": -100.,
+     "bottom_depth": 100., "first_graph_height_mm": 60.96, "regular_graph_height_mm": 60.96},
+    {"depth_unit": "ft", "denominator": 200, "top_depth": 1000.,
+     "bottom_depth": 1196.8503937008874, "first_graph_height_mm": 150.,
+     "regular_graph_height_mm": 150.},
+    {"depth_unit": "м", "top_depth": 0., "bottom_depth": 1000., "denominator": 500},
+))
+def test_physical_plan_validation_accepts_canonical_builder_results(options):
+    plan = _plan(**options)
+    validate_physical_depth_plan(plan)
+    validate_physical_depth_axis(plan, axis_type=plan.axis_type, depth_unit=plan.depth_unit)
+
+
+@pytest.mark.parametrize("case", (
+    "wrong-denominator", "wrong-unit", "wrong-factor", "wrong-axis",
+    "empty", "mutable-pages", "missing-last", "reverse", "gap", "overlap",
+    "wrong-height", "wrong-capacity", "wrong-total", "duplicate-number",
+    "bool-index", "float-index", "nonfinite-height", "oversized-capacity",
+))
+def test_physical_plan_validation_rejects_inconsistent_derived_geometry(case):
+    plan = _plan()
+    first, middle, last = plan.pages
+    if case == "wrong-denominator":
+        plan = replace(plan, denominator=1000)
+    elif case == "wrong-unit":
+        plan = replace(plan, depth_unit="ft")
+    elif case == "wrong-factor":
+        plan = replace(plan, mm_per_depth_unit=1.)
+    elif case == "wrong-axis":
+        plan = replace(plan, axis_type=IndexType.RELATIVE_TIME)
+    elif case == "empty":
+        plan = replace(plan, pages=())
+    elif case == "mutable-pages":
+        plan = replace(plan, pages=list(plan.pages))
+    elif case == "missing-last":
+        plan = replace(plan, pages=(first, middle))
+    elif case == "reverse":
+        plan = replace(plan, pages=(last, middle, first))
+    elif case == "gap":
+        plan = replace(plan, pages=(first, replace(middle, top_depth=127.), last))
+    elif case == "overlap":
+        plan = replace(plan, pages=(first, replace(middle, top_depth=125.), last))
+    elif case == "wrong-height":
+        plan = replace(plan, pages=(first, middle, replace(last, graph_height_mm=160.)))
+    elif case == "wrong-capacity":
+        plan = replace(plan, pages=(first, middle, replace(last, available_graph_height_mm=180.)))
+    elif case == "wrong-total":
+        plan = replace(plan, pages=(first, middle, replace(last, total=4)))
+    elif case == "duplicate-number":
+        plan = replace(plan, pages=(first, middle, replace(last, index=2)))
+    elif case == "bool-index":
+        plan = replace(plan, pages=(replace(first, index=True), middle, last))
+    elif case == "float-index":
+        plan = replace(plan, pages=(replace(first, index=1.0), middle, last))
+    elif case == "nonfinite-height":
+        plan = replace(plan, pages=(first, middle, replace(last, graph_height_mm=float("nan"))))
+    elif case == "oversized-capacity":
+        plan = replace(plan, pages=(replace(first, available_graph_height_mm=5001.), middle, last))
+    with pytest.raises(ValueError):
+        validate_physical_depth_plan(plan)
+
+
+def test_measurement_cannot_certify_a_different_declared_denominator():
+    # These samples are correct at 1:500, but the plan now claims 1:1000.
+    # A validator trusting only mm_per_depth_unit would previously accept them.
+    forged = replace(_plan(), denominator=1000)
+    with pytest.raises(ValueError, match="inconsistent"):
+        validate_physical_depth_coordinates(
+            forged, page_index=3, samples=((211., 34.), (231., 74.), (251., 114.)),
+            tolerance_mm=0.01,
+        )
+    with pytest.raises(ValueError, match="inconsistent"):
+        validate_physical_depth_axis(forged, axis_type=IndexType.MD, depth_unit="m")
+
+
+def test_plan_validation_rejects_boolean_depth_even_when_equal_to_canonical_value():
+    plan = _plan(top_depth=1.)
+    forged = replace(plan, pages=(replace(plan.pages[0], top_depth=True), *plan.pages[1:]))
+    assert forged == plan
+    with pytest.raises(ValueError, match="real number"):
+        validate_physical_depth_plan(forged)
+
+
+def test_physical_depth_plan_rejects_underflowed_zero_length_graph():
+    with pytest.raises(ValueError, match="positive length"):
+        _plan(top_depth=0., bottom_depth=5e-324, denominator=10000)
