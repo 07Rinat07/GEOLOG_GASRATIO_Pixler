@@ -141,3 +141,119 @@ def test_stale_export_cleanup_is_scoped_to_exact_destination(tmp_path) -> None:
     assert user_file.exists()
     assert recent_exact.exists()
     assert other_target.exists()
+
+
+def test_verified_pdf_publishes_only_complete_finalized_output(qapp, tmp_path, monkeypatch):
+    """Exercise the real PDF writer and verifier with synthetic graph evidence."""
+    from dataclasses import replace
+
+    import fitz
+    import numpy as np
+    from PySide6.QtCore import QPointF
+
+    from geoworkbench.domain.models import Dataset, DatasetKind, DepthDomain, IndexType
+    from geoworkbench.printing import document_renderer as renderer
+    from geoworkbench.printing.page_renderer import PageDepthCoordinates
+    from geoworkbench.printing.pagination import PrintPageSlice
+    from geoworkbench.printing.physical_depth_scale import build_physical_depth_plan
+    from geoworkbench.printing.print_layout import PrintContinuationSlice
+    from geoworkbench.tablet.models import TabletLayout, TrackDefinition, TrackKind
+    from geoworkbench.tablet.tablet_view import TabletView
+
+    tablet = TabletView()
+    tablet.resize(540, 480)
+    tablet.set_layout_and_dataset(
+        TabletLayout([TrackDefinition("depth", "Depth", TrackKind.DEPTH, width=120)]),
+        Dataset("verified-pdf", "Verify", DatasetKind.GTI, DepthDomain.MD,
+                np.linspace(100., 115., 151)),
+    )
+    tablet.show()
+    qapp.processEvents()
+    tablet.set_visible_depth(102., 109.)
+    before = tablet.visible_depth_range
+    physical = build_physical_depth_plan(
+        axis_type=IndexType.MD, depth_unit="m", top_depth=100., bottom_depth=115.,
+        denominator=500, first_graph_height_mm=20., regular_graph_height_mm=20.,
+    )
+    part = PrintContinuationSlice(0., 120., 1, 1, 25.4 / 96)
+    pages = tuple(renderer.PrintDocumentPage(
+        PrintPageSlice(p.top_depth, p.bottom_depth, p.index, p.total),
+        part, p.index, p.total,
+    ) for p in physical.pages)
+    plan = renderer.PrintDocumentPlan(pages, axis_unit="m")
+    target = tmp_path / "verified.pdf"
+    job = PrintJobSettings(output_format=PrintOutputFormat.PDF, target=target, dpi=150,
+                           strict_unicode=False)
+    context = PrintDocumentContext("Verified PDF")
+    case = "valid"
+
+    def paint(widget, painter, rect, *, page, depth_probe, **kwargs):
+        assert widget is not tablet  # Rendering uses the detached tablet.
+        assert depth_probe.device_dpi_y == painter.device().logicalDpiY() == 150
+        assert widget.visible_depth_range == pytest.approx((page.start, page.end))
+        painter.drawText(QPointF(20., 40.), f"Graph {page.index}")
+        if case == "missing-final" and page.index == 2:
+            return
+        samples = tuple((depth, 10. + 2. * (depth - page.start))
+                        for depth in depth_probe.values)
+        if case == "wrong-scale" and page.index == 2:
+            samples = samples[:-1] + ((samples[-1][0], samples[-1][1] + 1.),)
+        depth_probe.receive((PageDepthCoordinates(0, "depth", samples),))
+
+    def export(**kwargs):
+        return document_export.export_document_pdf(
+            tablet, target, job, context=context, overwrite=True, **kwargs,
+        )
+
+    try:
+        # A mismatched independent plan must fail before graph capture, with no
+        # publication; even the unmodified destination is a readable PDF.
+        normal = export()
+        assert normal.verified_depth is None
+        original = target.read_bytes()
+        monkeypatch.setattr(renderer, "build_document_plan", lambda *a, **k: plan)
+        with pytest.raises(ValueError, match="requires both"):
+            export(physical_plan=physical)
+        different = replace(physical, pages=physical.pages[:-1])
+        with pytest.raises(ValueError, match="completely match"):
+            export(physical_plan=different, tolerance_mm=0.01)
+        assert target.read_bytes() == original
+        assert not tuple(tmp_path.glob(".*.tmp"))
+
+        # Only the graph painting is synthetic. The real document traversal,
+        # all depth verification, QPdfWriter finalization and PDF reopening run.
+        monkeypatch.setattr(renderer, "paint_document_page", paint)
+        result = export(physical_plan=physical, tolerance_mm=0.01)
+        evidence = result.verified_depth
+        assert evidence is not None
+        assert evidence.document_plan == plan
+        assert evidence.physical_plan == physical
+        assert [sheet.page.index for sheet in evidence.sheets] == [1, 2]
+        assert evidence.maximum_error_mm == 0.
+        with fitz.open(target) as pdf:
+            assert pdf.page_count == result.page_count == 2
+            assert "Graph 1" in pdf[0].get_text()
+            assert "Graph 2" in pdf[1].get_text()
+        good = target.read_bytes()
+
+        for case in ("missing-final", "wrong-scale"):
+            with pytest.raises(ValueError):
+                export(physical_plan=physical, tolerance_mm=0.01)
+            assert target.read_bytes() == good
+            assert not tuple(tmp_path.glob(".*.tmp"))
+
+        # A writer producing fewer pages than the evidence claims must not
+        # publish the file, even when the reported evidence is otherwise valid.
+        def short_render(_widget, painter, _writer, _rect, **kwargs):
+            painter.drawText(QPointF(20., 40.), "Only one sheet")
+            return evidence
+
+        monkeypatch.setattr(document_export, "paint_verified_document_pages", short_render)
+        with pytest.raises(DocumentExportError, match="verified sheet count"):
+            export(physical_plan=physical, tolerance_mm=0.01)
+        assert target.read_bytes() == good
+        assert not tuple(tmp_path.glob(".*.tmp"))
+        assert tablet.visible_depth_range == before
+    finally:
+        tablet.close()
+        qapp.processEvents()

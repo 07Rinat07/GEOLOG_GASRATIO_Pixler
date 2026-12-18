@@ -30,6 +30,12 @@ Full-document diagnostic verification requires evidence for every graph sheet, i
 continuations. Missing, duplicate or misaligned measurements fail verification. It does not change
 layout or replace output finalization and physical device calibration.
 
+The optional `export_document_pdf(..., physical_plan=..., tolerance_mm=...)` uses the PDF
+writer's actual DPI. It returns `verified_depth` only after complete graph verification, writer
+finalization, reopening the PDF and checking its sheet count. Failure preserves the previous PDF.
+The file-structure check is not a second measurement of the saved raster or printer calibration.
+Ordinary export and layout are unchanged.
+
 ## Physical printer
 
 After the native system dialog, the application validates media support, custom/roll bounds,

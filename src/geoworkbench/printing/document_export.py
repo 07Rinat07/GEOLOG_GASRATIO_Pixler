@@ -19,11 +19,14 @@ from geoworkbench.services.localization import AppLanguage
 from geoworkbench.brand import APPLICATION_DISPLAY_NAME
 from geoworkbench.printing.document_renderer import (
     PrintDocumentContext,
+    VerifiedDepthDocument,
     build_document_plan,
     paint_document_page,
     paint_document_pages,
+    paint_verified_document_pages,
     printable_content_dimensions,
 )
+from geoworkbench.printing.physical_depth_scale import PhysicalDepthPlan
 from geoworkbench.printing.print_job import PrintJobSettings, PrintOutputFormat
 from geoworkbench.printing.unicode_support import (
     UnicodePrintError,
@@ -41,6 +44,7 @@ class DocumentExportError(RuntimeError):
 class PrintDocumentResult:
     paths: tuple[Path, ...]
     page_count: int
+    verified_depth: VerifiedDepthDocument | None = None
 
     @property
     def primary_path(self) -> Path | None:
@@ -124,7 +128,19 @@ def export_document_pdf(
     *,
     context: PrintDocumentContext,
     overwrite: bool = False,
+    physical_plan: PhysicalDepthPlan | None = None,
+    tolerance_mm: float | None = None,
 ) -> PrintDocumentResult:
+    """Export normally, or require complete sampled depth evidence before publishing.
+
+    Verification is opt-in and does not set the layout or calibrate a printer.
+    The finalized temporary PDF must also be readable with the expected sheet
+    count. A failure leaves an existing destination untouched.
+    """
+    if (physical_plan is None) != (tolerance_mm is None):
+        raise ValueError("Physical PDF verification requires both a plan and a tolerance")
+    if physical_plan is not None and not isinstance(physical_plan, PhysicalDepthPlan):
+        raise ValueError("Physical PDF verification requires a physical depth plan")
     if job.output_language is not None:
         context = replace(context, language=job.output_language)
     detached = _detached_tablet_source(widget, language=context.language)
@@ -136,6 +152,8 @@ def export_document_pdf(
                 job,
                 context=context,
                 overwrite=overwrite,
+                physical_plan=physical_plan,
+                tolerance_mm=tolerance_mm,
             )
         finally:
             detached.close()
@@ -146,16 +164,35 @@ def export_document_pdf(
     _cleanup_stale_temporary_paths(destination)
     temporary = _temporary_path(destination)
     try:
-        page_count = _render_document_pdf_file(
-            widget,
-            temporary,
-            job,
-            context=context,
-        )
+        if physical_plan is None:
+            rendered = _render_document_pdf_file(widget, temporary, job, context=context)
+        else:
+            rendered = _render_document_pdf_file(
+                widget, temporary, job, context=context,
+                physical_plan=physical_plan, tolerance_mm=tolerance_mm,
+            )
         if not temporary.exists() or temporary.stat().st_size == 0:
             raise DocumentExportError("Не удалось сформировать PDF")
+        verified_depth = None
+        if physical_plan is not None:
+            if not isinstance(rendered, VerifiedDepthDocument):
+                raise DocumentExportError("Physical PDF verification evidence is missing")
+            verified_depth = rendered
+            page_count = rendered.document_plan.page_count
+            # Open only after the writer has been finalized and released.
+            # This checks the completed PDF structure, not a second depth
+            # measurement from its serialized raster pixels.
+            import fitz
+
+            with fitz.open(str(temporary), filetype="pdf") as document:
+                if not document.is_pdf or document.is_repaired or document.page_count != page_count:
+                    raise DocumentExportError("Finalized PDF does not match the verified sheet count")
+        else:
+            if not isinstance(rendered, int):
+                raise DocumentExportError("Unexpected PDF render result")
+            page_count = rendered
         _replace_pdf_file(temporary, destination)
-        return PrintDocumentResult((destination,), page_count)
+        return PrintDocumentResult((destination,), page_count, verified_depth)
     except Exception as exc:
         try:
             temporary.unlink(missing_ok=True)
@@ -176,7 +213,9 @@ def _render_document_pdf_file(
     job: PrintJobSettings,
     *,
     context: PrintDocumentContext,
-) -> int:
+    physical_plan: PhysicalDepthPlan | None = None,
+    tolerance_mm: float | None = None,
+) -> int | VerifiedDepthDocument:
     """Render a PDF and release Qt file handles before the caller renames it."""
 
     writer = QPdfWriter(str(temporary))
@@ -191,18 +230,25 @@ def _render_document_pdf_file(
         writer.setCreator(APPLICATION_DISPLAY_NAME)
         if not painter.begin(writer):
             raise DocumentExportError("Не удалось запустить PDF renderer")
-        plan = paint_document_pages(
-            widget,
-            painter,
-            writer,
-            QRectF(0.0, 0.0, float(writer.width()), float(writer.height())),
-            job=job,
-            context=context,
-            high_quality=True,
-        )
+        page_rect = QRectF(0.0, 0.0, float(writer.width()), float(writer.height()))
+        if physical_plan is None:
+            plan = paint_document_pages(
+                widget, painter, writer, page_rect, job=job, context=context, high_quality=True,
+            )
+            result: int | VerifiedDepthDocument = plan.page_count
+        else:
+            from geoworkbench.tablet.tablet_view import TabletView
+
+            if not isinstance(widget, TabletView) or tolerance_mm is None:
+                raise ValueError("Physical PDF verification requires a depth tablet and tolerance")
+            result = paint_verified_document_pages(
+                widget, painter, writer, page_rect, job=job, context=context,
+                physical_plan=physical_plan, device_dpi_y=float(writer.logicalDpiY()),
+                tolerance_mm=tolerance_mm, high_quality=True,
+            )
         if not painter.end():
             raise DocumentExportError("Не удалось завершить PDF renderer")
-        return plan.page_count
+        return result
     finally:
         if painter.isActive():
             painter.end()
