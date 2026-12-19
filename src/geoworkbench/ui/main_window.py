@@ -163,7 +163,6 @@ from geoworkbench.project.stratigraphy_controller import StratigraphyController
 from geoworkbench.project.stratigraphy_catalog_controller import StratigraphyCatalogController
 from geoworkbench.project.geomechanics_controller import GeomechanicsController
 from geoworkbench.project.integrity_test_journal import IntegrityTestJournal
-from geoworkbench.services.curve_point_presentation import PRESSURE_OBSERVATION_PREFIX
 from geoworkbench.project.nct_controller import NctCalculationController
 from geoworkbench.project.new_las_controller import NewLasController
 from geoworkbench.services.well_update_plan import WellNumericalUpdatePlan
@@ -370,6 +369,7 @@ from geoworkbench.ui.skf_import_options_dialog import (
     SkfImportMode,
     SkfImportOptionsDialog,
 )
+from geoworkbench.services.curve_editing import editable_source
 from geoworkbench.visualization.curve_view import CurveView
 from geoworkbench.services.depth_axis import DepthDirection
 from geoworkbench.services.las_parameter_resolver import ParameterResolutionError
@@ -4494,6 +4494,8 @@ class MainWindow(QMainWindow):
             safety.prompt_enabled = prompt_enabled
 
     def export_current_las(self) -> None:
+        if not self._resolve_pending_pencil():
+            return
         dataset = self.session.current_dataset
         if dataset is None:
             QMessageBox.information(self, self._t("export.title"), self._t("export.select_dataset"))
@@ -4566,6 +4568,8 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(self._t("export.success", name=exported.name))
 
     def _export_current_dataset_to_path(self, target: Path, *, show_progress: bool = False) -> Path:
+        if not self._resolve_pending_pencil():
+            raise RuntimeError(self._t("las_editor.save_cancelled"))
         destination = target if target.suffix.casefold() == ".las" else target.with_suffix(".las")
         overwrite = False
         if destination.exists():
@@ -6124,11 +6128,7 @@ class MainWindow(QMainWindow):
             dataset.curves.values(),
             key=lambda item: item.metadata.original_mnemonic.casefold(),
         ):
-            provenance = (curve.metadata.provenance or "").strip().casefold()
-            if (
-                provenance.startswith(("calculation:", "custom-formula:", PRESSURE_OBSERVATION_PREFIX))
-                or provenance == "derived"
-            ):
+            if not editable_source(curve):
                 continue
             mnemonic = curve.metadata.original_mnemonic
             unit = (curve.metadata.unit or "").strip()
@@ -6263,14 +6263,14 @@ class MainWindow(QMainWindow):
                     else self._activate_tablet_curve_pencil()
                 )
                 if not activated:
+                    # A form may contain only depth, geology or calculated tracks.
+                    # Allow editing an original LAS channel in the single-curve view.
+                    mnemonic = self._choose_curve_for_pencil()
+                    if mnemonic and self._activate_curve_pencil(mnemonic):
+                        return
                     self.pencil_action.blockSignals(True)
                     self.pencil_action.setChecked(False)
                     self.pencil_action.blockSignals(False)
-                    QMessageBox.information(
-                        self,
-                        self._t("shell.curve_pencil"),
-                        self._t("tablet.curve_pencil_no_curves"),
-                    )
                 return
             if self.curve_view.can_edit:
                 mnemonic = self.curve_view.editable_mnemonic
@@ -9979,7 +9979,26 @@ class MainWindow(QMainWindow):
         )
         LithologyLegendDialog(entries, self, language=self.language).exec()
 
+    def _resolve_pending_pencil(self) -> bool:
+        if not self.tablet_view.has_pending_curve_pencil_points:
+            return True
+        button = QMessageBox.StandardButton
+        answer = QMessageBox.question(
+            self, self._t("shell.curve_pencil"), self._t("tablet.pencil_before_save"),
+            button.Yes | button.No | button.Cancel, button.Cancel,
+        )
+        if answer == button.No:
+            return True
+        if answer != button.Yes:
+            return False
+        if self.tablet_view.apply_pending_curve_pencil_points():
+            return True
+        QMessageBox.warning(self, self._t("shell.curve_pencil"), self._t("tablet.pencil_retry"))
+        return False
+
     def save_project(self) -> Path | None:
+        if not self._resolve_pending_pencil():
+            return None
         try:
             target = self._automatic_project_target() if self.project_path is None else None
             if target is not None:
@@ -10009,6 +10028,8 @@ class MainWindow(QMainWindow):
         return saved_path
 
     def save_project_as(self) -> Path | None:
+        if not self._resolve_pending_pencil():
+            return None
         filename, _ = QFileDialog.getSaveFileName(
             self,
             self._t("shell.save_project_as"),

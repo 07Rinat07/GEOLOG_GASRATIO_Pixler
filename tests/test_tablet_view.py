@@ -1146,7 +1146,9 @@ def test_tablet_zoom_and_wheel_style_scroll_stay_inside_las_and_sync_tracks(qapp
     assert view.visible_depth_range == pytest.approx((1037.5, 1062.5))
     assert view.track_depth_range("depth") == pytest.approx((1037.5, 1062.5))
     assert view.track_depth_range("curve") == pytest.approx((1037.5, 1062.5))
-    assert emitted == pytest.approx([(1012.5, 1037.5), (1037.5, 1062.5)])
+    assert len(emitted) == 2
+    assert emitted[0] == pytest.approx((1012.5, 1037.5))
+    assert emitted[1] == pytest.approx((1037.5, 1062.5))
     view.close()
 
 

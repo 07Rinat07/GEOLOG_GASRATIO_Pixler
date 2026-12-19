@@ -452,3 +452,78 @@ def test_table_export_all_supports_excel_and_text(qapp, tmp_path, monkeypatch) -
 
     assert excel.is_file()
     editor.close()
+
+
+def test_depth_excel_paste_corrects_conflicts_before_atomic_edit(qapp, monkeypatch) -> None:
+    from geoworkbench.ui.spreadsheet_preview import SpreadsheetPreviewDialog
+
+    editor, dataset = make_editor()
+    editor.set_dataset(dataset)
+    qapp.clipboard().setText("DEPT\tC2\tC1\r\n102\t4,5\t20\r\n102\t\tbad\r\n")
+
+    def review(dialog):
+        assert not dialog.apply_button.isEnabled()
+        assert dialog.plan.issues[1, 0] == "duplicate"
+        dialog.grid.item(2, 0).setText("101")
+        assert dialog.plan.issues[2, 2] == "number"
+        dialog.grid.item(2, 2).setText("12")
+        assert dialog.apply_button.isEnabled()
+        dialog.grid.setCurrentCell(2, 2)
+        assert len(dialog.plot.listDataItems()) == 2
+        assert "12" in dialog.detail.text()
+        np.testing.assert_allclose(dataset.curves["c1"].values, [10, 10, 10])
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(SpreadsheetPreviewDialog, "exec", review)
+    editor.paste_cells_from_clipboard()
+    np.testing.assert_allclose(dataset.curves["c1"].values, [10, 12, 20])
+    np.testing.assert_allclose(dataset.curves["c2"].values, [2, 2, 4.5])
+    np.testing.assert_allclose(dataset.curve_by_mnemonic("TG_CALC").values, [13, 15, 25.5])
+    editor.undo()
+    np.testing.assert_allclose(dataset.curves["c1"].values, [10, 10, 10])
+    np.testing.assert_allclose(dataset.curves["c2"].values, [2, 2, 2])
+    editor.close()
+
+
+def test_excel_preview_rejects_ambiguous_or_invalid_rows(qapp):
+    from geoworkbench.services.spreadsheet_preview import preview_sheet
+
+    editor, dataset = make_editor()
+    for name, value, error in [
+        ("C1", "inf", "number"), ("C1", "=1+2", "number"),
+        ("C1", "NaN", "number"), ("TG_CALC", "1", "readonly"), ("X", "1", "channel"),
+    ]:
+        plan = preview_sheet(dataset, [["DEPT", name], ["101", value]])
+        assert error in plan.issues.values()
+    plan = preview_sheet(dataset, [["DEPT", "C1"], ["100", "2"], ["102", "3"], ["101", "4"], ["110", "5"]])
+    assert plan.issues == {(3, 0): "order", (4, 0): "missing"}
+    dataset.depth[1] = 100
+    assert preview_sheet(dataset, [["DEPT", "C1"], ["100", "1"]]).issues[1, 0] == "duplicate"
+    editor.close()
+
+
+def test_linked_graph_shows_numbers_and_selects_problem_cell(qapp):
+    import pyqtgraph as pg
+
+    editor, dataset = make_editor()
+    dataset.curves["c2"].values[1] = np.nan
+    editor.set_dataset(dataset)
+    editor.show()
+    editor.graph_button.click()
+    panel = editor.graph
+    panel.channel.setCurrentIndex(1)
+    panel.next_button.click()
+    qapp.processEvents()
+    assert editor.table.currentIndex() == editor.model.index(1, 2)
+    assert "Нет значения" in panel.detail.text()
+    assert editor.model.setData(editor.table.currentIndex(), "7,5", Qt.ItemDataRole.EditRole)
+    assert not panel.next_button.isEnabled()
+    assert any(isinstance(item, pg.TextItem) and item.toPlainText() == "7.5" for item in panel.plot.items())
+    dataset.depth[2] = 101
+    editor.set_dataset(dataset)
+    assert list(panel.issue_rows) == [1, 2]
+    panel.channel.setCurrentIndex(panel.channel.findData(dataset.curve_by_mnemonic("TG_CALC").metadata.curve_id))
+    assert not panel.edit_button.isEnabled()
+    editor.set_dataset(None)
+    assert not panel.plot.listDataItems()
+    editor.close()

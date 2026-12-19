@@ -121,14 +121,22 @@ Exports include depth, selected curves, units, and values and do not modify the 
 ## Graphical curve editing with the pencil
 
 1. Open a LAS dataset and press **Curve pencil** on the main toolbar or press `E`.
-2. Select a source parameter from the dialog. Calculated curves are excluded from direct editing.
-3. The application switches to the single-curve graph. The **Editable curve** selector and mode status are shown above the plot.
+2. Select a source curve in the pencil toolbar. Calculated curves are protected.
+3. If the form has no editable tracks, choose a LAS channel to open its single-curve graph.
 4. Hold the left mouse button and draw the required curve shape. An orange preview line follows the pointer.
 5. Releasing the button snaps the edit to real depth samples and records it as one Undo/Redo command.
 6. Dependent calculated parameters are recalculated synchronously. Save the project with the diskette button or `Ctrl+S`; export an updated LAS separately when required.
+
+A short stroke between adjacent samples snaps to the sample nearest its midpoint. Large gaps are excluded. If points remain pending on the tablet, choose Yes to apply them before saving or exporting. Use File to export LAS under a new name.
 
 The pencil can also be started from the tablet: right-click a graphical track or a specific curve caption and choose **Edit curve with pencil…**.
 
 ## Excel export 0.7.4
 
 The `Data` header shows a readable name, mnemonic and unit. The `Parameters` sheet records the full mapping, LAS description, confidence and match method. Unresolved fields are explicitly marked.
+
+## Curve checks and Excel paste
+
+Open **Curve and checks** in the table and select a channel. Up to 11 samples appear in row order with depth labels, keeping duplicate depths separate. Click the plot and choose **Edit value**. **Next issue** locates missing values, repeated depths, direction changes and unusually large steps. These are review hints. Calculated outputs are read-only.
+
+Copy DEPT and channel headers such as C1 and ROP along with their rows in the dataset units. Use **Excel by depth** or Ctrl+V with headers. For TVD or TVDSS use the active index mnemonic. Blue shows original values and orange shows proposed values. Double-click red cells to correct them or exclude a row. Decimal commas and points are supported. Empty cells are skipped. Unknown or ambiguous depths block the edit. Up to 50,000 cells apply as one command without changing the grid. Positional Ctrl+V without headers treats blanks as NULL. Ctrl+S saves the project. Export a separate LAS copy.
