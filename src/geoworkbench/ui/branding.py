@@ -49,5 +49,13 @@ def home_background_pixmap(width: int, height: int) -> QPixmap:
     return _svg_pixmap(_HOME_BACKGROUND_RESOURCE, width, height)
 
 
+def emblem_pixmap(size: int) -> QPixmap:
+    """Use the standalone mark when the product name is displayed alongside it."""
+    return _svg_pixmap(_ICON_RESOURCE, size, size)
+
+
 def application_icon() -> QIcon:
-    return QIcon(_svg_pixmap(_ICON_RESOURCE, 256, 256))
+    icon = QIcon()
+    for size in (16, 24, 32, 48, 64, 128, 256):
+        icon.addPixmap(emblem_pixmap(size))
+    return icon

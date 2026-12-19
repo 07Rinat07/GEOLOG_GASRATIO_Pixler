@@ -10,9 +10,9 @@
 
 | Ресурс в `src/geoworkbench/resources/` | Назначение |
 | --- | --- |
-| `stratovey-studio-icon.svg` | Иконка приложения и окна |
-| `stratovey-studio-logo.svg` | Главная страница, запуск и «О программе» |
-| `stratovey-studio-print.svg` | Горизонтальная версия для документации |
+| `stratovey-studio-icon.svg` | Значок окна, главная страница и заставка рядом с названием |
+| `stratovey-studio-logo.svg` | Полный логотип на белой подложке в окне «О программе» |
+| `stratovey-studio-print.svg` | Горизонтальный логотип на белом фоне для светлой и тёмной тем |
 | `stratovey-studio-print.png` | Заводской логотип Masterlog, печатных шапок и экспорта |
 | `home-geology-background.svg` | Ранее предоставленная владельцем декоративная геологическая иллюстрация |
 

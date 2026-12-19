@@ -164,6 +164,7 @@ def test_las_export_contains_project_geology_and_embedded_dictionary(tmp_path: P
     assert exported.curve_by_mnemonic("ПОРОДА1_КОД") is not None
     assert exported.curve_by_mnemonic("ПОРОДА1_КОЛИЧ") is not None
     raw = target.read_bytes()
+    assert b"~Other STRATOVEY STUDIO Rock Dictionary" in raw
     assert b"GEOWORKBENCH_ROCK_DICTIONARY" in raw
     embedded = dictionary_from_las_bytes(raw)
     assert embedded is not None

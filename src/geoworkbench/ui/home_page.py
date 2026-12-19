@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 
 from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.brand import APPLICATION_DISPLAY_NAME
-from geoworkbench.ui.branding import home_background_pixmap, logo_pixmap
+from geoworkbench.ui.branding import home_background_pixmap, emblem_pixmap
 from geoworkbench.ui.drilling_animation import DrillingAnimation
 
 
@@ -124,7 +124,7 @@ class HomePage(QWidget):
         header = QHBoxLayout()
         header.setSpacing(18)
         logo = QLabel(content)
-        logo.setPixmap(logo_pixmap(72))
+        logo.setPixmap(emblem_pixmap(72))
         logo.setFixedSize(76, 76)
         logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header.addWidget(logo, 0, Qt.AlignmentFlag.AlignTop)

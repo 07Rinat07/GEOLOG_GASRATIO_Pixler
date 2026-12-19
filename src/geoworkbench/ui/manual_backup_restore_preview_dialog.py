@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from geoworkbench.brand import APPLICATION_FILE_PREFIX
 from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.storage.manual_backup import (
     BackupError,
@@ -78,7 +79,7 @@ class ManualBackupRestorePreviewDialog(QDialog):
 
         layout.addWidget(QLabel(self._t("folder_name")))
         self.folder_name = QLineEdit()
-        self.folder_name.setText("GeoLog-restored")
+        self.folder_name.setText(f"{APPLICATION_FILE_PREFIX}-restored")
         layout.addWidget(self.folder_name)
 
         self.preview_text = QPlainTextEdit()
