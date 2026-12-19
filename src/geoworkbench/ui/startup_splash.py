@@ -28,7 +28,7 @@ from geoworkbench.services.startup_timing import (
     DEFAULT_SPLASH_MINIMUM_VISIBLE_MS,
     remaining_splash_delay_ms,
 )
-from geoworkbench.ui.branding import logo_pixmap
+from geoworkbench.ui.branding import emblem_pixmap
 from geoworkbench.ui.drilling_animation import DrillingAnimation
 
 
@@ -77,7 +77,7 @@ class StartupSplash(QWidget):
         brand_row.setSpacing(14)
         logo = QLabel(card)
         logo.setObjectName("splashLogo")
-        logo.setPixmap(logo_pixmap(82))
+        logo.setPixmap(emblem_pixmap(82))
         logo.setFixedSize(88, 88)
         logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
         brand_row.addWidget(logo)

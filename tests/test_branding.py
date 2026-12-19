@@ -79,3 +79,20 @@ def test_branding_uses_one_canonical_logo_resource() -> None:
         )
     ]
     assert offenders == []
+
+
+def test_emblem_sizes_and_wordmark_contrast(qapp) -> None:
+    from importlib.resources import files
+
+    from PySide6.QtGui import QColor, QImage
+
+    from geoworkbench.ui.branding import emblem_pixmap
+
+    assert {16, 32, 64, 256} <= {size.width() for size in application_icon().availableSizes()}
+    assert emblem_pixmap(72).toImage().pixelColor(36, 10) == QColor("#102B42")
+    assert about_program_logo_pixmap(420, 420).toImage().pixelColor(10, 310) == QColor("white")
+    data = files("geoworkbench").joinpath("resources/stratovey-studio-print.png").read_bytes()
+    header = QImage.fromData(data)
+    assert (header.width(), header.height()) == (1200, 390)
+    assert header.pixelColor(0, 0) == QColor("white")
+    assert header.pixelColor(174, 70) == QColor("#102B42")

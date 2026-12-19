@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1254" height="1254" viewBox="0 0 1254 1254" role="img">
   <title>STRATOVEY STUDIO</title>
   <desc>Stratigraphic contour emblem and two-line wordmark, square application logo.</desc>
+  <rect width="1254" height="1254" rx="64" fill="#FFFFFF"/>
   <g transform="translate(267 100) scale(2.4)">
       <rect width="300" height="300" rx="61" fill="#102B42"/>
       <path d="M49 105 L112 65 Q123 58 137 65 L250 126 L250 155 L137 95 Q124 88 112 95 L49 135 Z" fill="#F3F7F8"/>

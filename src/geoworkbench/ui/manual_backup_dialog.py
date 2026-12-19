@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QListWidget, QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout, QWidget,
 )
 
+from geoworkbench.brand import APPLICATION_FILE_PREFIX, PROJECT_PACKAGE_FILTER
 from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.storage.manual_backup import BackupError, BackupPlan, ManualBackupService
 from geoworkbench.ui.window_geometry import fit_window_to_screen
@@ -90,7 +91,7 @@ class ManualBackupDialog(QDialog):
                      if self.projects.item(index).checkState() == Qt.CheckState.Checked)
 
     def _choose_projects(self) -> None:
-        filenames, _ = QFileDialog.getOpenFileNames(self, self._t("add"), "", "GeoLog Package (*.geologpkg)")
+        filenames, _ = QFileDialog.getOpenFileNames(self, self._t("add"), "", PROJECT_PACKAGE_FILTER)
         for name in filenames:
             self._add_project(Path(name))
         self._update_estimate()
@@ -129,7 +130,7 @@ class ManualBackupDialog(QDialog):
                 if not settings_path.exists():
                     settings_path.touch()
             plan = BackupPlan.build(self._selected_projects(), settings_path)
-            target = folder / f"GeoLog-backup-{datetime.now():%Y%m%d-%H%M%S}-{uuid4().hex[:8]}.zip"
+            target = folder / f"{APPLICATION_FILE_PREFIX}-backup-{datetime.now():%Y%m%d-%H%M%S}-{uuid4().hex[:8]}.zip"
             self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="manual-backup")
             self._pending = self._worker.submit(ManualBackupService().create, plan, target)
             self._set_busy(True)

@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from geoworkbench.brand import APPLICATION_DISPLAY_NAME
 from geoworkbench.domain.models import ProjectLithotype
 
 if TYPE_CHECKING:
@@ -201,7 +202,7 @@ def dictionary_from_session(
     session: "ProjectSession",
     *,
     name: str | None = None,
-    source: str = "GeoWorkbench project",
+    source: str = f"{APPLICATION_DISPLAY_NAME} project",
 ) -> RockCodeDictionary:
     """Create a sidecar from all numeric project/LAS lithotype records."""
 
@@ -323,7 +324,7 @@ def render_las_dictionary_section(
     compact = json.dumps(dictionary.to_dict(), ensure_ascii=True, separators=(",", ":"))
     encoded = base64.b64encode(compact.encode("ascii")).decode("ascii")
     lines = [
-        b"~Other GeoWorkbench Rock Dictionary",
+        f"~Other {APPLICATION_DISPLAY_NAME} Rock Dictionary".encode("ascii"),
         b"# GEOWORKBENCH_ROCK_DICTIONARY schema=1",
         b"# The JSON_BASE64 payload is the portable code/colour/pattern contract.",
     ]

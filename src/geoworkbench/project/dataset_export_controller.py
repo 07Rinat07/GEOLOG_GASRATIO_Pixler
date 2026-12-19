@@ -5,6 +5,7 @@ from math import isfinite
 from pathlib import Path
 from typing import Any
 
+from geoworkbench.brand import APPLICATION_DISPLAY_NAME
 from geoworkbench.data.dataset_json_export import export_dataset_json
 from geoworkbench.data.dataset_parquet_export import export_dataset_parquet
 from geoworkbench.data.las_export_plan import (
@@ -216,7 +217,7 @@ class DatasetExportController:
         target: Path,
         *,
         name: str | None = None,
-        source: str = "GeoWorkbench project",
+        source: str = f"{APPLICATION_DISPLAY_NAME} project",
     ) -> Path:
         """Export the active project's numeric LAS mappings as a sidecar JSON."""
 

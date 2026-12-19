@@ -67,7 +67,12 @@ from PySide6.QtWidgets import (
 )
 
 from geoworkbench import __version__
-from geoworkbench.brand import APPLICATION_DISPLAY_NAME, DIAGNOSTIC_BUNDLE_PREFIX
+from geoworkbench.brand import (
+    APPLICATION_DISPLAY_NAME,
+    DIAGNOSTIC_BUNDLE_PREFIX,
+    PROJECT_OPEN_FILTER,
+    PROJECT_PACKAGE_FILTER,
+)
 from geoworkbench.app.context import ApplicationContext
 from geoworkbench.calculations.calculation_profiles import (
     GasRatioCalculationProfile,
@@ -4093,7 +4098,7 @@ class MainWindow(QMainWindow):
             self,
             "Открыть проект",
             str(self.project_path or Path.cwd()),
-            "GeoLog Package (*.geologpkg);;GeoLog Project (*.geolog.json);;JSON (*.json)",
+            PROJECT_OPEN_FILTER,
         )
         if not filename:
             return
@@ -10008,7 +10013,7 @@ class MainWindow(QMainWindow):
             self,
             self._t("shell.save_project_as"),
             str(self.project_path or Path("project.geologpkg")),
-            "GeoLog Package (*.geologpkg);;GeoLog Project (*.geolog.json);;JSON (*.json)",
+            PROJECT_OPEN_FILTER,
         )
         if not filename:
             return None
@@ -10117,7 +10122,7 @@ class MainWindow(QMainWindow):
             self,
             self._t("project.recovery_target_title"),
             str(default_name),
-            "GeoLog Package (*.geologpkg)",
+            PROJECT_PACKAGE_FILTER,
         )
         if not filename:
             return

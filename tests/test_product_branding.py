@@ -13,6 +13,15 @@ from geoworkbench.brand import (
 
 
 LEGACY_DISPLAY_NAMES = (
+    "GeoLog Package (",
+    "GeoLog Project (",
+    "GeoLog-backup-",
+    "GeoLog-restored",
+    "GeoWorkbench project",
+    "~Other GeoWorkbench ",
+    "библиотеки GEOLOG ",
+    "GEOLOG built-in industry aliases",
+    "GEOLOG Sensors and mnemonic reference",
     "GEOLOG GASRATIO@Pixler",
     "GASRATIO@Pixler",
     "Geolog GASRATIO&Pixler",
@@ -33,6 +42,7 @@ def test_legacy_display_names_are_not_present_in_product_text_sources() -> None:
     candidates = [
         root / "README.md",
         root / "LICENSE",
+        root / "src/geoworkbench/resources/sensors.ru.json",
         *sorted((root / "src").rglob("*.py")),
         *sorted((root / "tests").rglob("*.py")),
         *sorted((root / "docs").rglob("*.md")),

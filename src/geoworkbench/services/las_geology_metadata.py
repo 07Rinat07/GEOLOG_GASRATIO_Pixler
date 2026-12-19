@@ -647,7 +647,7 @@ def render_las_geology_metadata_section(
         raise ValueError("Portable geology metadata exceeds the safe encoded size limit")
 
     lines = [
-        b"~Other GeoWorkbench Geology Metadata",
+        f"~Other {APPLICATION_DISPLAY_NAME} Geology Metadata".encode("ascii"),
         b"# GEOWORKBENCH_GEOLOGY_METADATA schema=1",
     ]
     for offset in range(0, len(encoded), 72):
