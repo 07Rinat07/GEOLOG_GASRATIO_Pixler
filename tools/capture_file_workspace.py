@@ -46,7 +46,7 @@ def _sample_pdf(path: Path) -> Path:
     try:
         for index in range(3):
             page = document.new_page(width=595, height=842)
-            page.insert_text((55, 62), "GEOLOG GASRATIO · FILES WORKSPACE", fontsize=17)
+            page.insert_text((55, 62), "STRATOVEY STUDIO · FILES WORKSPACE", fontsize=17)
             page.insert_text(
                 (55, 96), f"Acceptance document · page {index + 1}", fontsize=11
             )

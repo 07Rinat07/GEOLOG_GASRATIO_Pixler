@@ -5,6 +5,7 @@ from functools import lru_cache
 import re
 from typing import Literal
 
+from geoworkbench.brand import APPLICATION_DISPLAY_NAME
 from geoworkbench.forms.models import (
     FormAxisKind,
     FormColumn,
@@ -29,9 +30,9 @@ TemplateLanguage = Literal["ru", "kk", "en"]
 
 _TEXT: dict[str, dict[str, str]] = {
     "factory_description": {
-        "ru": "Заводской шаблон GEOLOG Gas Ratio & Pixler",
-        "kk": "GEOLOG Gas Ratio & Pixler зауыттық үлгісі",
-        "en": "GEOLOG Gas Ratio & Pixler factory template",
+        "ru": f"Заводской шаблон {APPLICATION_DISPLAY_NAME}",
+        "kk": f"{APPLICATION_DISPLAY_NAME} зауыттық үлгісі",
+        "en": f"{APPLICATION_DISPLAY_NAME} factory template",
     },
     "depth": {"ru": "Глубина", "kk": "Тереңдік", "en": "Depth"},
     "time": {"ru": "Время", "kk": "Уақыт", "en": "Time"},

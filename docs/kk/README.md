@@ -1,6 +1,6 @@
 # Пайдаланушы нұсқаулығы
 
-DIGITAL GEOLOG GASRATIO&PIXLER — бұрғылау, газ каротажы, LAS және GeoScape2/GS2 деректерінің редакторы.
+STRATOVEY STUDIO — бұрғылау, газ каротажы, LAS және GeoScape2/GS2 деректерінің редакторы.
 
 ## Іске асырылған мүмкіндіктер және жоспарланған кезеңдер
 
@@ -64,7 +64,7 @@ python -m pip install -e ".[dev]"
 python -m geoworkbench.app.main
 ```
 
-Негізгі тексерілетін іске қосу командасы — `python -m geoworkbench.app.main`. Ол README,
+Орнатқаннан кейін `stratovey-studio` командасы да қолжетімді. Негізгі тексерілетін іске қосу командасы — `python -m geoworkbench.app.main`. Ол README,
 тесттер және release gate ішінде бірдей қолданылады. Команданы белсенді virtual environment
 ішінде орындаңыз. Әзірлеу құралдарынсыз тек іске қосу үшін `-e ".[dev]"` орнына `-e .`
 қолданыңыз. Негізгі release gate Windows жүйесінде орындалады; Linux және macOS жүйелерінде

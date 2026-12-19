@@ -277,7 +277,7 @@ class Witsml1411SoapClient:
             "Content-Type": "text/xml; charset=utf-8",
             "SOAPAction": f'"{WITSML_ACTION}{operation}"',
             "Accept": "text/xml, application/soap+xml",
-            "User-Agent": "GEOLOG-GASRATIO-Pixler/WITSML1411-read-only",
+            "User-Agent": "STRATOVEY-STUDIO/WITSML1411-read-only",
             "X-Request-ID": request_id,
         }
         if self.profile.auth_mode is Witsml1411AuthMode.BASIC:

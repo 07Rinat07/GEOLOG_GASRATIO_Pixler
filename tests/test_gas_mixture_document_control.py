@@ -91,7 +91,7 @@ def test_ramp_controlled_pdf_retains_full_values_and_repeated_footer(
             footer = [span for span in spans if span['bbox'][1] >= page.rect.height - 68]
             footer_text = _normalized(''.join(span['text'] for span in footer))
             assert _normalized(f'{label} {page.number + 1}') in footer_text
-            assert 'DIGITALGEOLOG' in footer_text
+            assert 'STRATOVEYSTUDIO' in footer_text
             if control.footer_items:
                 assert _normalized(compact_report_footer(control)) in footer_text
             # The footer band can also contain body text on densely filled pages.

@@ -42,7 +42,7 @@ replaced. Source repositories are explicitly allowlisted.
 ## What this does *not* prove
 
 The presence of a test file does not mean its format is implemented in
-DIGITAL GEOLOG GASRATIO&PIXLER. LAS 3.x parsing and DLIS/LIS79/SEG-Y/SU
+STRATOVEY STUDIO. LAS 3.x parsing and DLIS/LIS79/SEG-Y/SU
 preview, conversion, editing and lossless writer capabilities require
 independent implementation and acceptance tests. Invalid samples are
 **negative** cases, not valid parser fixtures. These examples are not a

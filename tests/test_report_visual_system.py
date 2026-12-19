@@ -15,7 +15,7 @@ from geoworkbench.printing.report_visual_system import (
 
 
 def test_report_brand_wordmark_is_canonical() -> None:
-    assert REPORT_BRAND_WORDMARK == "DIGITAL GEOLOG GASRATIO&PIXLER"
+    assert REPORT_BRAND_WORDMARK == "STRATOVEY STUDIO"
 
 
 def test_modern_oilfield_profile_has_shared_brand_and_semantic_palette() -> None:

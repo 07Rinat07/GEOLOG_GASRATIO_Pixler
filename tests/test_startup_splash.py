@@ -43,8 +43,8 @@ def test_startup_splash_prioritizes_brand_text_on_narrow_width(qapp) -> None:
     qapp.processEvents()
 
     assert not splash.rig.isVisible()
-    assert splash.product_label.text() == "DIGITAL GEOLOG"
-    assert splash.suite_label.text() == "GASRATIO&PIXLER"
+    assert splash.product_label.text() == "STRATOVEY"
+    assert splash.suite_label.text() == "STUDIO"
     assert splash.product_label.width() >= splash.product_label.sizeHint().width()
     assert splash.suite_label.width() >= splash.suite_label.sizeHint().width()
 

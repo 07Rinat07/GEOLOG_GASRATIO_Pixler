@@ -1,6 +1,6 @@
 # User guide
 
-DIGITAL GEOLOG GASRATIO&PIXLER is an editor for drilling, mud-logging, LAS, and GeoScape2/GS2 data.
+STRATOVEY STUDIO is an editor for drilling, mud-logging, LAS, and GeoScape2/GS2 data.
 
 ## Implemented features and planned stages
 
@@ -64,7 +64,7 @@ python -m pip install -e ".[dev]"
 python -m geoworkbench.app.main
 ```
 
-The canonical tested startup command is `python -m geoworkbench.app.main`. The same command is
+After installation, the `stratovey-studio` command is also available. The canonical tested startup command is `python -m geoworkbench.app.main`. The same command is
 used by the README, regression tests, and the release gate. Run it from the activated virtual
 environment. To run the application without development tools, replace `-e ".[dev]"` with
 `-e .`. The primary release gate runs on Windows; on Linux and macOS, validate the GUI, printing,

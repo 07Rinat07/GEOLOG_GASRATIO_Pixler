@@ -8,7 +8,7 @@ import fitz
 import pytest
 from openpyxl import load_workbook
 from PySide6.QtCore import QRectF
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtGui import QFontMetricsF, QImage, QPainter
 
 from geoworkbench.data import hydrocarbon_interpretation_export as word
 from geoworkbench.printing import document_renderer as tablet
@@ -71,8 +71,14 @@ def test_geology_preview_pdf_and_office_use_shared_profile(qapp, tmp_path, monke
 
 
 @pytest.mark.parametrize("width", [180, 600])
-def test_tablet_footer_reserves_page_number_and_restores_painter(qapp, monkeypatch, width):
+@pytest.mark.parametrize("long_wordmark", [False, True], ids=["product-brand", "forced-overflow"])
+def test_tablet_footer_reserves_page_number_and_restores_painter(
+    qapp, monkeypatch, width, long_wordmark
+):
     visual = modern_oilfield_report_profile(grayscale=True)
+    if long_wordmark:
+        # Keep overflow coverage independent of the current product name and font.
+        visual = replace(visual, brand_wordmark=("EXTRA LONG REPORT WORDMARK " * 12).strip())
     monkeypatch.setattr(tablet, "modern_oilfield_report_profile", lambda: visual)
     image = QImage(width, 50, QImage.Format.Format_ARGB32)
     painter = QPainter(image)
@@ -84,7 +90,13 @@ def test_tablet_footer_reserves_page_number_and_restores_painter(qapp, monkeypat
             return getattr(painter, name)
 
         def drawText(self, rect, flags, text):
-            drawn.append((QRectF(rect), text))
+            metrics = QFontMetricsF(painter.font(), painter.device())
+            drawn.append((
+                QRectF(rect),
+                text,
+                metrics.horizontalAdvance(text),
+                metrics.horizontalAdvance(visual.brand_wordmark),
+            ))
             painter.drawText(rect, flags, text)
 
     try:
@@ -98,12 +110,21 @@ def test_tablet_footer_reserves_page_number_and_restores_painter(qapp, monkeypat
         assert painter.pen() == old_pen
         assert painter.font() == old_font
         assert len(drawn) == 2
-        assert drawn[0][0].right() < drawn[1][0].right()
-        assert "999" in drawn[1][1]
-        if width == 600:
-            assert drawn[0][1] == visual.brand_wordmark
+        brand_rect, brand_text, brand_advance, full_brand_advance = drawn[0]
+        page_rect, page_text, page_advance, _ = drawn[1]
+        assert "999" in page_text
+        assert brand_rect.right() < page_rect.right() - page_advance
+        assert brand_advance <= brand_rect.width() + 0.5
+        if long_wordmark:
+            assert full_brand_advance > brand_rect.width()
+        if full_brand_advance > brand_rect.width():
+            assert brand_text != visual.brand_wordmark
+            assert len(brand_text) < len(visual.brand_wordmark)
+            assert brand_text.endswith("…")
         else:
-            assert len(drawn[0][1]) < len(visual.brand_wordmark)
+            assert brand_text == visual.brand_wordmark
+        if width == 600 and not long_wordmark:
+            assert brand_text == visual.brand_wordmark
     finally:
         painter.end()
 

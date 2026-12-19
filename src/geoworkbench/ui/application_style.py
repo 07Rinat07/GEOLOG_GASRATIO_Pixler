@@ -12,7 +12,7 @@ _ADAPTIVE_STYLE_PROPERTY = "_geologAdaptiveUiInstalled"
 
 @dataclass(frozen=True, slots=True)
 class IndustrialBlueTheme:
-    """Centralized visual tokens for the DIGITAL GEOLOG desktop UI."""
+    """Centralized visual tokens for the STRATOVEY desktop UI."""
 
     shell_background: str = "#071A2B"
     shell_surface: str = "#0B2A44"
@@ -89,7 +89,7 @@ def industrial_shell_stylesheet(
     """Return the scoped navy/cyan shell layer for the main desktop window."""
 
     return f"""
-/* DIGITAL GEOLOG industrial blue shell */
+/* STRATOVEY industrial blue shell */
 QMainWindow#mainWindow {{
     background: {theme.work_background};
     color: {theme.text};

@@ -17,7 +17,7 @@ from geoworkbench.services.report_output_transaction import (  # noqa: E402
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Recover interrupted GEOLOG report output/passport transactions."
+        description="Recover interrupted STRATOVEY STUDIO report output/passport transactions."
     )
     parser.add_argument(
         "directory",

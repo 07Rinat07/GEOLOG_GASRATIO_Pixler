@@ -26,7 +26,7 @@ def _page_body_text(page: fitz.Page) -> str:
     footer_top = page.rect.height - 54
     footer = [block for block in blocks if block['bbox'][1] >= footer_top]
     footer_text = ''.join(span['text'] for block in footer for line in block['lines'] for span in line['spans'])
-    assert 'DIGITAL GEOLOG' in footer_text
+    assert 'STRATOVEY STUDIO' in footer_text
     assert any(f'{label} {page.number + 1}' in footer_text for label in ('Страница', 'Бет', 'Page'))
     return '\n'.join(span['text'] for block in blocks if block not in footer
                      for line in block['lines'] for span in line['spans'])
@@ -37,7 +37,7 @@ def test_pdf_body_extraction_keeps_numbers_in_cross_page_warning() -> None:
         for index, body in enumerate(('Warning: C2 has 2 samples;', 'all 3 values are retained.')):
             page = pdf.new_page(width=842, height=595)
             page.insert_text((90, 100), body)
-            page.insert_text((40, 560), 'DIGITAL GEOLOG')
+            page.insert_text((40, 560), 'STRATOVEY STUDIO')
             page.insert_text((746, 560), f'Page {index + 1}')
         text = _normalized('\n'.join(_page_body_text(page) for page in pdf))
         assert text == _normalized('Warning: C2 has 2 samples; all 3 values are retained.')

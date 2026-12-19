@@ -469,7 +469,7 @@ def _create_application(scale_factor: float, qt_platform: str):
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtWidgets import QApplication
 
-    QCoreApplication.setApplicationName("GEOLOG GASRATIO@Pixler release acceptance")
+    QCoreApplication.setApplicationName("STRATOVEY STUDIO release acceptance")
     app = QApplication.instance() or QApplication([])
     screen = QGuiApplication.primaryScreen()
     environment: dict[str, Any] = {
@@ -651,7 +651,7 @@ def _build_acceptance_widget(case: MatrixCase):
     from PySide6.QtWidgets import QLabel
 
     label = QLabel(
-        "GEOLOG GASRATIO@Pixler — Windows release acceptance\n"
+        "STRATOVEY STUDIO — Windows release acceptance\n"
         f"Case: {case.case_id}\n"
         "Русский: глубина, скважина, газовый каротаж\n"
         "Қазақша: тереңдік, ұңғыма, Ә Ғ Қ Ң Ө Ұ Ү Һ І\n"

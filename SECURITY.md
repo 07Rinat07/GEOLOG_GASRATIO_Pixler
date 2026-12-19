@@ -10,7 +10,7 @@ a decision-support workbench; it is not a certified well-control or emergency-pr
 
 Do not open a public issue containing an exploit, credentials, well data, personal data, local
 paths or proprietary vendor material. Send a minimal report to `ura07srr@gmail.com` with the
-subject `GEOLOG security report`.
+subject `STRATOVEY STUDIO security report`.
 
 Include:
 

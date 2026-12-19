@@ -27,6 +27,7 @@ def test_packaged_logo_loads_and_scales(qapp) -> None:
     assert background.width() == 220
     assert background.height() == 640
     assert not application_icon().isNull()
+    assert application_icon().pixmap(64, 64).width() == 64
 
 
 def test_logo_rejects_invalid_target_size(qapp) -> None:
@@ -41,11 +42,13 @@ def test_branding_uses_one_canonical_logo_resource() -> None:
     branding_source = (
         root / "src" / "geoworkbench" / "ui" / "branding.py"
     ).read_text(encoding="utf-8")
-    canonical_logo = "digital-geolog-logo.svg"
+    canonical_logo = "stratovey-studio-logo.svg"
     legacy_about_logo = "about-program-" + "logo.png"
     legacy_geologist_logo = "geologist-" + "logo.png"
 
     assert f"resources/{canonical_logo}" in branding_source
+    assert "resources/stratovey-studio-icon.svg" in branding_source
+    assert (root / "src/geoworkbench/resources/stratovey-studio-print.png").is_file()
     assert 'resources/home-geology-background.svg' in branding_source
     assert legacy_about_logo not in branding_source
     assert legacy_geologist_logo not in branding_source

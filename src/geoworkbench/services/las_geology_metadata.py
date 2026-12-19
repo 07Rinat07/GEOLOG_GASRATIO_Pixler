@@ -10,6 +10,7 @@ import zlib
 from dataclasses import dataclass, field
 from typing import Any
 
+from geoworkbench.brand import APPLICATION_DISPLAY_NAME
 from geoworkbench.domain.models import Well
 from geoworkbench.services.lba_standard import (
     LBA_STANDARD_GROUPS,
@@ -564,7 +565,7 @@ def geology_export_plan_from_well(well: Well) -> LasGeologyExportPlan:
     }
 
     metadata = LasGeologyMetadata(
-        source="DIGITAL GEOLOG project geology",
+        source=f"{APPLICATION_DISPLAY_NAME} project geology",
         descriptions=descriptions,
         stratigraphy=tuple(stratigraphy),
         lba_type_codes=metadata_type_codes,

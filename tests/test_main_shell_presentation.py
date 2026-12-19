@@ -50,7 +50,7 @@ def test_application_main_shell_uses_centralized_industrial_blue_theme() -> None
 
 
 def test_product_branding_uses_exact_gasratio_pixler_name() -> None:
-    exact_name = "DIGITAL GEOLOG GASRATIO&PIXLER"
+    exact_name = "STRATOVEY STUDIO"
     brand = Path("src/geoworkbench/brand.py").read_text(encoding="utf-8")
     home_page = Path("src/geoworkbench/ui/home_page.py").read_text(encoding="utf-8")
     main_window = Path("src/geoworkbench/ui/main_window.py").read_text(encoding="utf-8")
