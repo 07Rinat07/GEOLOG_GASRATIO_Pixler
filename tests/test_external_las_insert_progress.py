@@ -49,6 +49,10 @@ def test_insert_reports_stages_and_rolls_back_failed_save(qapp, tmp_path, monkey
         def _t(self, key, **kwargs):
             return key + (":" + str(kwargs.get("name")) if "name" in kwargs else "")
 
+        def _resolve_pending_pencil(self):
+            assert not events
+            return True
+
         def _export_current_dataset_to_path(self, path, *, show_progress):
             assert show_progress
             events.append("save")

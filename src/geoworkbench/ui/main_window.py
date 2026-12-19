@@ -4568,8 +4568,6 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(self._t("export.success", name=exported.name))
 
     def _export_current_dataset_to_path(self, target: Path, *, show_progress: bool = False) -> Path:
-        if not self._resolve_pending_pencil():
-            raise RuntimeError(self._t("las_editor.save_cancelled"))
         destination = target if target.suffix.casefold() == ".las" else target.with_suffix(".las")
         overwrite = False
         if destination.exists():
@@ -9615,6 +9613,8 @@ class MainWindow(QMainWindow):
         )
         if answer is not QMessageBox.StandardButton.Yes:
             return
+        if not self._resolve_pending_pencil():
+            return
         try:
             result = self.depth_axis_controller.create_ascending_copy()
         except (RuntimeError, ValueError) as exc:
@@ -9654,6 +9654,8 @@ class MainWindow(QMainWindow):
         self._after_depth_axis_history(self._t("depth.redone", name=result.name))
 
     def create_resampled_depth_copy(self, *, save_as_las: bool = False) -> None:
+        if not self._resolve_pending_pencil():
+            return
         try:
             dialog = DepthResampleDialog(self.depth_axis_controller, self, language=self.language)
         except (RuntimeError, ValueError) as exc:
@@ -9725,6 +9727,8 @@ class MainWindow(QMainWindow):
             QMessageBox.information(
                 self, self._t("external_las.title"), self._t("data.select_dataset")
             )
+            return
+        if not self._resolve_pending_pencil():
             return
         dialog = ExternalLasInsertDialog(
             self.external_las_insert_controller,
@@ -9815,6 +9819,8 @@ class MainWindow(QMainWindow):
         target = self.session.current_dataset
         if target is None:
             QMessageBox.information(self, self._t("merge.title"), self._t("data.select_dataset"))
+            return
+        if not self._resolve_pending_pencil():
             return
         dialog = DatasetMergeDialog(self.dataset_merge_controller, self, language=self.language)
         if (

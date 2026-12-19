@@ -101,3 +101,44 @@ def test_short_stroke_avoids_gaps_and_works_on_descending_depth():
     assert not stroke_sample_indices(axis, 95, 96).size
     assert not stroke_sample_indices(axis, 88.9, 89.1).size
     assert not stroke_sample_indices(axis, 103, 104).size
+
+
+@pytest.mark.parametrize(
+    ("action", "dialog_name"),
+    [
+        ("show_external_las_insert", "ExternalLasInsertDialog"),
+        ("show_dataset_merge", "DatasetMergeDialog"),
+        ("create_resampled_depth_copy", "DepthResampleDialog"),
+    ],
+)
+def test_pencil_resolved_before_copy_analysis(imported_window, monkeypatch, action, dialog_name):
+    from PySide6.QtWidgets import QDialog
+    from geoworkbench.ui import main_window
+
+    window = imported_window
+    dataset = window.session.current_dataset
+    view = window.tablet_view
+    assert view.activate_curve_pencil_for_mnemonic("ROP")
+    view._select_curve_pencil_mode(CurvePencilMode.CONNECT_POINTS)
+    view._curve_pencil_points = [
+        view._curve_pencil_point_from_values(1000, 16),
+        view._curve_pencil_point_from_values(1001, 18),
+    ]
+    calls = []
+
+    class Dialog:
+        def __init__(self, *args, **kwargs):
+            calls.append(window.session.current_dataset)
+            np.testing.assert_allclose(dataset.curve_by_mnemonic("ROP").values, [16, 17, 18, 13, 14])
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(main_window, dialog_name, Dialog)
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Cancel)
+    getattr(window, action)()
+    assert not calls and view.has_pending_curve_pencil_points
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
+    getattr(window, action)()
+    assert calls == [dataset]
+    assert not view.has_pending_curve_pencil_points
