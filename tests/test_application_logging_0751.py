@@ -284,10 +284,10 @@ def test_crash_log_boundaries_separate_legacy_content_and_consecutive_runs(
 
     text = crash_path.read_text(encoding="utf-8")
     legacy = text.index("legacy crash entry without session identity")
-    first_start = text.index("GEOLOG SESSION START", legacy)
-    first_stop = text.index("GEOLOG SESSION STOP", first_start)
-    second_start = text.index("GEOLOG SESSION START", first_stop)
-    second_stop = text.index("GEOLOG SESSION STOP", second_start)
+    first_start = text.index("STRATOVEY STUDIO SESSION START", legacy)
+    first_stop = text.index("STRATOVEY STUDIO SESSION STOP", first_start)
+    second_start = text.index("STRATOVEY STUDIO SESSION START", first_stop)
+    second_stop = text.index("STRATOVEY STUDIO SESSION STOP", second_start)
 
     assert legacy < first_start < first_stop < second_start < second_stop
     assert "session_id=session-one" in text[first_start:first_stop]

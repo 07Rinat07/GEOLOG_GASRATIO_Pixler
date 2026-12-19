@@ -220,7 +220,7 @@ class ApplicationLogManager:
     def _write_crash_boundary(self, state: str) -> None:
         try:
             self._crash_handle.write(
-                "=== GEOLOG SESSION "
+                f"=== {APPLICATION_DISPLAY_NAME} SESSION "
                 f"{state} at={_utc_timestamp()} session_id={self.session_id} "
                 f"build={self.build_identity.display} "
                 f"commit={self.build_identity.commit} ===\n"

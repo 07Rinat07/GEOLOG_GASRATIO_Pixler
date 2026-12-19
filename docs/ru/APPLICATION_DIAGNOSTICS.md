@@ -16,7 +16,7 @@
   транзакции формы.
 
 Временные метки `geolog.log` записываются в UTC с суффиксом `Z`. В `geolog-crash.log`
-каждый запуск отделяется строками `GEOLOG SESSION START/STOP` с session ID, build identity
+каждый запуск отделяется строками `STRATOVEY STUDIO SESSION START/STOP` с session ID, build identity
 и commit. Это позволяет отличить новый запуск от старых записей аварийного журнала и различать
 две сборки одной версии пакета с разными SHA.
 

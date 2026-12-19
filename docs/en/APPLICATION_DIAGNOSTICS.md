@@ -16,7 +16,7 @@ Use **Help → Build diagnostics bundle…** when reporting a problem. The gener
   state.
 
 `geolog.log` timestamps are emitted in UTC with a `Z` suffix. Each application run is separated
-inside `geolog-crash.log` by `GEOLOG SESSION START/STOP` boundaries containing the session ID,
+inside `geolog-crash.log` by `STRATOVEY STUDIO SESSION START/STOP` boundaries containing the session ID,
 build identity and commit. This distinguishes new runs from legacy crash entries and distinguishes
 two builds with the same package version but different SHAs.
 

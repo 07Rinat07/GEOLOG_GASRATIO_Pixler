@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import tempfile
 
+from geoworkbench.brand import APPLICATION_DISPLAY_NAME
 from geoworkbench.forms.codec import FormFormatError, form_from_dict, form_to_dict
 from geoworkbench.forms.models import FormAxisKind, FormDocument, FormTemplateOrigin
 from geoworkbench.forms.naming import polished_ready_form_name
@@ -134,7 +135,7 @@ class FormRepository:
                 if promoted_now and not form.description.strip():
                     form.description = (
                         "Готовая пользовательская форма, перенесённая из локальной "
-                        "библиотеки GEOLOG и защищённая от случайного изменения."
+                        f"библиотеки {APPLICATION_DISPLAY_NAME} и защищённая от случайного изменения."
                     )
                     changed_identity = True
                 if changed_identity:

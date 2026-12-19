@@ -17,7 +17,7 @@
 
 `geolog.log` уақыт белгілері UTC форматында `Z` жұрнағымен жазылады. `geolog-crash.log`
 файлында әр іске қосу session ID, build identity және commit көрсетілген
-`GEOLOG SESSION START/STOP` шекараларымен бөлінеді. Осылайша ескі crash жазбалары жаңа
+`STRATOVEY STUDIO SESSION START/STOP` шекараларымен бөлінеді. Осылайша ескі crash жазбалары жаңа
 іске қосудан ажыратылады және пакет нұсқасы бірдей, бірақ SHA-сы әртүрлі екі build шатаспайды.
 
 Release wheel орнатылған пакет ішінде өзгермейтін commit stamp сақтайды. Build identity мына
