@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from geoworkbench.domain.integrity_tests import IntegrityTestObservation
-from geoworkbench.project.integrity_test_journal import IntegrityTestJournal
+from geoworkbench.project.integrity_test_journal import IntegrityImportConflict, IntegrityTestJournal
 from geoworkbench.project.integrity_tests import IntegrityTestError
 from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.ui.window_geometry import fit_window_to_screen
@@ -121,6 +121,12 @@ class IntegrityTestJournalDialog(QDialog):
             return
         try:
             result = self.journal.import_csv(Path(filename))
+        except IntegrityImportConflict as exc:
+            self.message.setText(self._t(
+                "conflict", line=exc.line, test_id=exc.test_id, stage=exc.stage,
+                saved_stage=exc.saved_stage, details=exc.details,
+            ))
+            return
         except IntegrityTestError as exc:
             self.message.setText(self._t("import_error", reason=str(exc)))
             return

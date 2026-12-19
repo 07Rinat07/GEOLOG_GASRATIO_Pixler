@@ -90,3 +90,68 @@ def test_menu_opens_well_journal_and_imports_read_only_rows(qapp, monkeypatch, t
     assert window.session.dirty
     window.session.dirty = False
     window.close()
+
+
+@pytest.mark.parametrize(
+    ("incoming", "expected"),
+    [
+        (_XLOT.replace("27.9,MPa", "281,bar"), "pressure_mpa (27.9 → 28.1)"),
+        (_XLOT.replace("FCP,1240", "ISIP,1250"), "tvd_m (1240.0 → 1250.0)"),
+        (_XLOT.replace("FCP", "ISIP").replace("absolute", "gauge"), "basis (absolute → gauge)"),
+    ],
+)
+def test_conflict_reports_physical_csv_line_and_saved_context(tmp_path, incoming, expected):
+    from geoworkbench.project.integrity_test_journal import IntegrityImportConflict
+
+    session = ProjectSession()
+    journal = IntegrityTestJournal(session, _add_well(session))
+    journal.import_csv(_csv(tmp_path / "initial.csv", _XLOT))
+    saved = journal.observations
+    session.dirty = False
+    with pytest.raises(IntegrityImportConflict) as error:
+        journal.import_csv(_csv(tmp_path / "batch.csv", _FIT, "", incoming))
+    assert error.value.line == 4
+    assert error.value.test_id == "XLOT-1"
+    assert error.value.saved_stage == "FCP"
+    assert expected in error.value.details
+    assert journal.observations == saved
+    assert not session.dirty
+
+
+def test_reimport_after_reopen_keeps_wells_independent(tmp_path):
+    from geoworkbench.storage.atomic_json import save_project
+    from geoworkbench.storage.project_codec import load_project
+
+    session = ProjectSession()
+    original = _add_well(session)
+    batch = _csv(tmp_path / "well_a.csv", _FIT, _XLOT)
+    IntegrityTestJournal(session, original).import_csv(batch)
+    other = _add_well(session, "well-b")
+    changed = _FIT.replace("120,bar", "130,bar")
+    IntegrityTestJournal(session, other).import_csv(_csv(tmp_path / "well_b.csv", changed))
+    path = tmp_path / "wells.geolog.json"
+    save_project(session.project, path)
+    reopened = ProjectSession(project=load_project(path))
+    reopened.current_well_id = original.well_id
+    journal = IntegrityTestJournal(reopened, reopened.current_well)
+    assert journal.import_csv(batch).repeated == 2
+    assert journal.observations[0].pressure_mpa == pytest.approx(12)
+    assert reopened.project.wells["well-b"].integrity_test_observations[0].pressure_mpa == pytest.approx(13)
+    assert not reopened.dirty
+
+
+@pytest.mark.parametrize("language", ["ru", "kk", "en"])
+def test_dialog_shows_csv_conflict_without_appending_rows(qapp, tmp_path, monkeypatch, language):
+    from geoworkbench.services.localization import AppLanguage
+
+    session = ProjectSession()
+    journal = IntegrityTestJournal(session, _add_well(session))
+    journal.import_csv(_csv(tmp_path / "initial.csv", _FIT))
+    dialog = IntegrityTestJournalDialog(journal, language=AppLanguage(language))
+    batch = _csv(tmp_path / "incoming.csv", _XLOT, _FIT.replace("120,bar", "130,bar"))
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_: (str(batch), "CSV (*.csv)"))
+    dialog.import_button.click()
+    message = dialog.message.text()
+    assert all(part in message for part in ("3", "FIT-1", "TEST_MAX", "120.0 → 130.0", "12.0 → 13.0"))
+    assert dialog.model.rowCount() == len(journal.observations) == 1
+    dialog.close()

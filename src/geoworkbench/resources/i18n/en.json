@@ -1923,6 +1923,7 @@
   "integrity_tests.note": "Import stages identified in a test report. Measurement location and pressure basis are preserved. The import leaves surface pressure as recorded and performs no stress estimation.",
   "integrity_tests.count": "Journal records — {count}",
   "integrity_tests.import_csv": "Import CSV…",
+  "integrity_tests.conflict": "No records added. CSV line {line}, test {test_id}, stage {stage}. Differences (journal {saved_stage} → CSV) — {details}.",
   "integrity_tests.import_error": "No records added. {reason}",
   "integrity_tests.imported": "Added {added} records, skipped {repeated} exact repeats. Save the project to write the journal to disk.",
   "integrity_tests.column_test_id": "Test ID",
