@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QPushButton,
     QSpinBox,
+    QSplitter,
     QTableView,
     QVBoxLayout,
     QWidget,
@@ -47,7 +48,10 @@ from geoworkbench.data.number_format import (
 )
 from geoworkbench.domain.models import CurveData, Dataset, IndexRole, IndexType
 from geoworkbench.project.las_range_editor import LasRangeEditingController, RangeClipboard
-from geoworkbench.services.curve_point_presentation import PRESSURE_OBSERVATION_PREFIX
+from geoworkbench.services.spreadsheet_preview import axis_names
+from geoworkbench.services.curve_editing import editable_source
+from geoworkbench.ui.spreadsheet_preview import MAX_CELLS, SpreadsheetPreviewDialog
+from geoworkbench.ui.table_curve_panel import TableCurvePanel
 from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.services.dataset_selection import DatasetIntervalSelection
 from geoworkbench.services.las_parameter_resolver import LasParameterResolver, ParameterMatch
@@ -218,7 +222,7 @@ class LasTableModel(QAbstractTableModel):
         if not index.isValid() or self.dataset is None or index.column() == 0:
             return flags
         curve = list(self.dataset.curves.values())[index.column() - 1]
-        if not curve.metadata.provenance.startswith(("calculation:", PRESSURE_OBSERVATION_PREFIX)):
+        if editable_source(curve):
             flags |= Qt.ItemFlag.ItemIsEditable
         return flags
 
@@ -233,6 +237,8 @@ class LasTableModel(QAbstractTableModel):
         try:
             rendered = str(value).strip()
             numeric = np.nan if rendered == "" else float(rendered.replace(",", "."))
+            if rendered and not np.isfinite(numeric):
+                raise ValueError(self.localizer.text("sheet.number"))
             self.controller.edit_cell(curve.metadata.curve_id, index.row(), numeric)
         except (IndexError, KeyError, RuntimeError, ValueError) as exc:
             self.edit_failed.emit(str(exc))
@@ -513,7 +519,17 @@ class LasTableEditor(QWidget):
         horizontal_header.setFixedHeight(78)
         self.hint = QLabel(self._t("table.hint"))
         root = QVBoxLayout(self)
-        root.addWidget(self.hint)
+        tools = QHBoxLayout()
+        self.hint.setWordWrap(True)
+        tools.addWidget(self.hint, 1)
+        self.graph_button = QPushButton(self._t("sheet.graph"))
+        self.graph_button.setCheckable(True)
+        self.graph_button.toggled.connect(self.show_graph)
+        tools.addWidget(self.graph_button)
+        self.excel_button = QPushButton(self._t("sheet.title"))
+        self.excel_button.clicked.connect(self.paste_by_depth)
+        tools.addWidget(self.excel_button)
+        root.addLayout(tools)
         actions = QHBoxLayout()
         self.header_mode_label = QLabel(self._t("table.header.mode.label"))
         self.header_mode_input = QComboBox()
@@ -521,6 +537,7 @@ class LasTableEditor(QWidget):
         self.header_mode_input.currentIndexChanged.connect(self._change_header_mode)
         actions.addWidget(self.header_mode_label)
         actions.addWidget(self.header_mode_input)
+        commands = QHBoxLayout()
         self._command_buttons: list[tuple[QPushButton, str]] = []
         for key, handler in (
             ("table.fill_constant", self.fill_constant),
@@ -534,7 +551,7 @@ class LasTableEditor(QWidget):
         ):
             button = QPushButton(self._t(key))
             button.clicked.connect(handler)
-            actions.addWidget(button)
+            commands.addWidget(button)
             self._command_buttons.append((button, key))
         self.number_format_button = QPushButton(self._t("table.number_format.action"))
         self.number_format_button.clicked.connect(self.configure_number_format)
@@ -547,7 +564,13 @@ class LasTableEditor(QWidget):
         actions.addWidget(self.export_all_button)
         actions.addStretch()
         root.addLayout(actions)
-        root.addWidget(self.table)
+        commands.addStretch()
+        root.addLayout(commands)
+        self.split = QSplitter(Qt.Orientation.Vertical)
+        self.split.addWidget(self.table)
+        root.addWidget(self.split)
+        self.graph: TableCurvePanel | None = None
+        self.dataset_edited.connect(self.refresh_graph)
         self._create_context_actions()
 
     def _t(self, key: str, **values: object) -> str:
@@ -556,6 +579,10 @@ class LasTableEditor(QWidget):
     def set_language(self, language: AppLanguage) -> None:
         self.localizer = Localizer.create(language)
         self.model.localizer = self.localizer
+        self.graph_button.setText(self._t("sheet.graph"))
+        self.excel_button.setText(self._t("sheet.title"))
+        if self.graph is not None:
+            self.graph.set_localizer(self.localizer)
         self.hint.setText(self._t("table.hint"))
         for button, key in self._command_buttons:
             button.setText(self._t(key))
@@ -582,6 +609,7 @@ class LasTableEditor(QWidget):
 
     def set_dataset(self, dataset: Dataset | None) -> None:
         self.model.set_dataset(dataset)
+        self.refresh_graph()
         self._apply_header_geometry()
         self.clipboard = None
         if dataset is None or self.selection.dataset_id != dataset.dataset_id:
@@ -890,11 +918,55 @@ class LasTableEditor(QWidget):
             lines.append("\t".join(cells))
         QApplication.clipboard().setText("\n".join(lines))
 
+    def show_graph(self, enabled: bool) -> None:
+        if self.graph is None:
+            self.graph = TableCurvePanel(self.table, self.localizer)
+            self.split.addWidget(self.graph)
+            self.split.setSizes([360, 260])
+        self.graph.setVisible(enabled)
+        self.refresh_graph()
+
+    def refresh_graph(self) -> None:
+        if self.graph is not None:
+            self.graph.load(self.model.dataset if self.graph_button.isChecked() else None)
+
+    def paste_by_depth(self) -> None:
+        dataset = self.model.dataset
+        if dataset is None or dataset.active_index.role != IndexRole.DEPTH:
+            self.edit_failed.emit(self._t("sheet.depth_only"))
+            return
+        raw = QApplication.clipboard().text().rstrip("\r\n")
+        if raw.count("\t") + raw.count("\n") >= MAX_CELLS:
+            self.edit_failed.emit(self._t("sheet.limit"))
+            return
+        cells = [line.split("\t") for line in raw.splitlines()]
+        if len(cells) < 2 or len(cells[0]) < 2:
+            self.edit_failed.emit(self._t("sheet.header"))
+            return
+        if len(cells) * max(map(len, cells)) > MAX_CELLS:
+            self.edit_failed.emit(self._t("sheet.limit"))
+            return
+        dialog = SpreadsheetPreviewDialog(dataset, cells, self.localizer, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            if self.controller.session.current_dataset is not dataset or not dialog.is_current():
+                raise RuntimeError(self._t("sheet.stale"))
+            self.controller.edit_matrix(dialog.plan.matrix())
+        except (IndexError, KeyError, RuntimeError, ValueError) as exc:
+            self.edit_failed.emit(str(exc))
+            return
+        self._refresh_after_operation()
+
     def paste_cells_from_clipboard(self) -> None:
         dataset = self.model.dataset
         current = self.table.currentIndex()
         if dataset is None:
             self.edit_failed.emit(self._t("table.select_dataset"))
+            return
+        first = QApplication.clipboard().text().partition("\t")[0].strip().casefold()
+        if first in axis_names(dataset):
+            self.paste_by_depth()
             return
         if not current.isValid():
             self.edit_failed.emit(self._t("table.select_paste_cell"))
@@ -910,6 +982,9 @@ class LasTableEditor(QWidget):
             self.edit_failed.emit(self._t("table.clipboard_empty"))
             return
         width = max(len(row) for row in rows)
+        if any(len(row) != width for row in rows):
+            self.edit_failed.emit(self._t("sheet.width"))
+            return
         selected = self.table.selectedIndexes()
         if len(rows) == 1 and width == 1 and len(selected) > 1:
             targets = sorted(selected, key=lambda index: (index.column(), index.row()))
@@ -934,7 +1009,7 @@ class LasTableEditor(QWidget):
         try:
             for index, text in zip(targets, text_values, strict=True):
                 curve = curves[index.column() - 1]
-                if curve.metadata.provenance.startswith("calculation:"):
+                if not editable_source(curve):
                     raise ValueError(
                         self._t("table.calculated_readonly").format(
                             mnemonic=curve.metadata.original_mnemonic
@@ -946,6 +1021,8 @@ class LasTableEditor(QWidget):
                     if cleaned == ""
                     else float(cleaned.replace(" ", "").replace(",", "."))
                 )
+                if cleaned and not np.isfinite(value):
+                    raise ValueError(self._t("sheet.number"))
                 changes_by_curve.setdefault(curve.metadata.curve_id, []).append(
                     (index.row(), value)
                 )
@@ -975,7 +1052,7 @@ class LasTableEditor(QWidget):
                 if index.column() == 0:
                     continue
                 curve = curves[index.column() - 1]
-                if curve.metadata.provenance.startswith("calculation:"):
+                if not editable_source(curve):
                     raise ValueError(
                         self._t("table.calculated_readonly").format(
                             mnemonic=curve.metadata.original_mnemonic

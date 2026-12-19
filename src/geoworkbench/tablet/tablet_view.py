@@ -95,7 +95,9 @@ from geoworkbench.project.annotation_schema import (
     annotation_from_canvas,
     is_annotation_object,
 )
-from geoworkbench.services.curve_editing import DrawPoint, interpolate_drawn_curve
+from geoworkbench.services.curve_editing import (
+    DrawPoint, editable_source, interpolate_drawn_curve, stroke_sample_indices,
+)
 from geoworkbench.services.application_logging import log_event, log_exception
 from geoworkbench.services.interval_overlap_index import IntervalOverlapIndex
 from geoworkbench.services.lba_standard import lba_color_code
@@ -108,7 +110,6 @@ from geoworkbench.services.gis_vsh_profile import GisVshProfile, LINEAR_VSH_METH
 from geoworkbench.services.gis_archie_profile import ArchieProfile, ArchieProfileRow
 from geoworkbench.services.gis_archie_handoff import ArchieTabletSourceSeal
 from geoworkbench.services.curve_point_presentation import (
-    PRESSURE_OBSERVATION_PREFIX,
     uses_curve_point_presentation,
 )
 from geoworkbench.services.gas_curve_presentation import (
@@ -4108,14 +4109,7 @@ class TabletView(QWidget):
 
     @staticmethod
     def _curve_is_directly_editable(curve: CurveData) -> bool:
-        provenance = (curve.metadata.provenance or "").strip().casefold()
-        description = (curve.metadata.description or "").strip().casefold()
-        calculated_prefixes = ("calculation:", "custom-formula:", PRESSURE_OBSERVATION_PREFIX)
-        return (
-            not provenance.startswith(calculated_prefixes)
-            and not description.startswith(calculated_prefixes)
-            and provenance != "derived"
-        )
+        return editable_source(curve)
 
     @property
     def curve_pencil_enabled(self) -> bool:
@@ -4310,13 +4304,23 @@ class TabletView(QWidget):
         self._curve_pencil_undo_button.setEnabled(self._curve_pencil_can_undo)
         self._curve_pencil_redo_button.setEnabled(self._curve_pencil_can_redo)
 
+    @property
+    def has_pending_curve_pencil_points(self) -> bool:
+        return self._curve_pencil_enabled and bool(self._curve_pencil_points)
+
+    def apply_pending_curve_pencil_points(self) -> bool:
+        if not self.has_pending_curve_pencil_points:
+            return True
+        if not self._commit_curve_pencil_gesture():
+            self._update_curve_pencil_status()
+            return False
+        self.cancel_curve_pencil_gesture()
+        return True
+
     def _apply_curve_pencil_points(self) -> None:
         if self._curve_pencil_mode is not CurvePencilMode.CONNECT_POINTS:
             return
-        if self._commit_curve_pencil_gesture():
-            self.cancel_curve_pencil_gesture()
-        else:
-            self._update_curve_pencil_status()
+        self.apply_pending_curve_pencil_points()
 
     def acknowledge_curve_pencil_commit(self, accepted: bool, error: str = "") -> None:
         """Acknowledge synchronous application of the emitted curve edit request.
@@ -4500,6 +4504,9 @@ class TabletView(QWidget):
                 if self._curve_pencil_selector.itemData(row) == requested:
                     self._curve_pencil_selector.setCurrentIndex(row)
                     break
+            else:
+                # Never redirect an explicit edit to a different visible curve.
+                return False
         data = self._curve_pencil_selector.currentData()
         if not (
             isinstance(data, tuple)
@@ -4926,8 +4933,9 @@ class TabletView(QWidget):
         top = min(point.axis_value for point in points)
         bottom = max(point.axis_value for point in points)
         axis = np.asarray(self._axis_values(), dtype=np.float64)
-        indices = np.flatnonzero(np.isfinite(axis) & (axis >= top) & (axis <= bottom))
+        indices = stroke_sample_indices(axis, top, bottom)
         if indices.size == 0:
+            self.acknowledge_curve_pencil_commit(False, self._localizer.text("tablet.pencil_no_sample"))
             return False
         order = np.argsort(axis[indices], kind="stable")
         sorted_indices = indices[order]
@@ -5017,7 +5025,11 @@ class TabletView(QWidget):
             self._update_curve_pencil_preview()
             event.accept()
             return True
-        if event_type == QEvent.Type.MouseMove and self._curve_pencil_points:
+        if (
+            event_type == QEvent.Type.MouseMove
+            and event.buttons() & Qt.MouseButton.LeftButton
+            and self._curve_pencil_points
+        ):
             point = self._curve_pencil_point(plot, event)
             if point is not None:
                 self._curve_pencil_points.append(point)
@@ -5032,7 +5044,10 @@ class TabletView(QWidget):
             point = self._curve_pencil_point(plot, event)
             if point is not None:
                 self._curve_pencil_points.append(point)
-            if self._commit_curve_pencil_gesture():
+            if (
+                len({point.axis_value for point in self._curve_pencil_points}) < 2
+                or self._commit_curve_pencil_gesture()
+            ):
                 self.cancel_curve_pencil_gesture()
             else:
                 # Keep the preview in place so the user can see what failed and
