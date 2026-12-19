@@ -1923,6 +1923,7 @@
   "integrity_tests.note": "Сынақ хаттамасында белгіленген кезеңдерді импорттаңыз. Өлшеу орны мен қысымды есептеу түрі сақталады. Импорт жерүсті қысымын түптік қысымға айналдырмайды және кернеуді бағаламайды.",
   "integrity_tests.count": "Журнал жазбалары — {count}",
   "integrity_tests.import_csv": "CSV импорттау…",
+  "integrity_tests.conflict": "Деректер қосылмады. CSV жолы {line}, сынақ {test_id}, кезең {stage}. Айырмашылықтар (журнал {saved_stage} → CSV) — {details}.",
   "integrity_tests.import_error": "Жазбалар қосылмады. {reason}",
   "integrity_tests.imported": "{added} жазба қосылды. {repeated} бірдей жазба өткізіліп жіберілді. Журналды дискіге жазу үшін жобаны сақтаңыз.",
   "integrity_tests.column_test_id": "Сынақ ID",

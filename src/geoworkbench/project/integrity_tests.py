@@ -36,7 +36,7 @@ _STAGES = {
     "LOT": {"TEST_MAX", "LOP"},
     "XLOT": {"TEST_MAX", "LOP", "FBP", "FPP", "ISIP", "FCP", "REOPENING"},
 }
-_CONTEXT_FIELDS = ("test_type", "date", "tvd_m", "datum", "basis", "pressure_location")
+INTEGRITY_CONTEXT_FIELDS = ("test_type", "date", "tvd_m", "datum", "basis", "pressure_location")
 
 
 class IntegrityTestError(ValueError):
@@ -84,7 +84,7 @@ def _validate_groups(rows: list[tuple[int, IntegrityTestObservation]]) -> None:
     stages: set[tuple[str, str]] = set()
     for line, observation in rows:
         first = tests.setdefault(observation.test_id, observation)
-        for name in _CONTEXT_FIELDS:
+        for name in INTEGRITY_CONTEXT_FIELDS:
             if getattr(observation, name) != getattr(first, name):
                 raise IntegrityTestError(
                     f"Строка {line}: поле {name} должно совпадать у стадий одного испытания"
@@ -97,6 +97,11 @@ def _validate_groups(rows: list[tuple[int, IntegrityTestObservation]]) -> None:
 
 def load_integrity_tests(path: Path) -> tuple[IntegrityTestObservation, ...]:
     """Read recorded pressure stages without deriving pressure or test stages."""
+    return tuple(row for _, row in load_numbered_integrity_tests(path))
+
+
+def load_numbered_integrity_tests(path: Path) -> tuple[tuple[int, IntegrityTestObservation], ...]:
+    """Retain physical CSV line numbers for comparisons with saved stages."""
     numbered_rows: list[tuple[int, IntegrityTestObservation]] = []
     try:
         for line, values in _pressure_csv_rows(path, _COLUMNS):
@@ -110,7 +115,7 @@ def load_integrity_tests(path: Path) -> tuple[IntegrityTestObservation, ...]:
     except PressureObservationError as exc:
         raise IntegrityTestError(str(exc)) from exc
     _validate_groups(numbered_rows)
-    return tuple(row for _, row in numbered_rows)
+    return tuple(numbered_rows)
 
 
 def integrity_tests_from_records(records: object) -> tuple[IntegrityTestObservation, ...]:
