@@ -827,16 +827,21 @@ def _physical_document_graph_pages(
         or any(part.total != len(continuations) for part in continuations)
     ):
         raise ValueError("Incomplete horizontal continuations in the physical document")
-    expected = tuple(
-        (p.index, p.total, p.top_depth, p.bottom_depth, part)
-        for p in physical.pages for part in continuations
-    )
-    actual = tuple(
-        (page.vertical.index, page.vertical.total, page.start, page.end, page.continuation)
-        for page in graph_pages
-    )
-    if actual != expected:
-        raise ValueError("Document graph pages do not completely match the physical depth plan")
+    # Check cardinality before traversing the interval/continuation product.
+    mismatch = "Document graph pages do not completely match the physical depth plan"
+    if len(graph_pages) != len(physical.pages) * len(continuations):
+        raise ValueError(mismatch)
+    for offset, page in enumerate(graph_pages):
+        row, column = divmod(offset, len(continuations))
+        expected = physical.pages[row]
+        if (
+            page.vertical.index != expected.index
+            or page.vertical.total != expected.total
+            or page.start != expected.top_depth
+            or page.end != expected.bottom_depth
+            or page.continuation != continuations[column]
+        ):
+            raise ValueError(mismatch)
     return graph_pages
 
 
