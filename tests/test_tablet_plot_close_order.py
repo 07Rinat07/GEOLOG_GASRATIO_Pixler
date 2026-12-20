@@ -1,11 +1,12 @@
 import pyqtgraph as pg
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, Qt
-from PySide6.QtWidgets import QLabel, QWidgetAction
+from PySide6.QtWidgets import QLabel, QWidget, QWidgetAction
 from shiboken6 import isValid
 
 from geoworkbench.services.localization import AppLanguage
 from geoworkbench.ui.main_window import MainWindow
+from geoworkbench.visualization.owned_plot_widget import OwnedPlotWidget
 from test_main_window import bind_session, make_session
 
 
@@ -186,6 +187,59 @@ def test_plot_options_menus_follow_native_window_ownership(qapp, explicit_cleanu
             window.deleteLater()
             QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)
 
+
+@pytest.mark.parametrize("explicit_cleanup", (False, True))
+def test_viewbox_menu_follows_native_plot_ownership(qapp, explicit_cleanup):
+    """Retained ViewBox menu wrappers must not outlive the native plot tree."""
+    owner = QWidget()
+    plot = OwnedPlotWidget(parent=owner)
+    try:
+        item = plot.getPlotItem()
+        viewbox = item.getViewBox()
+        menu = viewbox.menu
+        root_actions = tuple(menu.actions())
+        submenus = tuple(action.menu() for action in root_actions if action.menu() is not None)
+        actions = root_actions + tuple(
+            action for submenu in submenus for action in submenu.actions()
+        )
+        widgets = tuple(
+            action.defaultWidget() for action in actions if isinstance(action, QWidgetAction)
+        )
+
+        assert len(widgets) == 2
+        assert all(isValid(obj) for obj in (menu, *submenus, *actions, *widgets))
+        assert menu.parentWidget() is plot
+        assert menu.windowType() == Qt.WindowType.Popup
+        assert viewbox.menuEnabled()
+        assert viewbox.getMenu(None) is menu
+
+        if explicit_cleanup:
+            plot.close()
+            assert isValid(viewbox)
+            assert viewbox.menu is None
+            assert not viewbox.menuEnabled()
+            assert menu.parentWidget() is plot
+            # PlotWidget.close() detaches the plot just as in MainWindow.
+            plot.setParent(owner)
+
+        owner.deleteLater()
+        QCoreApplication.sendPostedEvents(owner, QEvent.Type.DeferredDelete)
+        assert all(
+            not isValid(obj) for obj in (owner, plot, item, menu, *submenus, *actions, *widgets)
+        )
+        if explicit_cleanup:
+            # A retained detached ViewBox is still registered by pyqtgraph.
+            assert isValid(viewbox)
+            viewbox.updateViewLists()
+        else:
+            assert not isValid(viewbox)
+        pg.ViewBox.updateAllViewLists()
+    finally:
+        if isValid(owner):
+            if isValid(plot) and plot.parentWidget() is None:
+                plot.setParent(owner)
+            owner.deleteLater()
+            QCoreApplication.sendPostedEvents(owner, QEvent.Type.DeferredDelete)
 
 
 def test_main_window_close_cleans_native_curve_and_tablet_scenes_before_parent_deletion(qapp):

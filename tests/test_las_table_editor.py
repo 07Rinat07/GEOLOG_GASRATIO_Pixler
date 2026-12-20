@@ -462,6 +462,9 @@ def test_depth_excel_paste_corrects_conflicts_before_atomic_edit(qapp, monkeypat
     qapp.clipboard().setText("DEPT\tC2\tC1\r\n102\t4,5\t20\r\n102\t\tbad\r\n")
 
     def review(dialog):
+        assert not dialog.plot.getPlotItem().menuEnabled()
+        assert not dialog.plot.getViewBox().menuEnabled()
+        assert dialog.plot.getViewBox().menu is None
         assert not dialog.apply_button.isEnabled()
         assert dialog.plan.issues[1, 0] == "duplicate"
         dialog.grid.item(2, 0).setText("101")
@@ -511,6 +514,9 @@ def test_linked_graph_shows_numbers_and_selects_problem_cell(qapp):
     editor.show()
     editor.graph_button.click()
     panel = editor.graph
+    assert not panel.plot.getPlotItem().menuEnabled()
+    assert not panel.plot.getViewBox().menuEnabled()
+    assert panel.plot.getViewBox().menu is None
     panel.channel.setCurrentIndex(1)
     panel.next_button.click()
     qapp.processEvents()

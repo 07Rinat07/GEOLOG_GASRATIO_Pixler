@@ -1923,6 +1923,7 @@
   "integrity_tests.note": "Импортируйте подтверждённые стадии из протокола испытания. Место измерения и вид отсчёта давления сохраняются. Импорт не оценивает напряжения и не переводит наземное давление в забойное.",
   "integrity_tests.count": "Записей в журнале — {count}",
   "integrity_tests.import_csv": "Импортировать CSV…",
+  "integrity_tests.conflict": "Данные не добавлены. Строка CSV {line}, испытание {test_id}, стадия {stage}. Расхождения (журнал {saved_stage} → CSV) — {details}.",
   "integrity_tests.import_error": "Данные не добавлены. {reason}",
   "integrity_tests.imported": "Добавлено записей — {added}, повторов пропущено — {repeated}. Чтобы записать журнал на диск, сохраните проект.",
   "integrity_tests.column_test_id": "ID испытания",

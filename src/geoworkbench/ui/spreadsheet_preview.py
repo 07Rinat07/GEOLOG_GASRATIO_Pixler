@@ -49,7 +49,7 @@ class SpreadsheetPreviewDialog(QDialog):
             for col, value in enumerate(values):
                 self.grid.setItem(row, col, QTableWidgetItem(value))
         split.addWidget(self.grid)
-        self.plot = OwnedPlotWidget(background="w")
+        self.plot = OwnedPlotWidget(background="w", enableMenu=False)
         self.plot.getViewBox().invertY()
         self.plot.showGrid(x=True, y=True, alpha=0.15)
         self.plot.setLabel("left", dataset.active_index.mnemonic, units=dataset.active_index.unit)
@@ -76,7 +76,6 @@ class SpreadsheetPreviewDialog(QDialog):
             actions.addWidget(button)
         self.plan = Preview()
         self.grid.setCurrentCell(1, 1)
-        self.plot.setMenuEnabled(False)
         self.grid.itemChanged.connect(self.refresh)
         self.grid.currentCellChanged.connect(self.draw)
         self.refresh()
