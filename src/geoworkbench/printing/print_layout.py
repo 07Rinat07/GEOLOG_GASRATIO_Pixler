@@ -3,7 +3,7 @@ from __future__ import annotations
 from bisect import bisect_right
 from dataclasses import dataclass
 from enum import StrEnum
-from math import ceil, isfinite
+from math import isfinite, ulp
 
 from geoworkbench.printing.pagination import validate_print_page_count
 
@@ -188,34 +188,33 @@ def build_horizontal_continuations(
             PrintContinuationSlice(0.0, float(source_width_px), 1, 1, px_to_mm),
         )
 
-    step_px = capacity_px - overlap_px
-    total = max(1, int(ceil((source_width_px - overlap_px) / step_px)))
+    if any(not isfinite(value) or not 0.0 < value < source_width_px
+           for value in preferred_breaks_px):
+        raise ValueError("Preferred continuation breaks must be inside the source")
+    boundaries = tuple(sorted(set(preferred_breaks_px)))
+    # Build only the requested layout. A near-full overlap can otherwise
+    # allocate an enormous temporary uniform plan before checking the limit.
     raw: list[tuple[float, float]] = []
     left = 0.0
-    for _ in range(total):
+    # Repeated subtraction of the overlap can leave a roundoff-only last
+    # strip. Never absorb a significant fraction of a continuation step.
+    tolerance_px = min(1e-9, (capacity_px - overlap_px) * 1e-9)
+    while left < source_width_px:
+        validate_print_page_count(len(raw) + 1)
         right = min(float(source_width_px), left + capacity_px)
+        if source_width_px - right <= min(tolerance_px, (len(raw) + 1) * 2 * ulp(right)):
+            right = float(source_width_px)
+        if boundaries and right < source_width_px:
+            index = bisect_right(boundaries, right) - 1
+            if index >= 0 and boundaries[index] > left + overlap_px:
+                right = boundaries[index]
         raw.append((left, right))
         if right >= source_width_px:
             break
-        left += step_px
-    if preferred_breaks_px:
-        if any(not isfinite(value) or not 0.0 < value < source_width_px
-               for value in preferred_breaks_px):
-            raise ValueError("Preferred continuation breaks must be inside the source")
-        boundaries = tuple(sorted(set(preferred_breaks_px)))
-        raw = []
-        left = 0.0
-        while left < source_width_px:
-            right = min(float(source_width_px), left + capacity_px)
-            if right < source_width_px:
-                index = bisect_right(boundaries, right) - 1
-                if index >= 0 and boundaries[index] > left + overlap_px:
-                    right = boundaries[index]
-            raw.append((left, right))
-            validate_print_page_count(len(raw))
-            if right >= source_width_px:
-                break
-            left = right - overlap_px
+        next_left = right - overlap_px
+        if next_left <= left:
+            raise ValueError("Horizontal continuation cannot advance at this precision")
+        left = next_left
     count = len(raw)
     return tuple(
         PrintContinuationSlice(left, right, index + 1, count, px_to_mm)
