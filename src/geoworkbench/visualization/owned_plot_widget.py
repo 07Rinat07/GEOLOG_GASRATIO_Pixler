@@ -1,10 +1,11 @@
-"""Qt ownership adapter for pyqtgraph's Plot Options menu.
+"""Qt ownership adapter for pyqtgraph's plot and ViewBox menus.
 
 pyqtgraph 0.14 creates PlotItem.ctrlMenu as a parentless QMenu even when
 the menu is disabled. Its QWidgetActions belong to the PlotItem, but the
-menu itself is not part of the native plot tree. Windows diagnostics
-showed the menu surviving destruction of its PlotItem and main window.
-Keep the actual upstream menu and its controls; only establish ownership.
+menu itself is not part of the native plot tree. ViewBox likewise creates
+a parentless menu with its own QWidgetActions. Windows diagnostics showed
+both menus surviving destruction of their owning window. Preserve the
+actual upstream menus and controls while establishing native ownership.
 """
 
 from __future__ import annotations
@@ -17,21 +18,32 @@ from shiboken6 import isValid
 
 
 class OwnedPlotWidget(pg.PlotWidget):
-    """Keep Plot Options alive exactly as long as the owning plot widget."""
+    """Bind the native lifetime of both menus to the owning plot widget."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        menu = self.getPlotItem().ctrlMenu
-        if isinstance(menu, QMenu):
-            # Preserve the Popup window type and all upstream actions.
-            menu.setParent(self, menu.windowFlags())
+        item = self.getPlotItem()
+        for menu in (item.ctrlMenu, item.getViewBox().menu):
+            if isinstance(menu, QMenu):
+                # Preserve the Popup window type and all upstream actions.
+                menu.setParent(self, menu.windowFlags())
 
     def close(self) -> None:
         item = self.getPlotItem()
-        menu = item.ctrlMenu if item is not None else None
-        flags = menu.windowFlags() if isinstance(menu, QMenu) and isValid(menu) else None
         if item is None:
             return
+        view_box = item.getViewBox()
+        view_menu = view_box.menu if view_box is not None else None
+        if isinstance(view_menu, QMenu) and isValid(view_menu):
+            view_flags = view_menu.windowFlags()
+            # PlotItem.close() detaches the ViewBox, whose wrapper may stay
+            # in pyqtgraph's view registry. Disable its menu before teardown
+            # so subsequent view-list updates cannot access deleted controls.
+            view_box.setMenuEnabled(False)
+            view_menu.setParent(self, view_flags)
+
+        menu = item.ctrlMenu
+        flags = menu.windowFlags() if isinstance(menu, QMenu) and isValid(menu) else None
         try:
             # PlotItem.close() deliberately detaches the menu before clearing
             # the graphics scene. Do not interfere with its teardown order.
