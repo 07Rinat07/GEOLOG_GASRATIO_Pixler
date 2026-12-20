@@ -314,6 +314,7 @@ from geoworkbench.ui.directional_survey_dialog import DirectionalSurveyDialog
 from geoworkbench.ui.geomechanics_dialog import GeomechanicsDialog
 from geoworkbench.ui.geomechanics_pilot_dialog import GeomechanicsPilotDialog
 from geoworkbench.ui.integrity_test_journal_dialog import IntegrityTestJournalDialog
+from geoworkbench.ui.interwell_pressure_dialog import InterwellPressureDialog
 from geoworkbench.ui.gis_reference_dialog import GisReferenceDialog
 from geoworkbench.ui.gis_reference_profile_dialog import GisProfileTabletRequest
 from geoworkbench.services.gis_archie_handoff import ArchieTabletSourceSeal
@@ -2071,6 +2072,10 @@ class MainWindow(QMainWindow):
         self.geomechanics_pilot_action = self._localized_action("geomechanics_pilot.action")
         self.geomechanics_pilot_action.triggered.connect(self.show_geomechanics_pilot)
         calc_menu.addAction(self.geomechanics_pilot_action)
+
+        self.interwell_pressure_action = self._localized_action("interwell.action")
+        self.interwell_pressure_action.triggered.connect(self.show_interwell_pressure)
+        calc_menu.addAction(self.interwell_pressure_action)
 
         self.integrity_tests_action = self._localized_action("integrity_tests.action")
         self.integrity_tests_action.triggered.connect(self.show_integrity_test_journal)
@@ -8434,6 +8439,19 @@ class MainWindow(QMainWindow):
             )
             return
         dialog = GeomechanicsPilotDialog(well, self.session.current_dataset, self, language=self.language)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
+    def show_interwell_pressure(self) -> None:
+        well = self.session.current_well
+        dialog = InterwellPressureDialog(
+            self,
+            language=self.language,
+            well_names=tuple(item.name for item in self.session.project.wells.values()),
+            reference_name=well.name if well else "",
+        )
         try:
             dialog.exec()
         finally:
