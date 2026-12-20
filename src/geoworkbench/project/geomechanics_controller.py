@@ -363,10 +363,15 @@ class GeomechanicsController:
             outputs[mnemonic][0][row.sample_index] = row.pressure_mpa
         if not outputs:
             raise GeomechanicsInputError("no_accepted_pressure")
+        measurements = [asdict(row) for row in aligned]
+        # Keep the original record shape for older readers when importing legacy CSVs.
+        for measurement in measurements:
+            if measurement["observation"]["reservoir_state"] is None:
+                del measurement["observation"]["reservoir_state"]
         return self._publish(
             PRESSURE_OBSERVATION_PREFIX,
             outputs,
-            {"tvd": tvd_record, "measurements": [asdict(row) for row in aligned]},
+            {"tvd": tvd_record, "measurements": measurements},
             {"datum": datum, "basis": basis, "maximum_offset_m": maximum_offset_m, "file": path.name},
             observation_count=len(aligned),
         )

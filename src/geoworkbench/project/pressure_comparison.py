@@ -40,6 +40,7 @@ class PressureEvaluationStatus(StrEnum):
     CALIBRATION_AMBIGUOUS = "calibration_ambiguous"
     PHASE_UNKNOWN = "phase_unknown"
     EVALUATION_MISSING = "evaluation_missing"
+    RESERVOIR_STATE_UNVERIFIED = "reservoir_state_unverified"
     READY = "ready"
 
 
@@ -71,6 +72,8 @@ class PressureComparison:
 class PressureEvaluation:
     status: PressureEvaluationStatus
     rows: tuple[PressureComparisonRow, ...] = ()
+    reservoir_state: str | None = None
+    excluded_by_state: int = 0
 
 
 _UOM = default_uom_dictionary()
@@ -216,7 +219,7 @@ def compare_hydrostatic_pressure(dataset: Dataset | None) -> PressureComparison:
 
 
 def evaluate_hydrostatic_pressure(comparison: PressureComparison) -> PressureEvaluation:
-    """Select declared evaluation points from a separate test group in the anchor's fluid zone."""
+    """Select independent runs for the anchor's fluid zone and declared reservoir state."""
     status = PressureEvaluationStatus
     reference_tvd = comparison.reference_tvd_m
     reference_pressure = comparison.reference_pressure_mpa
@@ -254,4 +257,21 @@ def evaluate_hydrostatic_pressure(comparison: PressureComparison) -> PressureEva
     )
     if not rows:
         return PressureEvaluation(status.EVALUATION_MISSING)
-    return PressureEvaluation(status.READY, rows)
+
+    # Legacy projects can still be inspected, but have no evidence of a common state.
+    if anchor.reservoir_state is None and all(
+        row.observation.reservoir_state is None for row in rows
+    ):
+        return PressureEvaluation(status.READY, rows)
+
+    state = anchor.reservoir_state or ""
+    matched = tuple(
+        row for row in rows
+        if state and (row.observation.reservoir_state or "").casefold() == state.casefold()
+    )
+    return PressureEvaluation(
+        status.READY if matched else status.RESERVOIR_STATE_UNVERIFIED,
+        matched,
+        reservoir_state=state,
+        excluded_by_state=len(rows) - len(matched),
+    )

@@ -154,6 +154,7 @@ def test_legacy_observation_provenance_has_no_evaluation_assignment(controller, 
         prefix, separator, record_json = provenance.partition("{")
         record = json.loads(separator + record_json)
         for line in record["inputs"]["measurements"]:
+            assert "reservoir_state" not in line["observation"]
             line["observation"].pop("role")
             line["observation"].pop("test_group")
         curve.metadata = replace(curve.metadata, provenance=prefix + json.dumps(record))
@@ -186,6 +187,8 @@ def test_evaluation_keeps_a_separate_group_even_at_the_anchor_depth(controller, 
     result = evaluate_hydrostatic_pressure(comparison)
 
     assert result.status is PressureEvaluationStatus.READY
+    assert result.reservoir_state is None
+    assert result.excluded_by_state == 0
     (control,) = result.rows
     assert control.observation.source == "Repeat"
     assert control.residual_mpa == pytest.approx(0.1)
@@ -198,6 +201,75 @@ def test_evaluation_keeps_a_separate_group_even_at_the_anchor_depth(controller, 
     assert evaluate_hydrostatic_pressure(replace(comparison, rows=(no_phase, control))).status is (
         PressureEvaluationStatus.PHASE_UNKNOWN
     )
+
+
+def test_evaluation_matches_reservoir_state_only_after_group_and_fluid_checks(
+    controller, tmp_path,
+) -> None:
+    _hydrostatic(controller)
+    path = tmp_path / "states.csv"
+    path.write_text(
+        "tvd_m,datum,pressure,unit,method,date,formation,phase,quality,source,basis,"
+        "role,test_group,reservoir_state\n"
+        "1000,RKB,80,bar,MDT,2026-01-02,Sand,gas,accepted,Anchor,absolute,calibration,A, Block/Jan \n"
+        "1005,RKB,81,bar,MDT,2026-01-01,Sand,gas,accepted,Control,absolute,evaluation,B,block/jan\n"
+        "1005,RKB,71,bar,RFT,2026-02-01,Sand,gas,accepted,Later,absolute,evaluation,C,Block/Feb\n"
+        "1005,RKB,82,bar,DST,2026-01-01,Sand,gas,accepted,Unclear,absolute,evaluation,D,\n"
+        "1000,RKB,81,bar,RFT,2026-01-02,Sand,gas,accepted,Same run,absolute,evaluation,A,Block/Jan\n"
+        "1000,RKB,81,bar,DST,2026-01-01,Sand,unknown,accepted,No phase,absolute,evaluation,B,\n",
+        encoding="utf-8",
+    )
+    controller.import_formation_pressure(path, "index:survey", datum="RKB", maximum_offset_m=0)
+    project_path = tmp_path / "states.geolog.json"
+    save_project(controller.session.project, project_path)
+    well = next(iter(load_project(project_path).wells.values()))
+    comparison = compare_hydrostatic_pressure(well.datasets[controller.dataset.dataset_id])
+    assert len(comparison.rows) == 6
+
+    result = evaluate_hydrostatic_pressure(comparison)
+    assert result.status is PressureEvaluationStatus.READY
+    assert result.reservoir_state == "Block/Jan"
+    assert result.excluded_by_state == 2
+    (control,) = result.rows
+    assert control.observation.source == "Control"
+    assert control.residual_mpa == pytest.approx(8.1 - 8.04903325)
+
+
+@pytest.mark.parametrize(
+    ("reference", "control", "expected_state"),
+    [
+        (None, "Early", ""),
+        ("Early", None, "Early"),
+        ("", "", ""),
+        ("Unknown", "unknown", ""),
+        ("Early", "Late", "Early"),
+    ],
+)
+def test_evaluation_requires_explicit_matching_states_if_either_series_has_the_column(
+    controller, tmp_path, reference, control, expected_state,
+) -> None:
+    _hydrostatic(controller)
+    header = (
+        "tvd_m,datum,pressure,unit,method,date,formation,phase,quality,source,basis,role,test_group"
+    )
+    for state, row in (
+        (reference, "1000,RKB,80,bar,MDT,2026-01-01,Sand,gas,accepted,Anchor,absolute,calibration,A"),
+        (control, "1005,RKB,81,bar,RFT,2026-01-01,Sand,gas,accepted,Control,absolute,evaluation,B"),
+    ):
+        path = tmp_path / "series.csv"
+        content = (
+            f"{header}\n{row}\n" if state is None else f"{header},reservoir_state\n{row},{state}\n"
+        )
+        path.write_text(content, encoding="utf-8")
+        controller.import_formation_pressure(path, "index:survey", datum="RKB", maximum_offset_m=0)
+
+    comparison = compare_hydrostatic_pressure(controller.dataset)
+    assert len(comparison.rows) == 2
+    result = evaluate_hydrostatic_pressure(comparison)
+    assert result.status is PressureEvaluationStatus.RESERVOIR_STATE_UNVERIFIED
+    assert result.reservoir_state == expected_state
+    assert result.excluded_by_state == 1
+    assert result.rows == ()
 
 
 def test_rejects_manually_edited_reference(controller, tmp_path) -> None:
