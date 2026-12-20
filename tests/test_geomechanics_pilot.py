@@ -13,6 +13,7 @@ from geoworkbench.project.geomechanics_pilot import PilotCheckStatus, assess_geo
 from geoworkbench.project.integrity_test_journal import IntegrityTestJournal
 from geoworkbench.project.nct_controller import NctCalculationController
 from geoworkbench.project.session import ProjectSession
+from geoworkbench.services.localization import AppLanguage
 from geoworkbench.storage.atomic_json import save_project
 from geoworkbench.storage.project_codec import load_project
 from geoworkbench.ui.geomechanics_pilot_dialog import GeomechanicsPilotDialog
@@ -155,6 +156,7 @@ def test_pilot_menu_switches_local_report_without_changing_active_dataset(
         assert pressure.item(2, 5).data(Qt.ItemDataRole.UserRole) == pytest.approx(0.49019335)
         dialog.evaluation_only.setChecked(True)
         assert pressure.rowCount() == 1
+        assert "reservoir_state" in dialog.pressure_status.text()
         assert "Run 2" in pressure.item(0, 0).toolTip()
         assert pressure.item(0, 5).data(Qt.ItemDataRole.UserRole) == pytest.approx(0.49019335)
         dialog.dataset_selector.setCurrentIndex(dialog.dataset_selector.findData(time_log.dataset_id))
@@ -166,3 +168,41 @@ def test_pilot_menu_switches_local_report_without_changing_active_dataset(
     assert window.session.current_dataset is time_log
     assert not window.session.dirty
     window.close()
+
+
+@pytest.mark.parametrize("language", list(AppLanguage))
+def test_pressure_evaluation_reports_state_and_preserves_all_measurements(qapp, language) -> None:
+    dataset = import_las(_SAMPLES / "pilot.synthetic.las", kind=DatasetKind.GIS)
+    session = ProjectSession()
+    well = session.add_dataset(dataset)
+    controller = GeomechanicsController(session, dataset)
+    tvd_id = next(iter(tvd_sources(dataset)))
+    controller.hydrostatic_pressure(
+        tvd_id, datum="RKB", basis="absolute", fluid_density_kg_m3=100.0,
+        reference_tvd_m=1000.0, reference_pressure_mpa=10.0,
+    )
+    controller.import_formation_pressure(
+        _SAMPLES / "pressure-evaluation.synthetic.csv", tvd_id, datum="RKB", maximum_offset_m=0,
+    )
+    session.dirty = False
+    dialog = GeomechanicsPilotDialog(well, dataset, language=language)
+    try:
+        dialog.tabs.setCurrentWidget(dialog.pressure_page)
+        table = dialog.pressure_table
+        assert table.rowCount() == 4
+        assert "Demo/2026-10/depleted" in table.item(2, 0).toolTip()
+        dialog.evaluation_only.setChecked(True)
+        assert table.rowCount() == 1
+        assert "Run B" in table.item(0, 0).toolTip()
+        assert table.item(0, 5).data(Qt.ItemDataRole.UserRole) == pytest.approx(0.00103867)
+        note = dialog.localizer.text(
+            "geomechanics_pilot.evaluation_state_summary",
+            state="Demo/2026-01/preproduction", excluded=2,
+        )
+        assert note in dialog.pressure_status.text()
+        dialog.evaluation_only.setChecked(False)
+        assert table.rowCount() == 4
+        assert note not in dialog.pressure_status.text()
+        assert not session.dirty
+    finally:
+        dialog.close()

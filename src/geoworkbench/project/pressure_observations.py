@@ -32,7 +32,7 @@ _COLUMNS = (
     "source",
     "basis",
 )
-_OPTIONAL_COLUMNS = ("role", "test_group")
+_OPTIONAL_COLUMNS = ("role", "test_group", "reservoir_state")
 _DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _ROUNDING_TOLERANCE_M = 1e-9
@@ -104,6 +104,8 @@ class PressureObservation:
     basis: str
     role: str = "unspecified"
     test_group: str = ""
+    # None means the original format had no state column. An empty cell is unconfirmed.
+    reservoir_state: str | None = None
 
     def __post_init__(self) -> None:
         for field in (
@@ -137,6 +139,11 @@ class PressureObservation:
             self, "test_group",
             _text(self.test_group, "test_group", allow_empty=self.role == "unspecified"),
         )
+        if self.reservoir_state is not None:
+            state = _text(self.reservoir_state, "reservoir_state", allow_empty=True)
+            if state.casefold() in {"unknown", "unspecified", "n/a", "null", "nan", "-", "—"}:
+                state = ""
+            object.__setattr__(self, "reservoir_state", state)
         _validate_date(self.date)
         _to_mpa(self.pressure, self.unit)
 
@@ -229,6 +236,7 @@ def load_pressure_observations(path: Path) -> tuple[PressureObservation, ...]:
                 basis=values["basis"],
                 role=values.get("role", "unspecified"),
                 test_group=values.get("test_group", ""),
+                reservoir_state=values.get("reservoir_state"),
             )
             if observations and observation.basis != observations[0].basis:
                 raise PressureObservationError(

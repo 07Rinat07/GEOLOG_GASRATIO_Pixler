@@ -151,21 +151,31 @@ class GeomechanicsPilotDialog(QDialog):
         comparison = compare_hydrostatic_pressure(selected)
         rows = comparison.rows
         message = f"comparison_{comparison.status.value}"
+        state_note = ""
         if self.evaluation_only.isChecked() and comparison.status is PressureComparisonStatus.READY:
             evaluation = evaluate_hydrostatic_pressure(comparison)
             rows = evaluation.rows
             if evaluation.status is not PressureEvaluationStatus.READY:
                 message = f"evaluation_{evaluation.status.value}"
+            if evaluation.reservoir_state is not None:
+                state_note = self._t(
+                    "evaluation_state_summary",
+                    state=evaluation.reservoir_state or "—",
+                    excluded=evaluation.excluded_by_state,
+                )
+            elif evaluation.status is PressureEvaluationStatus.READY:
+                state_note = self._t("evaluation_state_unchecked")
         covered = sum(row.calculated_mpa is not None for row in rows)
         anchor = comparison.reference_tvd_m
-        self.pressure_status.setText(self._t(
+        summary = self._t(
             message,
             covered=covered,
             total=len(rows),
             datum=comparison.datum or "—",
             basis=self._t(f"comparison_basis_{comparison.basis}") if comparison.basis else "—",
             anchor="—" if anchor is None else self.number_locale.toString(anchor, "f", 3),
-        ))
+        )
+        self.pressure_status.setText(f"{summary}\n{state_note}" if state_note else summary)
         self.pressure_table.setRowCount(len(rows))
         for index, row in enumerate(rows):
             observation = row.observation
@@ -178,6 +188,7 @@ class GeomechanicsPilotDialog(QDialog):
                 source=escape(observation.source),
                 role=self._t(f"evaluation_role_{observation.role}"),
                 group=escape(observation.test_group) or "—",
+                state=escape(observation.reservoir_state or "—"),
             ))
             self.pressure_table.setItem(index, 0, method)
             for column, value in enumerate((

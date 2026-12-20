@@ -89,6 +89,25 @@ def test_load_utf8_csv_and_align_observations_in_original_dataset_row_order(tmp_
     assert aligned.observation.date == "2026-01-16"
     assert aligned.observation.role == "unspecified"
     assert aligned.observation.test_group == ""
+    assert aligned.observation.reservoir_state is None
+
+
+def test_reservoir_state_is_optional_text_and_does_not_distinguish_duplicates(tmp_path) -> None:
+    path = tmp_path / "states.csv"
+    header = (*_HEADER, "reservoir_state")
+    (row,) = load_pressure_observations(_write(path, (*_ROW, "  Block A/2026-01 "), header=header))
+    assert row.reservoir_state == "Block A/2026-01"
+    (blank,) = load_pressure_observations(_write(path, (*_ROW, " "), header=header))
+    assert blank.reservoir_state == ""
+    for placeholder in ("UNKNOWN", "unspecified", "N/A", "NULL", "NaN", "-", "—"):
+        assert _observation(reservoir_state=placeholder).reservoir_state == ""
+
+    with pytest.raises(PressureObservationError, match="reservoir_state"):
+        load_pressure_observations(_write(path, (*_ROW, "Block\x00A"), header=header))
+    with pytest.raises(PressureObservationError, match="Повторяющийся"):
+        load_pressure_observations(_write(
+            path, (*_ROW, "Block A/2026-01"), (*_ROW, "Block A/2026-02"), header=header,
+        ))
 
 
 def test_declared_roles_require_test_groups_and_do_not_change_duplicate_identity(tmp_path) -> None:

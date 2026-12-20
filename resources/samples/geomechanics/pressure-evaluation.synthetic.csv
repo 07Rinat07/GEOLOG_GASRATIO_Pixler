@@ -1,0 +1,5 @@
+tvd_m,datum,pressure,unit,method,date,formation,phase,quality,source,basis,role,test_group,reservoir_state
+1000,RKB,10,MPa,MDT,2026-01-02,Synthetic A,gas,accepted,Demo reference,absolute,calibration,Run A,Demo/2026-01/preproduction
+1002,RKB,10.003,MPa,MDT,2026-01-01,Synthetic A,gas,accepted,Demo control,absolute,evaluation,Run B,Demo/2026-01/preproduction
+1003,RKB,8.1,MPa,MDT,2026-10-18,Synthetic A,gas,accepted,Demo after production,absolute,evaluation,Run C,Demo/2026-10/depleted
+1004,RKB,9.4,MPa,MDT,2026-05-03,Synthetic A,gas,accepted,Demo unconfirmed,absolute,evaluation,Run D,
