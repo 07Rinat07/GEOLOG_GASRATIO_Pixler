@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from gc import get_referents
 from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QPoint, Qt
+from PySide6.QtWidgets import QLayout, QWidgetItem
+from shiboken6 import isValid
 
 from geoworkbench.project.interpretation_calculation_controller import (
     InterpretationCalculationController,
@@ -29,6 +32,24 @@ def _export_grid_position(workspace, widget) -> tuple[int, int, int, int]:
         if item.widget() is widget:
             return layout.getItemPosition(index)
     raise AssertionError(f"Widget {widget.objectName()} is absent from export grid")
+
+
+def test_rebuilding_report_releases_items_from_discarded_nested_layouts(qapp) -> None:
+    workspace = InterpretationReportWorkspace(InterpretationCalculationController(ProjectSession()))
+    try:
+        layouts = workspace.findChildren(QLayout)
+        # Snapshot before calling itemAt(), which can change PySide ownership.
+        # Compare identities only. Calling widget() on a stale item can crash Qt.
+        registered = {
+            id(item) for layout in layouts for item in get_referents(layout)
+            if isinstance(item, QWidgetItem) and isValid(item)
+        }
+        active = {id(layout.itemAt(i)) for layout in layouts for i in range(layout.count())}
+        assert registered <= active
+        assert workspace.isAncestorOf(workspace.report_mode)
+        assert workspace.isAncestorOf(workspace.show_normalized_gas_button)
+    finally:
+        workspace.deleteLater()
 
 
 def test_interpretation_workspace_uses_collapsible_left_preview_sidebar(qapp) -> None:

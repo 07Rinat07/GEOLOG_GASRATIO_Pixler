@@ -58,7 +58,7 @@ class InterpretationReportWorkspace(_CompatibleInterpretationReportWorkspace):
         if not isinstance(root, QVBoxLayout):
             raise RuntimeError("Не найден основной layout отчётов интерпретации")
         while root.count():
-            root.takeAt(0)
+            self._release_layout_item(root, 0)
         root.setContentsMargins(12, 10, 12, 10)
         root.setSpacing(10)
 
@@ -242,7 +242,7 @@ class InterpretationReportWorkspace(_CompatibleInterpretationReportWorkspace):
         if not isinstance(panel, QVBoxLayout):
             raise RuntimeError("Не найден layout блока нормализованного газа")
         while panel.count():
-            panel.takeAt(0)
+            self._release_layout_item(panel, 0)
         panel.setContentsMargins(16, 14, 16, 14)
         panel.setSpacing(10)
         self.normalized_gas_panel.setSizePolicy(
@@ -342,7 +342,7 @@ class InterpretationReportWorkspace(_CompatibleInterpretationReportWorkspace):
         if not isinstance(panel, QHBoxLayout):
             raise RuntimeError("Не найден layout блока качества DEXP")
         while panel.count():
-            panel.takeAt(0)
+            self._release_layout_item(panel, 0)
         replacement = QVBoxLayout()
         replacement.setContentsMargins(16, 13, 16, 13)
         replacement.setSpacing(8)
@@ -368,7 +368,7 @@ class InterpretationReportWorkspace(_CompatibleInterpretationReportWorkspace):
         if not isinstance(panel, QVBoxLayout):
             raise RuntimeError("Не найден layout панели параметров")
         while panel.count():
-            panel.takeAt(0)
+            self._release_layout_item(panel, 0)
         panel.setContentsMargins(16, 14, 16, 14)
         panel.setSpacing(10)
         self.settings_panel.setSizePolicy(

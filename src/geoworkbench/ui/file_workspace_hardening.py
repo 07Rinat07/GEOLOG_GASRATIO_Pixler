@@ -94,7 +94,7 @@ class FileWorkspaceWidget(_DepthWorkspace):
         self._replace_eraser_overlay()
         self._expand_calculator_panels()
         self._sync_document_state()
-        QTimer.singleShot(0, self._install_language_sync)
+        QTimer.singleShot(0, self, self._install_language_sync)
 
     def _replace_eraser_overlay(self) -> None:
         old_overlay: Any = getattr(self, "_eraser_overlay", None)
@@ -334,10 +334,10 @@ class FileWorkspaceWidget(_DepthWorkspace):
             self._language_actions_connected = True
             return
         if self._language_sync_attempts < 50:
-            QTimer.singleShot(100, self._install_language_sync)
+            QTimer.singleShot(100, self, self._install_language_sync)
 
     def _schedule_language_sync(self, *_args: object) -> None:
-        QTimer.singleShot(0, self._sync_language_from_window)
+        QTimer.singleShot(0, self, self._sync_language_from_window)
 
     def _sync_language_from_window(self) -> None:
         window: Any = self.window()

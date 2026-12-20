@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+from weakref import ref
 
 import fitz
 from PySide6.QtWidgets import QApplication, QFrame, QTabWidget
+from shiboken6 import isValid
 
 from geoworkbench.ui.file_workspace_production import FileWorkspaceWidget
 
@@ -44,6 +46,30 @@ def test_modern_workspace_is_discoverable_and_has_command_bar() -> None:
     assert widget.findChild(QFrame, "contextBar") is not None
 
     widget.deleteLater()
+
+
+def test_document_command_bar_releases_previous_layout_items(qapp) -> None:
+    previous_items = []
+
+    class ObservedWorkspace(FileWorkspaceWidget):
+        def _rebuild_document_page(self) -> None:
+            toolbar = self.sections.widget(0).layout().itemAt(0).layout()
+            for control in (self.page_label, self.zoom_spin):
+                index = toolbar.indexOf(control)
+                assert index >= 0
+                previous_items.append(ref(toolbar.itemAt(index)))
+            super()._rebuild_document_page()
+
+    workspace = ObservedWorkspace()
+    try:
+        bar = workspace.findChild(QFrame, "commandBar")
+        assert bar is not None
+        assert bar.layout().indexOf(workspace.page_label) >= 0
+        assert bar.layout().indexOf(workspace.zoom_spin) >= 0
+        assert len(previous_items) == 2
+        assert all(item() is None or not isValid(item()) for item in previous_items)
+    finally:
+        workspace.deleteLater()
 
 
 def test_calculator_and_converter_update_live_without_stale_result() -> None:

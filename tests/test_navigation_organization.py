@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QMenu
+from shiboken6 import isValid
 
 from geoworkbench.services.localization import AppLanguage
 from geoworkbench.ui.main_window import MainWindow
@@ -54,6 +56,18 @@ def _wits_section_titles(window: MainWindow) -> tuple[str, ...]:
         for action in window.wits_protocol_menu.actions()
         if action.isSeparator() and action.text()
     )
+
+
+def test_destroyed_main_window_cancels_queued_workspace_setup(qapp) -> None:
+    window = MainWindow()
+    workspace = window.file_workspace
+    window.close()
+    window.deleteLater()
+    QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)
+    assert not isValid(window)
+    assert not isValid(workspace)
+    # Deliver pending setup calls as the next window's event loop would.
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.MetaCall)
 
 
 def test_utility_workspaces_are_opened_from_purpose_specific_menus(qapp) -> None:

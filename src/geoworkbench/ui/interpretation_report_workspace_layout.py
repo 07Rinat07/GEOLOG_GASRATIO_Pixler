@@ -152,7 +152,7 @@ class InterpretationReportWorkspace(_ResponsiveInterpretationReportWorkspace):
         if not isinstance(panel, QHBoxLayout):
             raise RuntimeError("Не найден layout блока качества DEXP")
         while panel.count():
-            panel.takeAt(0)
+            self._release_layout_item(panel, 0)
         panel.setContentsMargins(0, 0, 0, 0)
         panel.setSpacing(0)
         self.dexp_quality_panel.setSizePolicy(
