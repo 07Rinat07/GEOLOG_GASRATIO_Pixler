@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QProgressBar,
     QPushButton,
     QSizePolicy,
@@ -54,6 +55,16 @@ class InterpretationReportWorkspace(_DrillingInterpretationReportWorkspace):
         self._retranslate_polish_controls()
         self._update_dexp_diagnostics()
 
+    def _release_layout_item(self, layout: QLayout, index: int) -> None:
+        """Detach the layout items, keeping their widgets for the replacement UI."""
+        item = layout.takeAt(index)
+        nested = item.layout() if item is not None else None
+        if nested is not None:
+            # PySide registers the nested QWidgetItems with the outer layout.
+            # Drain them through Qt's binding before the nested layout dies.
+            while nested.count():
+                self._release_layout_item(nested, 0)
+
     def _rebuild_page_layout(self) -> None:
         root = self.layout()
         if not isinstance(root, QVBoxLayout):
@@ -62,8 +73,8 @@ class InterpretationReportWorkspace(_DrillingInterpretationReportWorkspace):
         root.setSpacing(12)
 
         # The legacy form and its action row are replaced by two compact cards.
-        root.takeAt(3)
-        root.takeAt(3)
+        self._release_layout_item(root, 3)
+        self._release_layout_item(root, 3)
         explanation_item = root.takeAt(0)
         help_item = root.takeAt(0)
         if explanation_item is None or help_item is None:
@@ -98,7 +109,7 @@ class InterpretationReportWorkspace(_DrillingInterpretationReportWorkspace):
         if not isinstance(panel, QVBoxLayout):
             raise RuntimeError("Не найден layout блока нормализованного газа")
         while panel.count():
-            panel.takeAt(0)
+            self._release_layout_item(panel, 0)
         panel.setContentsMargins(18, 14, 18, 14)
         panel.setSpacing(10)
 

@@ -150,6 +150,11 @@ class FileWorkspaceWidget(_LegacyFileWorkspaceWidget):
             row = row_item.layout() if row_item is not None else None
             if not isinstance(row, QHBoxLayout):
                 continue
+            # PySide can retain a stale QWidgetItem when addWidget implicitly
+            # moves a control after itemAt() has exposed its old layout item.
+            for control in (self.page_label, self.zoom_spin):
+                if row.indexOf(control) >= 0:
+                    row.removeWidget(control)
             for item_index in range(row.count()):
                 item = row.itemAt(item_index)
                 widget = item.widget() if item is not None else None
@@ -981,7 +986,7 @@ class FileWorkspaceWidget(_LegacyFileWorkspaceWidget):
         self._calculate_expression_live()
 
     def _schedule_conversion(self, *_args: object) -> None:
-        QTimer.singleShot(0, self._convert_units_live)
+        QTimer.singleShot(0, self, self._convert_units_live)
 
     def _convert_units_live(self, *_args: object) -> None:
         value_text = self.converter_value.text().strip()

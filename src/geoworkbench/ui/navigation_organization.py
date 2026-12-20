@@ -267,7 +267,7 @@ class NavigationOrganizationController(QObject):
         language_actions = getattr(self.window, "language_actions", {})
         for action in language_actions.values():
             action.triggered.connect(
-                lambda _checked=False: QTimer.singleShot(0, self.refresh_language)
+                lambda _checked=False: QTimer.singleShot(0, self, self.refresh_language)
             )
         self._install_direct_language_refresh()
         install_button_animations(self.window)
@@ -430,16 +430,16 @@ def schedule_navigation_organization(widget: QWidget) -> None:
         window = _main_window_for(widget)
         if window is None:
             if remaining > 0:
-                QTimer.singleShot(10, lambda: attempt(remaining - 1))
+                QTimer.singleShot(10, widget, lambda: attempt(remaining - 1))
             return
         controller = getattr(window, "_navigation_organization_controller", None)
         if controller is None:
             controller = NavigationOrganizationController(window)
             setattr(window, "_navigation_organization_controller", controller)
         if not controller.install() and remaining > 0:
-            QTimer.singleShot(10, lambda: attempt(remaining - 1))
+            QTimer.singleShot(10, widget, lambda: attempt(remaining - 1))
 
-    QTimer.singleShot(0, attempt)
+    QTimer.singleShot(0, widget, attempt)
 
 
 def open_help_for_widget(widget: QWidget, section: str = "overview") -> None:

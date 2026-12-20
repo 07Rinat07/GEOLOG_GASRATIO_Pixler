@@ -51,7 +51,7 @@ class FileWorkspaceWidget(_ProductionFileWorkspaceWidget):
         self._install_docx_export_modes()
         self._install_petroleum_calculators()
         self._install_header_shortcuts()
-        QTimer.singleShot(0, self._install_main_toolbar_entry)
+        QTimer.singleShot(0, self, self._install_main_toolbar_entry)
 
     def show_section(self, index: int) -> None:
         self.sections.setCurrentIndex(max(0, min(self.sections.count() - 1, index)))
@@ -733,7 +733,7 @@ class FileWorkspaceWidget(_ProductionFileWorkspaceWidget):
         separator = getattr(window, "_main_toolbar_separator_files", None)
         if row is None or layout is None or action is None:
             if self._toolbar_attempts < 20:
-                QTimer.singleShot(100, self._install_main_toolbar_entry)
+                QTimer.singleShot(100, self, self._install_main_toolbar_entry)
             return
         if getattr(window, "files_workspace_toolbar_button", None) is not None:
             return
