@@ -4,15 +4,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from math import isfinite
+from math import hypot, isfinite
+from pathlib import Path
 
-from geoworkbench.calculations.geomechanics import calculate_hydrostatic_pressure
+from geoworkbench.calculations.geomechanics import (
+    _GRAVITY_M_S2,
+    _PASCALS_PER_MPA,
+    calculate_hydrostatic_pressure,
+)
 from geoworkbench.project.pressure_observations import (
     PressureObservation,
     PressureObservationError,
     _nonnegative,
     _text,
     _to_mpa,
+    load_pressure_observations,
 )
 
 
@@ -40,6 +46,19 @@ class WellPressure:
     @property
     def pressure_mpa(self) -> float:
         return _to_mpa(self.observation.pressure, self.observation.unit)
+
+
+def load_well_pressures(well: str, filename: Path | str) -> tuple[WellPressure, ...]:
+    return tuple(WellPressure(well, row) for row in load_pressure_observations(Path(filename)))
+
+
+def load_single_well_pressure(well: str, filename: Path | str) -> WellPressure:
+    rows = load_well_pressures(well, filename)
+    if len(rows) != 1:
+        raise PressureObservationError(
+            "Для каждой из сравниваемых скважин укажите ровно один замер"
+        )
+    return rows[0]
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,3 +173,48 @@ def compare_interwell_pressure(
     return InterwellPressureComparison(
         offset, depth, pressures[0], pressures[1], phase_confirmed, change
     )
+
+
+@dataclass(frozen=True, slots=True)
+class InterwellPressureUncertainty:
+    comparison: InterwellPressureComparison
+    model_std_mpa: float
+    residual_std_mpa: float
+
+
+def estimate_interwell_uncertainty(
+    reference: WellPressure,
+    control: WellPressure,
+    *,
+    fluid_density_kg_m3: float,
+    pressure_std_kpa: float,
+    depth_std_m: float,
+    density_std_kg_m3: float,
+    monitor: tuple[WellPressure, ...] | None = None,
+) -> InterwellPressureUncertainty:
+    """Propagate independent input standard uncertainties to first order (k=1).
+
+    Without a monitor these describe only depth transfer and the observed contrast.
+    Monitor readings share a fixed datum and contribute two independent pressure errors.
+    """
+    comparison = compare_interwell_pressure(
+        reference, control, fluid_density_kg_m3=fluid_density_kg_m3, monitor=monitor
+    )
+    pressure_std = _nonnegative(pressure_std_kpa, "pressure_std_kpa") / 1000.0
+    depth_std = _nonnegative(depth_std_m, "depth_std_m")
+    density_std = _nonnegative(density_std_kg_m3, "density_std_kg_m3")
+
+    # The common datum cancels in the contrast. Only the difference in TVDSS
+    # multiplies the uncertainty of the one shared density.
+    gravity_factor = _GRAVITY_M_S2 / _PASCALS_PER_MPA
+    depth_delta = control.observation.tvd_m - reference.observation.tvd_m
+    from_density = gravity_factor * depth_delta * density_std
+    from_depth = gravity_factor * float(fluid_density_kg_m3) * depth_std
+    monitor_std = pressure_std if comparison.temporal_change_mpa is not None else 0.0
+    model_std = hypot(pressure_std, from_density, from_depth, from_depth, monitor_std, monitor_std)
+    residual_std = hypot(model_std, pressure_std)
+    if not isfinite(residual_std) or model_std <= 0:
+        raise PressureObservationError(
+            "Суммарная неопределённость должна быть конечной и больше нуля"
+        )
+    return InterwellPressureUncertainty(comparison, model_std, residual_std)

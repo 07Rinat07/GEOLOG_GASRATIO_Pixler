@@ -4,9 +4,18 @@ from pathlib import Path
 
 import pytest
 
-from geoworkbench.project.interwell_pressure import WellPressure, compare_interwell_pressure
+from geoworkbench.project.interwell_pressure import (
+    WellPressure,
+    compare_interwell_pressure,
+    estimate_interwell_uncertainty,
+    load_single_well_pressure,
+    load_well_pressures,
+)
 from geoworkbench.project.pressure_observations import PressureObservation, PressureObservationError
 from tools.compare_interwell_pressure import main
+
+
+_SAMPLES = Path(__file__).resolve().parents[1] / "resources/samples/geomechanics"
 
 
 def _point(well, **changes):
@@ -166,10 +175,90 @@ def test_invalid_density_cannot_produce_a_pressure_difference(pair, density):
         compare_interwell_pressure(*pair, fluid_density_kg_m3=density)
 
 
+def test_well_loaders_share_csv_validation_and_require_single_pair_stations():
+    control = load_single_well_pressure(" B ", _SAMPLES / "interwell-control.synthetic.csv")
+    assert control.well == "B"
+    assert control.pressure_mpa == pytest.approx(17)
+    history = _SAMPLES / "interwell-monitor.synthetic.csv"
+    assert [row.pressure_mpa for row in load_well_pressures("C", str(history))] == [18, 16]
+    with pytest.raises(PressureObservationError, match="ровно один"):
+        load_single_well_pressure("C", history)
+
+
+@pytest.fixture
+def std_inputs():
+    return dict(fluid_density_kg_m3=100, pressure_std_kpa=10, depth_std_m=1, density_std_kg_m3=10)
+
+
+def test_uncertainty_combines_both_depths_one_density_and_independent_pressures(
+    pair, monitor, std_inputs
+):
+    # Variance in kPa²: 2 * 0.980665² + 0.4903325² + 100 per pressure reading.
+    contrast = estimate_interwell_uncertainty(*pair, **std_inputs)
+    assert contrast.model_std_mpa == pytest.approx(0.010107612658)
+    assert contrast.residual_std_mpa == pytest.approx(0.014218432883)
+    corrected = estimate_interwell_uncertainty(*pair, monitor=monitor, **std_inputs)
+    assert corrected.model_std_mpa == pytest.approx(0.017382860341)
+    assert corrected.residual_std_mpa == pytest.approx(0.020054022879)
+
+
+def test_zero_monitor_change_still_contributes_two_measurement_errors(pair, monitor):
+    early, late = monitor
+    early = WellPressure(early.well, replace(early.observation, pressure=late.pressure_mpa))
+    result = estimate_interwell_uncertainty(
+        *pair, monitor=(early, late), fluid_density_kg_m3=100,
+        pressure_std_kpa=10, depth_std_m=0, density_std_kg_m3=0,
+    )
+    assert result.model_std_mpa == pytest.approx(0.017320508076)
+    assert result.residual_std_mpa == pytest.approx(0.020)
+
+
+def test_uncertainty_rejects_unmatched_monitor_dates(pair, monitor, std_inputs):
+    early, late = monitor
+    early = WellPressure(early.well, replace(early.observation, date="2024-02-27"))
+    with pytest.raises(PressureObservationError, match="обе даты"):
+        estimate_interwell_uncertainty(*pair, monitor=(early, late), **std_inputs)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"pressure_std_kpa": -1},
+        {"pressure_std_kpa": float("inf")},
+        {"depth_std_m": True},
+        {"depth_std_m": float("nan")},
+        {"density_std_kg_m3": -1},
+        {"density_std_kg_m3": "10"},
+        {"fluid_density_kg_m3": 1e308, "depth_std_m": 1e308},
+        {"pressure_std_kpa": 0, "depth_std_m": 0, "density_std_kg_m3": 0},
+    ],
+)
+def test_invalid_uncertainty_budget_rejected(pair, std_inputs, changes):
+    with pytest.raises(PressureObservationError):
+        estimate_interwell_uncertainty(*pair, **(std_inputs | changes))
+
+
+def test_common_density_uncertainty_cancels_for_equal_depths(pair):
+    reference, control = pair
+    control = WellPressure(control.well, replace(control.observation, tvd_m=1500))
+    with pytest.raises(PressureObservationError, match="неопределённость"):
+        estimate_interwell_uncertainty(
+            reference, control, fluid_density_kg_m3=100,
+            pressure_std_kpa=0, depth_std_m=0, density_std_kg_m3=10,
+        )
+
+
+def test_large_finite_pressure_std_is_combined_without_squaring_overflow(pair):
+    result = estimate_interwell_uncertainty(
+        *pair, fluid_density_kg_m3=100, pressure_std_kpa=1e203, depth_std_m=0, density_std_kg_m3=0,
+    )
+    assert result.model_std_mpa == pytest.approx(1e200)
+    assert result.residual_std_mpa == pytest.approx(1.414213562373095e200)
+
+
 def test_cli_reads_standard_csv_and_never_treats_missing_history_as_zero(capsys):
-    samples = Path(__file__).resolve().parents[1] / "resources/samples/geomechanics"
     reference, control, monitor = (
-        samples / f"interwell-{name}.synthetic.csv" for name in ("reference", "control", "monitor")
+        _SAMPLES / f"interwell-{name}.synthetic.csv" for name in ("reference", "control", "monitor")
     )
     args = [
         "--reference",

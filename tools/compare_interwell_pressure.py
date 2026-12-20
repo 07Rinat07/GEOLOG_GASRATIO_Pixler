@@ -5,21 +5,12 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict
 import json
-from pathlib import Path
 
-from geoworkbench.project.interwell_pressure import WellPressure, compare_interwell_pressure
-from geoworkbench.project.pressure_observations import load_pressure_observations
-
-
-def _stations(well: str, filename: str) -> tuple[WellPressure, ...]:
-    return tuple(WellPressure(well, row) for row in load_pressure_observations(Path(filename)))
-
-
-def _single(well: str, filename: str) -> WellPressure:
-    rows = _stations(well, filename)
-    if len(rows) != 1:
-        raise ValueError("Для каждой из сравниваемых скважин укажите ровно один замер")
-    return rows[0]
+from geoworkbench.project.interwell_pressure import (
+    compare_interwell_pressure,
+    load_single_well_pressure as _single,
+    load_well_pressures as _stations,
+)
 
 
 def main(argv: list[str] | None = None) -> None:
