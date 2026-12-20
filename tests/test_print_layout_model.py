@@ -168,3 +168,79 @@ def test_preferred_breaks_allow_an_oversized_track_to_continue():
     assert [page.source_right_px for page in pages] == [300., 1100., 1800.]
     assert pages[0].source_left_px == 0.
     assert all(a.source_right_px == b.source_left_px for a, b in zip(pages, pages[1:]))
+
+
+@pytest.mark.parametrize("breaks", [(), (50.0,)])
+def test_horizontal_continuations_enforce_limit_before_allocating_extra_sheets(breaks):
+    from geoworkbench.printing.pagination import MAX_PRINT_PAGE_COUNT
+
+    unit = 25.4 / 96
+    # A 100-pixel band with 99 pixels of overlap advances by just one pixel.
+    def plan(width):
+        return build_horizontal_continuations(
+            source_width_px=width, available_width_mm=100 * unit,
+            scale_mode=PrintScaleMode.ACTUAL_SIZE, overlap_mm=99 * unit,
+            preferred_breaks_px=breaks,
+        )
+
+    width = 99 + MAX_PRINT_PAGE_COUNT
+    pages = plan(width)
+    assert len(pages) == MAX_PRINT_PAGE_COUNT
+    assert pages[-1].source_right_px == width
+    with pytest.raises(ValueError, match=str(MAX_PRINT_PAGE_COUNT)):
+        plan(width + 1)
+
+
+def test_physical_graph_sheets_reject_reordered_horizontal_parts():
+    from dataclasses import replace
+
+    from geoworkbench.domain.models import IndexType
+    from geoworkbench.printing.document_renderer import (
+        PrintDocumentPage, PrintDocumentPlan, _physical_document_graph_pages,
+    )
+    from geoworkbench.printing.pagination import PrintPageSlice
+    from geoworkbench.printing.physical_depth_scale import build_physical_depth_plan
+
+    physical = build_physical_depth_plan(
+        axis_type=IndexType.MD, depth_unit="m", top_depth=0., bottom_depth=15.,
+        denominator=500, first_graph_height_mm=20., regular_graph_height_mm=20.,
+    )
+    parts = build_horizontal_continuations(
+        source_width_px=300, available_width_mm=200 * 25.4 / 96,
+        scale_mode=PrintScaleMode.ACTUAL_SIZE, overlap_mm=5.,
+    )
+    pages = tuple(
+        PrintDocumentPage(
+            PrintPageSlice(p.top_depth, p.bottom_depth, p.index, p.total),
+            part, (p.index - 1) * 2 + part.index, 4,
+        )
+        for p in physical.pages for part in parts
+    )
+    plan = PrintDocumentPlan(pages, source_width_px=300)
+    assert _physical_document_graph_pages(plan, physical) == pages
+    swapped = (*pages[:2], replace(pages[2], continuation=parts[1]),
+               replace(pages[3], continuation=parts[0]))
+    with pytest.raises(ValueError, match="completely match"):
+        _physical_document_graph_pages(replace(plan, pages=swapped), physical)
+
+
+@pytest.mark.parametrize("count", [10, 100, 200])
+def test_exact_horizontal_capacity_does_not_create_a_roundoff_sheet(count):
+    capacity = 190.0 / (25.4 / 96)
+    width = count * capacity
+    pages = build_horizontal_continuations(
+        source_width_px=width, available_width_mm=190.0, scale_mode=PrintScaleMode.ACTUAL_SIZE,
+    )
+    assert len(pages) == count
+    assert pages[-1].source_right_px == width
+    assert all(part.source_width_px == pytest.approx(capacity) for part in pages)
+
+
+def test_horizontal_capacity_preserves_a_real_partial_final_strip():
+    width = 100 * (190.0 / (25.4 / 96)) + 0.125
+    pages = build_horizontal_continuations(
+        source_width_px=width, available_width_mm=190.0, scale_mode=PrintScaleMode.ACTUAL_SIZE,
+    )
+    assert len(pages) == 101
+    assert pages[-1].source_width_px == pytest.approx(0.125)
+    assert pages[-1].source_right_px == width

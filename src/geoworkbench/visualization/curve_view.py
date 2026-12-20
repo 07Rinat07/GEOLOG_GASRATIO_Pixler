@@ -7,9 +7,10 @@ from PySide6.QtGui import QColor, QCursor, QMouseEvent, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from geoworkbench.domain.models import CurveData, Dataset
-from geoworkbench.services.curve_editing import DrawPoint, interpolate_drawn_curve
+from geoworkbench.services.curve_editing import (
+    DrawPoint, editable_source, interpolate_drawn_curve, stroke_sample_indices,
+)
 from geoworkbench.services.curve_point_presentation import (
-    PRESSURE_OBSERVATION_PREFIX,
     uses_curve_point_presentation,
 )
 from geoworkbench.services.channel_groups import default_curve_mnemonics
@@ -120,18 +121,7 @@ class CurveView(QWidget):
 
     @staticmethod
     def _curve_is_directly_editable(curve: CurveData) -> bool:
-        provenance = (curve.metadata.provenance or "").strip().casefold()
-        description = (curve.metadata.description or "").strip().casefold()
-        calculated_prefixes = ("calculation:", "custom-formula:", PRESSURE_OBSERVATION_PREFIX)
-        # Older project snapshots sometimes stored the calculation marker in
-        # description before the dedicated provenance field was introduced.
-        # Treat both representations as derived data: pencil editing must only
-        # target source curves, otherwise recalculation contracts are bypassed.
-        return (
-            not provenance.startswith(calculated_prefixes)
-            and not description.startswith(calculated_prefixes)
-            and provenance != "derived"
-        )
+        return editable_source(curve)
 
     def _populate_curve_selector(self) -> None:
         current_id = self._editable_curve.metadata.curve_id if self._editable_curve else None
@@ -622,7 +612,7 @@ class CurveView(QWidget):
         top = min(point.depth for point in normalized_points)
         bottom = max(point.depth for point in normalized_points)
         depth = np.asarray(self._dataset.depth, dtype=np.float64)
-        indices = np.flatnonzero(np.isfinite(depth) & (depth >= top) & (depth <= bottom))
+        indices = stroke_sample_indices(depth, top, bottom)
         if indices.size == 0:
             return False
         try:
