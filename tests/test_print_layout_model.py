@@ -225,22 +225,54 @@ def test_physical_graph_sheets_reject_reordered_horizontal_parts():
 
 
 @pytest.mark.parametrize("count", [10, 100, 200])
-def test_exact_horizontal_capacity_does_not_create_a_roundoff_sheet(count):
-    capacity = 190.0 / (25.4 / 96)
+@pytest.mark.parametrize("width_mm", [190.0, 821.0, 1189.0, 4980.0])
+def test_exact_horizontal_capacity_does_not_create_a_roundoff_sheet(count, width_mm):
+    capacity = width_mm / (25.4 / 96)
     width = count * capacity
     pages = build_horizontal_continuations(
-        source_width_px=width, available_width_mm=190.0, scale_mode=PrintScaleMode.ACTUAL_SIZE,
+        source_width_px=width, available_width_mm=width_mm, scale_mode=PrintScaleMode.ACTUAL_SIZE,
     )
     assert len(pages) == count
     assert pages[-1].source_right_px == width
     assert all(part.source_width_px == pytest.approx(capacity) for part in pages)
 
 
-def test_horizontal_capacity_preserves_a_real_partial_final_strip():
-    width = 100 * (190.0 / (25.4 / 96)) + 0.125
+@pytest.mark.parametrize("width_mm", [190.0, 821.0, 1189.0, 4980.0])
+def test_horizontal_capacity_preserves_a_real_partial_final_strip(width_mm):
+    width = 100 * (width_mm / (25.4 / 96)) + 0.125
     pages = build_horizontal_continuations(
-        source_width_px=width, available_width_mm=190.0, scale_mode=PrintScaleMode.ACTUAL_SIZE,
+        source_width_px=width, available_width_mm=width_mm, scale_mode=PrintScaleMode.ACTUAL_SIZE,
     )
     assert len(pages) == 101
     assert pages[-1].source_width_px == pytest.approx(0.125)
     assert pages[-1].source_right_px == width
+
+
+def test_document_plan_at_wide_format_page_limit_with_overlap(qapp):
+    from PySide6.QtWidgets import QWidget
+
+    from geoworkbench.printing.document_renderer import build_document_plan
+    from geoworkbench.printing.page_settings import PrintOrientation, PrintPageFormat, PrintPageSettings
+    from geoworkbench.printing.pagination import MAX_PRINT_PAGE_COUNT
+    from geoworkbench.printing.print_job import PrintJobSettings, PrintOutputFormat
+
+    page = PrintPageSettings(
+        page_format=PrintPageFormat.A0,
+        orientation=PrintOrientation.LANDSCAPE,
+        margin_left_mm=0.0,
+        margin_right_mm=0.0,
+        scale_mode=PrintScaleMode.ACTUAL_SIZE,
+        continuation_overlap_mm=3.6,
+    )
+    job = PrintJobSettings(page=page, output_format=PrintOutputFormat.PRINTER)
+    # At 96 DPI, 200 A0 landscape sheets with 199 overlaps of 3.6 mm
+    # cover exactly 896064 source pixels.
+    widget = QWidget()
+    widget.resize(896064, 100)
+    plan = build_document_plan(widget, job)
+    assert plan.page_count == MAX_PRINT_PAGE_COUNT
+    assert plan.pages[-1].continuation.source_right_px == 896064
+
+    widget.resize(896065, 100)
+    with pytest.raises(ValueError, match=str(MAX_PRINT_PAGE_COUNT)):
+        build_document_plan(widget, job)

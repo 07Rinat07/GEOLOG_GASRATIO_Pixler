@@ -197,8 +197,9 @@ def build_horizontal_continuations(
     raw: list[tuple[float, float]] = []
     left = 0.0
     # Repeated subtraction of the overlap can leave a roundoff-only last
-    # strip. Never absorb a significant fraction of a continuation step.
-    tolerance_px = min(1e-9, (capacity_px - overlap_px) * 1e-9)
+    # strip. Use a step-relative cap so wider media can tolerate accumulated
+    # floating-point error without absorbing a significant part of a page.
+    tolerance_px = (capacity_px - overlap_px) * 1e-9
     while left < source_width_px:
         validate_print_page_count(len(raw) + 1)
         right = min(float(source_width_px), left + capacity_px)
