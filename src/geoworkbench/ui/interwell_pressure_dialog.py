@@ -32,6 +32,7 @@ from geoworkbench.project.interwell_pressure import (
 )
 from geoworkbench.project.pressure_observations import PressureObservationError
 from geoworkbench.services.localization import AppLanguage, Localizer
+from geoworkbench.ui.gas_depletion_dialog import GasDepletionDialog
 from geoworkbench.ui.interwell_pressure_chart import InterwellPressureChart
 from geoworkbench.ui.pressure_series_dialog import PressureSeriesDialog
 from geoworkbench.ui.window_geometry import fit_window_to_screen
@@ -152,6 +153,24 @@ class InterwellPressureDialog(QDialog):
             grid.setColumnStretch(column, 1)
             self.std_fields[key] = field
         grid.addWidget(_label(self._t("assumptions")), 2, 0, 1, 3)
+        self.gauge_fields: dict[str, QLineEdit] = {}
+        for column, key in enumerate(("control_std", "monitor_start_std", "monitor_end_std")):
+            field = QLineEdit()
+            field.setAccessibleName(self._t(key))
+            field.setPlaceholderText(self._t("same_std"))
+            grid.addWidget(_label(self._t(key)), 3, column)
+            grid.addWidget(field, 4, column)
+            self.gauge_fields[key] = field
+        self.correlation = QLineEdit()
+        self.correlation.setAccessibleName(self._t("correlation"))
+        self.correlation.setPlaceholderText("0")
+        grid.addWidget(_label(self._t("correlation")), 5, 0, 1, 2)
+        grid.addWidget(self.correlation, 5, 2)
+        for key, field in (*self.gauge_fields.items(), ("correlation", self.correlation)):
+            field.textChanged.connect(self._clear)
+            if key != "control_std":
+                field.setEnabled(False)
+                self.use_monitor.toggled.connect(field.setEnabled)
         inputs.hide()
         self.use_uncertainty.toggled.connect(inputs.setVisible)
         layout.addWidget(inputs)
@@ -187,6 +206,10 @@ class InterwellPressureDialog(QDialog):
         self.series_button.setAutoDefault(False)
         self.series_button.clicked.connect(self._check_series)
         footer.addWidget(self.series_button)
+        self.depletion_button = QPushButton(self.localizer.text("depletion.action"))
+        self.depletion_button.setAutoDefault(False)
+        self.depletion_button.clicked.connect(self._depletion)
+        footer.addWidget(self.depletion_button)
         self.error_label = _label()
         footer.addWidget(self.error_label, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
@@ -202,6 +225,13 @@ class InterwellPressureDialog(QDialog):
         self.compare_button.clicked.connect(self._compare)
         footer.addWidget(buttons)
         return footer
+
+    def _depletion(self) -> None:
+        dialog = GasDepletionDialog(self, language=self.localizer.language)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def _check_series(self) -> None:
         dialog = PressureSeriesDialog(self, language=self.localizer.language)
@@ -237,6 +267,19 @@ class InterwellPressureDialog(QDialog):
             )
         return value
 
+    def _gauge_std(self, key: str) -> float | None:
+        field = self.gauge_fields[key]
+        return self._number(field) if field.isEnabled() and field.text().strip() else None
+
+    def _monitor_correlation(self) -> float:
+        if not self.use_monitor.isChecked() or not self.correlation.text().strip():
+            return 0.0
+        value, ok = QLocale.c().toDouble(self.correlation.text().strip().replace(",", "."))
+        if not ok or not -1 <= value <= 1:
+            self.correlation.setFocus()
+            raise PressureObservationError(self._t("invalid_correlation"))
+        return value
+
     def _source(self, role: str) -> tuple[WellPressure, ...]:
         name = self.names[role].currentText().strip()
         filename = self.files[role].text().strip()
@@ -266,6 +309,10 @@ class InterwellPressureDialog(QDialog):
                     fluid_density_kg_m3=density,
                     monitor=monitor,
                     pressure_std_kpa=self._number(self.std_fields["pressure_std"]),
+                    control_std_kpa=self._gauge_std("control_std"),
+                    monitor_start_std_kpa=self._gauge_std("monitor_start_std"),
+                    monitor_end_std_kpa=self._gauge_std("monitor_end_std"),
+                    monitor_correlation=self._monitor_correlation(),
                     depth_std_m=self._number(self.std_fields["depth_std"]),
                     density_std_kg_m3=self._number(self.std_fields["density_std"]),
                 )
