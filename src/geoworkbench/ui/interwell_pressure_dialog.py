@@ -33,6 +33,7 @@ from geoworkbench.project.interwell_pressure import (
 from geoworkbench.project.pressure_observations import PressureObservationError
 from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.ui.interwell_pressure_chart import InterwellPressureChart
+from geoworkbench.ui.pressure_series_dialog import PressureSeriesDialog
 from geoworkbench.ui.window_geometry import fit_window_to_screen
 
 
@@ -182,6 +183,10 @@ class InterwellPressureDialog(QDialog):
 
     def _footer(self) -> QHBoxLayout:
         footer = QHBoxLayout()
+        self.series_button = QPushButton(self.localizer.text("pressure_series.action"))
+        self.series_button.setAutoDefault(False)
+        self.series_button.clicked.connect(self._check_series)
+        footer.addWidget(self.series_button)
         self.error_label = _label()
         footer.addWidget(self.error_label, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
@@ -197,6 +202,13 @@ class InterwellPressureDialog(QDialog):
         self.compare_button.clicked.connect(self._compare)
         footer.addWidget(buttons)
         return footer
+
+    def _check_series(self) -> None:
+        dialog = PressureSeriesDialog(self, language=self.localizer.language)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def _browse(self, role: str) -> None:
         filename, _ = QFileDialog.getOpenFileName(

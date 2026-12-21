@@ -58,6 +58,8 @@ Each file is limited to 4 MiB and 5,000 data rows. Test values and source refere
 the project. Use synthetic data for Git and examples shared outside the approved channel.
 [Input format and validation](../GEOMECHANICS.md)
 
+The pressure series check reads one separate CSV locally (UTF-8, up to 4 MiB and 5,000 data rows). It does not evaluate expressions, transmit data over the network or write to the project.
+
 When making a backup, copy the single `*.geologpkg` file. For legacy `*.geolog.json`, copy the JSON
 together with its matching `.assets` directory. See the [project workflow](PROJECT_WORKFLOW.md)
 for the complete save and daily-continuation procedure.

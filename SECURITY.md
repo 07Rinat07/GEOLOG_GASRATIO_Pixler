@@ -42,6 +42,9 @@ disclosure after a fixed build is available.
   records. Each file is limited to 4 MiB and 5,000 data rows. Source labels and well test values
   are persisted as project data. Use synthetic examples for repository fixtures and reports
   shared outside the approved data-handling channel.
+- The pressure series check reads a separate UTF-8 CSV locally (4 MiB, 5,000 data rows).
+  It does not evaluate expressions, send records to a service or write to the project.
+  The CLI prints well identifiers and pressure values. Treat its output as field data.
 - Credentials remain outside project files. Remote WITSML uses HTTPS with verified TLS. WITS0
   listens on loopback by default; non-loopback server bind requires an acknowledged warning, a
   non-global IPv4 CIDR allowlist, and rejects peers outside that policy.
