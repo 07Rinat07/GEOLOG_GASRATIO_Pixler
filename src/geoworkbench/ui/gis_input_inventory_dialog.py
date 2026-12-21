@@ -13,6 +13,7 @@ from geoworkbench.data.number_format import format_round_trip_number
 from geoworkbench.domain.models import Dataset
 from geoworkbench.services.gis_input_inventory import inventory_gis_inputs
 from geoworkbench.services.localization import AppLanguage, Localizer
+from geoworkbench.ui.gis_profile_table import reserve_numeric_columns
 from geoworkbench.ui.window_geometry import fit_window_to_screen
 
 
@@ -82,6 +83,7 @@ class GisInputInventoryDialog(QDialog):
         header = self.table.horizontalHeader()
         for column in range(5):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
+        reserve_numeric_columns(self.table, (3,), ranges=True)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
         # Keep a data row readable when the splitter gives most of its space to details.
         self.table.setMinimumHeight(

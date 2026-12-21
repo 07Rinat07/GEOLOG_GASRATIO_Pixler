@@ -71,6 +71,10 @@ measurements at their stored precision in the curve's original unit. With one fi
 measurement the bounds are equal. If there are no finite measurements, the review
 omits the range and the comparison shows a dash. Scroll the comparison table
 horizontally to read a long range in a compact window.
+For datasets with many curves, the inventory and comparison tables reserve space
+for both MD bounds even at the end of the list. The comparison also fits both
+measurement limits. Changing the interval or curve selection clears the results.
+Run the check again to refresh them.
 Select a reviewed row to see up to ten missing sample depths at their stored MD
 precision in source row order and the total missing count below the table. The
 list shows individual source points. The dialog distinguishes an interval with

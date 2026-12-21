@@ -21,6 +21,7 @@ from geoworkbench.services.gis_interval_sample_review import (
 from geoworkbench.services.gis_interval_snapshot import GisIntervalSnapshot
 from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.ui.gis_interval_compare_worker import GisIntervalCompareWorker
+from geoworkbench.ui.gis_profile_table import reserve_numeric_columns
 from geoworkbench.ui.window_geometry import fit_window_to_screen
 
 
@@ -129,6 +130,7 @@ class GisIntervalCompareDialog(QDialog):
         header = self.table.horizontalHeader()
         for column in range(8):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
+        reserve_numeric_columns(self.table, (6, 7), ranges=True)
         header.setSectionResizeMode(8, QHeaderView.ResizeMode.Stretch)
         # Keep a full data row visible alongside the scrollable missing-depth details.
         self.table.setMinimumHeight(
@@ -181,6 +183,13 @@ class GisIntervalCompareDialog(QDialog):
         return self.localizer.text(f"gis_compare.{key}", **values)
 
     def _set_cell(self, row: int, column: int, text: str) -> None:
+        # Replacing unchanged cells repeatedly invalidates Qt's automatic column
+        # sizing when a check box or an interval boundary changes.
+        item = self.table.item(row, column)
+        if item is not None:
+            if item.text() != text:
+                item.setText(text)
+            return
         item = QTableWidgetItem(text)
         item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
         self.table.setItem(row, column, item)
