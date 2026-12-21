@@ -171,6 +171,11 @@ Select the source row beside the method and curve, then review the source to see
 
 ### Operator profile preview
 
+In long IGR, density porosity, Vsh and Archie tables, the MD and source columns
+allow for long numbers even beyond the first thousand rows. Scroll horizontally
+if the table is wider than the window. You can resize the columns manually or
+read the full value in the cell tooltip.
+
 On the IGR, density porosity, Vsh and Archie tracks, the upper and lower MD labels
 preserve the exact displayed interval limits. These are the profile limits in a
 preview and the current viewport limits in the temporary tablet panel. Equal
