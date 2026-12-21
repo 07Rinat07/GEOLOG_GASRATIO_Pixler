@@ -1,0 +1,8 @@
+role,well,date,reservoir,reservoir_state,tvdss_m,pressure_abs_kpa,source
+reference,A,2024-01-01,Demo,initial,1000,10000,A-01
+monitor,B,2024-01-01,Demo,initial,1000,10400,B-01
+monitor,B,2024-02-01,Demo,active,1000,10500,B-02
+monitor,B,2024-04-01,Demo,active,1000,10200,B-04
+control,C,2024-02-01,Demo,active,1000,10120,C-02
+control,C,2024-03-01,Demo,active,1000,9930,C-03
+control,C,2024-04-01,Demo,active,1000,9770,C-04

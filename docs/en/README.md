@@ -373,6 +373,27 @@ current inputs. The table shows accepted test records and pressure measurements 
 on the same `TVD` reference. The check is read-only.
 [Statuses and worked example](../GEOMECHANICS.md#подготовка-к-полевой-проверке)
 
+### Check a reservoir pressure series
+
+Open **Calculations → Interwell pressure comparison… → Check series…**. Choose one CSV
+with absolute pressures in kPa already adjusted to a common TVDSS in metres for one
+reservoir. Use the header
+`role,well,date,reservoir,reservoir_state,tvdss_m,pressure_abs_kpa,source`.
+
+Assign three different wells. Provide one reference reading (`reference`), an independent
+monitoring series (`monitor`) and later measurements from the control well (`control`).
+Use `YYYY-MM-DD` dates and a unique `source` identifier for each reading. The reference
+date and every date being checked need a monitor reading with a matching reservoir state.
+Before inspecting errors, enter a positive **Tolerance, kPa** and click **Check**.
+
+The calculation adds the change in monitor pressure since the reference date to the
+reference pressure. Error equals observed minus predicted pressure. Both sets of statistics
+use only matched dates. In the [synthetic sample](../../resources/samples/geomechanics/pressure-series.synthetic.csv),
+2 of 3 dates matched. After correction, 1 of 2 measurements fell within ±25 kPa
+and the root mean square error (RMSE) fell from 183.44 to 25.50 kPa.
+The example tolerance does not apply to [field data](../GEOMECHANICS_PRESSURE_VALIDATION.md).
+Field acceptance requires separate justification.
+
 ## Mud-gas interpretation reports
 
 The dedicated **Interpretation reports** tab calculates `WH/BH/CH`, Pixler ratios,
