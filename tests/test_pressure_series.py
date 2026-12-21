@@ -167,3 +167,54 @@ def test_pressure_series_cli_reports_missing_dates_and_rejects_bad_limits(capsys
     with pytest.raises(SystemExit, match="2"):
         main([str(_SAMPLE), "--tolerance-kpa", "nan"])
     assert not capsys.readouterr().out
+
+
+def test_holdout_keeps_anchor_and_scores_only_later_controls(tmp_path):
+    header, *rows = _SAMPLE.read_text(encoding="utf-8").splitlines()
+    path = _file(tmp_path, "\n".join([header, *reversed(rows)]))
+    result = evaluate_pressure_series(path, tolerance_kpa=25, holdout_from="2024-03-01")
+    assert result.holdout_from == "2024-03-01"
+    assert result.excluded_dates == ("2024-02-01",)
+    assert result.unmatched == (("2024-03-01", 9930),)
+    assert [row.date for row in result.rows] == ["2024-04-01"]
+    assert result.rows[0].predicted_kpa == 9800
+    assert result.corrected.count == result.baseline.count == 1
+    assert result.corrected.bias_kpa == -30 and result.corrected.within_limit == 0
+    assert result.corrected.sample_std_kpa is None
+    assert result.baseline.rmse_kpa == 230
+    # Changing earlier controls cannot change either score or the reference.
+    path.write_text(path.read_text(encoding="utf-8").replace(",10120,", ",5000,"), encoding="utf-8")
+    assert evaluate_pressure_series(path, tolerance_kpa=25, holdout_from="2024-03-01") == result
+
+
+@pytest.mark.parametrize("day", ["", "2024-2-01", "2024-02-30", "2024-01-01", "2023-12-01",
+                                 "2024-05-01", True, 20240201])
+def test_holdout_invalid_or_empty_period_never_falls_back_to_full_series(day):
+    with pytest.raises(PressureObservationError):
+        evaluate_pressure_series(_SAMPLE, tolerance_kpa=25, holdout_from=day)
+
+
+def test_holdout_requires_a_matched_date_in_the_period_and_validates_all_rows(tmp_path):
+    sample = _SAMPLE.read_text(encoding="utf-8")
+    lines = [line for line in sample.splitlines() if not line.endswith(",B-04")]
+    with pytest.raises(PressureObservationError, match="дат"):
+        evaluate_pressure_series(
+            _file(tmp_path, "\n".join(lines)), tolerance_kpa=25, holdout_from="2024-03-01"
+        )
+    bad = sample.replace("active,1000,10120", "initial,1000,10120")
+    with pytest.raises(PressureObservationError, match="2024-02-01"):
+        evaluate_pressure_series(_file(tmp_path, bad), tolerance_kpa=25, holdout_from="2024-03-01")
+
+
+def test_holdout_cli_includes_boundary_and_accounts_for_earlier_unmatched_dates(capsys):
+    args = [str(_SAMPLE), "--tolerance-kpa", "30"]
+    main([*args, "--holdout-from", "2024-04-01"])
+    report = json.loads(capsys.readouterr().out)
+    assert report["holdout_from"] == "2024-04-01"
+    assert report["excluded_dates"] == ["2024-02-01", "2024-03-01"]
+    assert report["unmatched"] == []
+    assert report["corrected"]["within_limit"] == 1
+    main(args)
+    default = json.loads(capsys.readouterr().out)
+    assert "holdout_from" not in default and "excluded_dates" not in default
+    assert default["corrected"]["count"] == 2

@@ -134,3 +134,33 @@ def test_series_action_preserves_parent_comparison_and_cancelled_file_choice(qap
     parent.series_button.click()
     assert opened == [(parent, AppLanguage.KK)]
     assert parent.density.text() == "400" and not parent.error_label.text()
+
+
+@pytest.mark.parametrize("language", list(AppLanguage))
+def test_holdout_dialog_shows_period_coverage_and_clears_stale_results(qapp, language):
+    dialog = PressureSeriesDialog(language=language)
+    dialog.holdout_from.setText("2024-03-01")
+    _check(dialog)
+    assert not dialog.error_label.text()
+    assert dialog.holdout_from.accessibleName() == dialog.localizer.text(
+        "pressure_series.holdout_from"
+    )
+    period = dialog.localizer.text("pressure_series.period", date="2024-03-01", excluded=1)
+    summary = dialog.localizer.text("pressure_series.summary", count=1, total=2, within=0, limit="25")
+    assert dialog.summary.text() == f"{period}\n{summary}"
+    assert dialog.table.rowCount() == 2
+    assert dialog.table.item(0, 0).text() == "2024-03-01"
+    assert dialog.table.item(0, 5).text() == dialog.localizer.text("pressure_series.missing")
+    assert dialog.table.item(1, 4).data(Qt.ItemDataRole.UserRole) == -30
+    assert dialog.metrics.item(1, 6).text() == "0 / 1"
+    dialog.holdout_from.setText("2024-02-30")
+    _assert_empty(dialog)
+    dialog.evaluate_button.click()
+    assert dialog.error_label.text() == dialog.localizer.text("pressure_series.invalid_period")
+    _assert_empty(dialog)
+    dialog.holdout_from.clear()
+    dialog.evaluate_button.click()
+    assert not dialog.error_label.text()
+    assert dialog.table.rowCount() == 3
+    assert dialog.metrics.item(1, 6).text() == "1 / 2"
+    dialog.close()

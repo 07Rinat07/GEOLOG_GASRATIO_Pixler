@@ -23,7 +23,11 @@ from PySide6.QtWidgets import (
 )
 
 from geoworkbench.project.pressure_observations import PressureObservationError
-from geoworkbench.project.pressure_series import PressureSeriesReport, evaluate_pressure_series
+from geoworkbench.project.pressure_series import (
+    HoldoutPeriodError,
+    PressureSeriesReport,
+    evaluate_pressure_series,
+)
 from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.ui.window_geometry import fit_window_to_screen
 
@@ -74,6 +78,16 @@ class PressureSeriesDialog(QDialog):
         inputs.addWidget(self.tolerance)
         layout.addLayout(inputs)
 
+        period = QHBoxLayout()
+        self.holdout_from = QLineEdit()
+        self.holdout_from.setAccessibleName(self._t("holdout_from"))
+        self.holdout_from.setPlaceholderText("YYYY-MM-DD")
+        self.holdout_from.setMaximumWidth(150)
+        period.addWidget(_plain_label(self._t("holdout_from")))
+        period.addWidget(self.holdout_from)
+        period.addStretch()
+        layout.addLayout(period)
+
         self.source = _plain_label()
         self.summary = _plain_label()
         font = self.summary.font()
@@ -108,6 +122,7 @@ class PressureSeriesDialog(QDialog):
 
         self.filename.textChanged.connect(self._clear)
         self.tolerance.textChanged.connect(self._clear)
+        self.holdout_from.textChanged.connect(self._clear)
         self._clear()
         fit_window_to_screen(self, preferred=QSize(910, 650), minimum=QSize(570, 380))
 
@@ -157,7 +172,13 @@ class PressureSeriesDialog(QDialog):
             )
         else:
             try:
-                report = evaluate_pressure_series(Path(path), tolerance_kpa=limit)
+                report = evaluate_pressure_series(
+                    Path(path), tolerance_kpa=limit,
+                    holdout_from=self.holdout_from.text().strip() or None,
+                )
+            except HoldoutPeriodError:
+                self.holdout_from.setFocus()
+                self.error_label.setText(self._t("invalid_period"))
             except PressureObservationError as exc:
                 self.error_label.setText(str(exc))
             except (ValueError, OSError, OverflowError):
@@ -190,10 +211,15 @@ class PressureSeriesDialog(QDialog):
         ))
         self.source.show()
         total = report.corrected.count + len(report.missing_dates)
-        self.summary.setText(self._t(
+        summary = self._t(
             "summary", count=report.corrected.count, total=total, within=report.corrected.within_limit,
             limit=self.numbers.toString(report.tolerance_kpa, "g", 10),
-        ))
+        )
+        if report.holdout_from is not None:
+            summary = self._t(
+                "period", date=report.holdout_from, excluded=len(report.excluded_dates)
+            ) + "\n" + summary
+        self.summary.setText(summary)
         self.summary.show()
 
         self.metrics.setRowCount(2)
