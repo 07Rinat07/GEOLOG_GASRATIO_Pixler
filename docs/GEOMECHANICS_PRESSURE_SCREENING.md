@@ -136,7 +136,7 @@ Castricum-Zee началась в июле 2001 года. Для сопоста�
 Показатель 40 бар на глубине приведения 1760 м относится к ликвидации в 2011 году.
 Для точечной сверки требуется первичный отчёт о восстановлении давления Q08-A-03 с
 датой, глубиной прибора или отметкой приведения и исходным видом давления.
-[Годовой отчёт Conoco за 2001 год](https://www.sec.gov/Archives/edgar/data/1066806/000095012902001321/h94945e10-k.txt) · [SodM/TNO, с. 12–14](https://www.sodm.nl/binaries/staatstoezicht-op-de-mijnen/documenten/rapporten/2018/07/11/oorzaak-bevingen-uit-2013-en-2015-in-noord-holland-ook-na-studies-nog-onbekend/TNO%2Brapport%2BCastricum%2BZeebevingen__Geredigeerd.pdf#page=12)
+[Годовой отчёт Conoco за 2001 год](https://www.sec.gov/Archives/edgar/data/1066806/000095012902001321/h94945e10-k.txt) · [SodM/TNO, с. 12–14](https://www.sodm.nl/site/binaries/site-content/collections/documents/2018/07/11/oorzaak-bevingen-uit-2013-en-2015-in-noord-holland-ook-na-studies-nog-onbekend/tno-rapport-castricum-zeebevingen.pdf#page=12)
 В Национальном архиве Нидерландов в фонде 2.06.195 значатся физические дела Castricum-Zee
 № 512 и № 526. Наличие протокола испытания в этих делах не подтверждено.
 [Опись фонда](https://www.nationaalarchief.nl/onderzoeken/archief/2.06.195/download/pdf#page=82)
@@ -161,14 +161,14 @@ Castricum-Zee и операторов, а также приложений к п�
 | 24.11.2005 | Отчёт Q08-A-03 указывает 20 бар на устье закрытой скважины. | Для приведения к забойному давлению потребовались бы основа отсчёта, состав и состояние столба флюида. |
 | 2011 | TNO приводит около 40 бар на отметке приведения 1760 м. В отчёте оператора 18.10–03.11 приведены как даты ликвидационных работ. | Пластовое давление после остановки добычи. День замера, основа давления и нулевая отметка 1760 м остаются без первичного подтверждения. |
 
-[NLOG, карточка Q08-A-03 и вкладка добычи](https://www.nlog.nl/nlog-mapviewer/brh/106531831) · [NLOG, доступность рядов добычи](https://www.nlog.nl/en/production-and-injection-data) · [Отчёт Q08-A-03, с. 1–2](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/1274994190#page=2) · [SodM/TNO, с. 12–14](https://www.sodm.nl/binaries/staatstoezicht-op-de-mijnen/documenten/rapporten/2018/07/11/oorzaak-bevingen-uit-2013-en-2015-in-noord-holland-ook-na-studies-nog-onbekend/TNO%2Brapport%2BCastricum%2BZeebevingen__Geredigeerd.pdf#page=12)
+[NLOG, карточка Q08-A-03 и вкладка добычи](https://www.nlog.nl/nlog-mapviewer/brh/106531831) · [NLOG, доступность рядов добычи](https://www.nlog.nl/en/production-and-injection-data) · [Отчёт Q08-A-03, с. 1–2](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/1274994190#page=2) · [SodM/TNO, с. 12–14](https://www.sodm.nl/site/binaries/site-content/collections/documents/2018/07/11/oorzaak-bevingen-uit-2013-en-2015-in-noord-holland-ook-na-studies-nog-onbekend/tno-rapport-castricum-zeebevingen.pdf#page=12)
 
 В расчёте напряжений TNO приняла 176 бар соседнего Q8-A в качестве начального
 давления и 25 бар после истощения. Разность 151 бар относится к этому допущению.
 Сопоставление датированных давлений MDZ-01 и позднего Q08-A-03 требует собственного
 временного ряда пластового давления с общей глубинной отметкой и подтверждённой основой.
 Точечный межскважинный остаток по Castricum-Zee остаётся открытым.
-[SodM/TNO, табл. 5-1](https://www.sodm.nl/binaries/staatstoezicht-op-de-mijnen/documenten/rapporten/2018/07/11/oorzaak-bevingen-uit-2013-en-2015-in-noord-holland-ook-na-studies-nog-onbekend/TNO%2Brapport%2BCastricum%2BZeebevingen__Geredigeerd.pdf#page=30)
+[SodM/TNO, табл. 5-1](https://www.sodm.nl/site/binaries/site-content/collections/documents/2018/07/11/oorzaak-bevingen-uit-2013-en-2015-in-noord-holland-ook-na-studies-nog-onbekend/tno-rapport-castricum-zeebevingen.pdf#page=30)
 
 ## Q08-01 и MDZ-01
 
@@ -229,7 +229,88 @@ TNO сопоставляет исходные 176 бар Q8-A с 142 барам�
 независимой временной поправкой. Наблюдаемая разность объединяет влияние времени,
 различие участков и методик. До подтверждения фаз и независимого ряда наблюдений
 на общей глубине `temporal_change_mpa` и `residual_mpa` оставлены пустыми.
-[TNO 2016 R11210, табл. 2-1 и с. 12–14](https://www.sodm.nl/binaries/staatstoezicht-op-de-mijnen/documenten/rapporten/2018/07/11/oorzaak-bevingen-uit-2013-en-2015-in-noord-holland-ook-na-studies-nog-onbekend/TNO%2Brapport%2BCastricum%2BZeebevingen__Geredigeerd.pdf#page=12)
+[TNO 2016 R11210, табл. 2-1 и с. 12–14](https://www.sodm.nl/site/binaries/site-content/collections/documents/2018/07/11/oorzaak-bevingen-uit-2013-en-2015-in-noord-holland-ook-na-studies-nog-onbekend/tno-rapport-castricum-zeebevingen.pdf#page=12)
+
+## Связь участков и истощение
+
+**Интерпретация.** Вероятна передача давления на масштабе разработки.
+Объединять газовые объёмы Castricum-Zee и Q08-A для расчёта Pp оснований недостаточно.
+[TNO R11210, с. 12–14](https://www.sodm.nl/site/binaries/site-content/collections/documents/2018/07/11/oorzaak-bevingen-uit-2013-en-2015-in-noord-holland-ook-na-studies-nog-onbekend/tno-rapport-castricum-zeebevingen.pdf#page=12)
+связывает пониженное давление при открытии с более ранним отбором на соседнем поле.
+Авторы допускают общий аквифер или переток по газовой зоне через седловину с разломом.
+В [§3.2.1, с. 23](https://www.sodm.nl/site/binaries/site-content/collections/documents/2018/07/11/oorzaak-bevingen-uit-2013-en-2015-in-noord-holland-ook-na-studies-nog-onbekend/tno-rapport-castricum-zeebevingen.pdf#page=23)
+они интерпретируют это как связь водоносных частей и проницаемость возможных разломов
+в зоне связи. [Рецензия М. Синтубина, с. 2–3](https://www.sodm.nl/site/binaries/site-content/collections/documents/2018/07/11/oorzaak-bevingen-uit-2013-en-2015-in-noord-holland-ook-na-studies-nog-onbekend/review-sintubin-r11210-tno-rapport-castricum-zeebevingen.pdf#page=3)
+обсуждает допущение об открытости разломов. Поток газа, его величина и задержка
+не измерены. Оценка 39 суток из §5.4 относится к пути до эпицентров.
+
+**Проверка альтернативных объяснений.**
+
+- На разрезах оператора подписи ГВК различаются. У [Castricum-Zee, прил. B](https://www.nlog.nl/nlog-mapviewer-api/rest/field/document/279938356#page=8)
+  указано 1710 м, у [Q08-A, прил. B](https://www.nlog.nl/nlog-mapviewer-api/rest/field/document/279938366#page=6) — 1760 м.
+  На [структурной карте 2004 года](https://www.nlog.nl/nlog-mapviewer-api/rest/field/document/2172325680)
+  подписано 1797 м. По [отчёту Q8-3, с. 13](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/877100951#page=13)
+  предположительные 1760 м соответствуют примерно 1722 м ниже уровня моря.
+  У ГВК, уровня свободной воды и отметки приведения давления разный смысл.
+  Принять одну из этих цифр общей для всех измерений нельзя.
+- В [таблице 10 по MDZ-01](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/970650976#page=28)
+  три станции вышележащего интервала 1644,1–1645,6 м TVDSS отмечены
+  `Tight/supercharged`. Их высокое давление ненадёжно как опора до истощения.
+- [План Q08-A, с. 3–4](https://www.nlog.nl/nlog-mapviewer-api/rest/field/document/279938366#page=3)
+  описывает совместную эксплуатацию Bunter и Zechstein до отключения последнего в
+  1992 году. Нужна добыча отдельно по целевому интервалу. В [14 годовых книгах
+  TNO за 2003–2016 годы, V1.0, CC BY 4.0](https://doi.org/10.82347/GDN/Q6SEFL)
+  за 2009–2013 годы нет листа H, в остальных девяти нет подходящей истории давления
+  этих участков. На листах I за [2003](https://dataverse.geologischedienst.nl/file.xhtml?fileId=56)
+  и [2004](https://dataverse.geologischedienst.nl/file.xhtml?fileId=58) месячные ряды
+  двух соседних добывающих скважин совпадают попарно. Распределение отбора требует проверки.
+  Для целевого участка сумма за два года равна 27,772388 млн нм³ и охватывает лишь часть разработки.
+
+**Расчёт одного блока.** Использованы [PVT FAC 3615, таблицы 1 и 5](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/3096975795#page=8)
+для сепараторного газа A1810 при 78 °C и [сводка TNO, таблица 2-1 и с. 13](https://www.sodm.nl/site/binaries/site-content/collections/documents/2018/07/11/oorzaak-bevingen-uit-2013-en-2015-in-noord-holland-ook-na-studies-nog-onbekend/tno-rapport-castricum-zeebevingen.pdf#page=11).
+Для сценария считаем 142,5 бар абс. при Z = 0,905 представительным давлением к началу
+местного отбора. Влияние предшествующей разработки соседнего поля уже включено.
+Добыча за весь период принята равной 280 млн м³. Считаем условия приведения объёмов
+одинаковыми. По формуле [P/Z](GEOMECHANICS.md#истощение-газовой-залежи-по-pz)
+при неизменных PVT и добыче получена следующая чувствительность.
+
+| Начальный газ в блоке, млн м³ | Расчёт к концу отбора, бар абс. | Снижение, бар |
+|---:|---:|---:|
+| 2500 (весь геологический объём по TNO) | 126,67 | 15,83 |
+| 500 | 64,72 | 77,78 |
+| 400 | 44,91 | 97,59 |
+| 350 | 30,36 | 112,14 |
+
+Три меньших объёма выбраны для проверки чувствительности. Если условно принять
+25 бар в конце отбора за абсолютное давление на той же отметке, при Z = 0,969
+обратная оценка даёт 334,87 млн м³, около 13,4 % геологического объёма.
+Доля отобранного газа от геологического объёма составляет 11,2 %.
+Это согласуется с частичным дренированием. Те же 25 бар уже фигурируют в
+[проекте 2003 года, прил. G](https://www.nlog.nl/nlog-mapviewer-api/rest/field/document/279938356#page=13).
+Нет первичного подтверждения даты, отметки и шкалы конечного замера. Значение служит
+ориентиром для сценария. Подгонка по нему не даёт независимой ошибки модели.
+На рис. 2-4 TNO нет дат и ось X подписана как динамический GIIP. Точки графика
+не использованы как датированная добыча. Рост до 40 бар после остановки в рамках
+закрытого блока при постоянной добытой сумме невозможен. Проверить нужно приток из
+водоносной части, перераспределение из соседнего блока и сопоставимость отметок.
+
+**Приборы.** В [Halliburton, кадры 55 и 58](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/273664109)
+для последнего закрытия замена `Office` на `Field` изменяет разность с опорой на
++6,21 кПа у №5573 и −89,63 кПа у №5572. Экстраполяция к статике вместо `Office`
+изменяет её на +48,26 и +41,37 кПа. Это выбор обработки. В [отчёте Sperry-Sun,
+с. 55, 58 и 71](https://www.nlog.nl/nlog-mapviewer-api/rest/brh/document/877100948#page=55) у №208 запись
+закончилась в ходе последнего восстановления. Выборочное СКО пяти последовательных
+отсчётов за 16 минут 14 июня (22:44–23:00) и 16 июня (09:37–09:53) составляет
+2,92 и 1,21 кПа при трактовке шкалы как psi. Вклад тренда не исключён.
+Абсолютная точность и перенос этой оценки на два других манометра не обоснованы.
+
+Если шаг записи давления принять за 1 psi для `Office` и 0,010 psi для BQP1,
+независимое округление до ближайшего деления даёт вклад в стандартную
+неопределённость разности `√(1² + 0,010²) × 6,894757 / √12 ≈ 1,99 кПа`.
+Остаются неизвестны дрейф, поверка и общий сдвиг. Эти 1,99 кПа не задают
+полевой допуск. Для оценки связи нужны синхронная регистрация давления на общей
+отметке, выделенный импульс отбора, контроль местных режимов и повторяемый отклик
+на другой стороне. До этого в межскважинной сверке нет численной поправки от истощения.
 
 ## Сравнение газового градиента с Q04-C-01
 
@@ -303,7 +384,7 @@ DST № 3 от 14.05.1982 зарегистрировал газ и конден�
 Разница давления при открытии Castricum-Zee и начального давления Q8-A составляет 34 бар
 по отчёту TNO. Добыча Q8-A началась за 14 лет до бурения `MDZ-01`. TNO рассматривает
 возможную гидравлическую связь и влияние отбора на Castricum-Zee. Для сравнения нужен
-сопоставимый момент или модель изменения пластового давления во времени. [Отчёт SodM/TNO, с. 12–13](https://www.sodm.nl/binaries/staatstoezicht-op-de-mijnen/documenten/rapporten/2018/07/11/oorzaak-bevingen-uit-2013-en-2015-in-noord-holland-ook-na-studies-nog-onbekend/TNO%2Brapport%2BCastricum%2BZeebevingen__Geredigeerd.pdf#page=13)
+сопоставимый момент или модель изменения пластового давления во времени. [Отчёт SodM/TNO, с. 12–13](https://www.sodm.nl/site/binaries/site-content/collections/documents/2018/07/11/oorzaak-bevingen-uit-2013-en-2015-in-noord-holland-ook-na-studies-nog-onbekend/tno-rapport-castricum-zeebevingen.pdf#page=13)
 
 ## NYSTA Tandem Lot 1
 

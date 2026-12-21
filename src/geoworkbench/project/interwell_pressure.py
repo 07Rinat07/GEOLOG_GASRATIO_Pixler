@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from math import hypot, isfinite
+from math import hypot, isfinite, sqrt
+from numbers import Real
 from pathlib import Path
 
 from geoworkbench.calculations.geomechanics import (
@@ -182,6 +183,21 @@ class InterwellPressureUncertainty:
     residual_std_mpa: float
 
 
+def _monitor_components_mpa(
+    start_kpa: float, end_kpa: float, correlation: float
+) -> tuple[float, float]:
+    if correlation == 0:
+        return start_kpa / 1000.0, end_kpa / 1000.0
+    # Rotate the covariance into sum/difference components. Subtract in kPa
+    # before scaling for close readings, but scale before adding to avoid overflow.
+    difference = (start_kpa - end_kpa) / 1000.0
+    total = start_kpa / 1000.0 + end_kpa / 1000.0
+    return (
+        difference * sqrt((1.0 + correlation) / 2.0),
+        total * sqrt((1.0 - correlation) / 2.0),
+    )
+
+
 def estimate_interwell_uncertainty(
     reference: WellPressure,
     control: WellPressure,
@@ -191,18 +207,47 @@ def estimate_interwell_uncertainty(
     depth_std_m: float,
     density_std_kg_m3: float,
     monitor: tuple[WellPressure, ...] | None = None,
+    control_std_kpa: float | None = None,
+    monitor_start_std_kpa: float | None = None,
+    monitor_end_std_kpa: float | None = None,
+    monitor_correlation: float = 0.0,
 ) -> InterwellPressureUncertainty:
-    """Propagate independent input standard uncertainties to first order (k=1).
+    """Propagate input standard uncertainties to first order (k=1).
 
     Without a monitor these describe only depth transfer and the observed contrast.
-    Monitor readings share a fixed datum and contribute two independent pressure errors.
+    The reference pressure uncertainty is the default for each omitted reading.
+    Only the two monitor errors may be correlated, on a shared fixed datum.
     """
     comparison = compare_interwell_pressure(
         reference, control, fluid_density_kg_m3=fluid_density_kg_m3, monitor=monitor
     )
-    pressure_std = _nonnegative(pressure_std_kpa, "pressure_std_kpa") / 1000.0
+    reference_kpa = _nonnegative(pressure_std_kpa, "pressure_std_kpa")
+    control_kpa = reference_kpa if control_std_kpa is None else _nonnegative(
+        control_std_kpa, "control_std_kpa"
+    )
     depth_std = _nonnegative(depth_std_m, "depth_std_m")
     density_std = _nonnegative(density_std_kg_m3, "density_std_kg_m3")
+    if (
+        isinstance(monitor_correlation, bool)
+        or not isinstance(monitor_correlation, Real)
+        or not -1 <= monitor_correlation <= 1
+    ):
+        raise PressureObservationError("Поле monitor_correlation должно быть числом от −1 до 1")
+    monitor_terms = (0.0, 0.0)
+    if monitor is not None:
+        start = reference_kpa if monitor_start_std_kpa is None else _nonnegative(
+            monitor_start_std_kpa, "monitor_start_std_kpa"
+        )
+        end = reference_kpa if monitor_end_std_kpa is None else _nonnegative(
+            monitor_end_std_kpa, "monitor_end_std_kpa"
+        )
+        monitor_terms = _monitor_components_mpa(start, end, float(monitor_correlation))
+    elif (
+        monitor_start_std_kpa is not None
+        or monitor_end_std_kpa is not None
+        or monitor_correlation != 0
+    ):
+        raise PressureObservationError("Для этих параметров нужны два замера скважины наблюдения")
 
     # The common datum cancels in the contrast. Only the difference in TVDSS
     # multiplies the uncertainty of the one shared density.
@@ -210,9 +255,8 @@ def estimate_interwell_uncertainty(
     depth_delta = control.observation.tvd_m - reference.observation.tvd_m
     from_density = gravity_factor * depth_delta * density_std
     from_depth = gravity_factor * float(fluid_density_kg_m3) * depth_std
-    monitor_std = pressure_std if comparison.temporal_change_mpa is not None else 0.0
-    model_std = hypot(pressure_std, from_density, from_depth, from_depth, monitor_std, monitor_std)
-    residual_std = hypot(model_std, pressure_std)
+    model_std = hypot(reference_kpa / 1000.0, from_density, from_depth, from_depth, *monitor_terms)
+    residual_std = hypot(model_std, control_kpa / 1000.0)
     if not isfinite(residual_std) or model_std <= 0:
         raise PressureObservationError(
             "Суммарная неопределённость должна быть конечной и больше нуля"

@@ -394,6 +394,28 @@ and the root mean square error (RMSE) fell from 183.44 to 25.50 kPa.
 The example tolerance does not apply to [field data](../GEOMECHANICS_PRESSURE_VALIDATION.md).
 Field acceptance requires separate justification.
 
+### Gas depletion and gauge errors
+
+Open **Calculations → Interwell pressure comparison… → Gas depletion…**. This P/Z
+scenario estimates average pressure in one compartment at constant temperature and
+pore volume without influx or injection. Use absolute pressures at one datum and gas
+volumes at the same standard conditions. The project stays unchanged.
+
+Try 20 MPa initially, 100 million m³ of connected gas and 25 million m³ produced
+since the start. Paste three PVT lines `2 0.9`, `12 0.9`, `22 0.9` (absolute MPa
+and Z). Use 2–500 rows with increasing P and P/Z. Set the control to 14 MPa and
+the initial and control gauge limits to 100 and 50 kPa. Click **Calculate**.
+Pressure is 15 MPa with bounds of 14.925–15.075 MPa. Control minus model is
+−1 MPa with bounds of −1.125 to −0.875 MPa. Bounds cover gauge errors only.
+Leave unknown limits blank. The implied 83.33 million m³ is fitted to the control
+and needs a separate observation for validation. PVT is never extrapolated.
+
+In the comparison window, enable the uncertainty estimate and enter standard
+uncertainties (k = 1) in kPa. Blank control and monitor fields use the reference
+value. Monitor error correlation ranges from −1 to 1 and defaults to 0.
+It describes gauge errors. Check [hydraulic connectivity](../GEOMECHANICS_PRESSURE_SCREENING.md#связь-участков-и-истощение)
+separately.
+
 ## Mud-gas interpretation reports
 
 The dedicated **Interpretation reports** tab calculates `WH/BH/CH`, Pixler ratios,

@@ -166,6 +166,42 @@ def test_optional_uncertainty_requires_explicit_valid_values(qapp):
     assert dialog.chart.accessibleDescription()
 
 
+def test_separate_gauges_and_monitor_correlation_clear_and_recalculate(qapp):
+    dialog = InterwellPressureDialog(language=AppLanguage.EN)
+    _fill(dialog)
+    for key, value in zip(dialog.std_fields, ("3", "0", "0"), strict=True):
+        dialog.std_fields[key].setText(value)
+    dialog.gauge_fields["control_std"].setText("4")
+    dialog.gauge_fields["monitor_start_std"].setText("7")
+    dialog.gauge_fields["monitor_end_std"].setText("7")
+    dialog.correlation.setText("1")
+    dialog.compare_button.click()
+    assert not dialog.error_label.text()
+    expected = dialog.localizer.text("interwell.corrected_std", model="3", combined="5")
+    assert dialog.uncertainty.text() == expected
+    dialog.correlation.setText("-0,5")
+    _assert_cleared(dialog)
+    dialog.compare_button.click()
+    assert dialog.uncertainty.text() and dialog.uncertainty.text() != expected
+    for invalid in ("NaN", "-2", "1,01", "inf"):
+        dialog.correlation.setText(invalid)
+        dialog.compare_button.click()
+        assert dialog.error_label.text() == dialog.localizer.text("interwell.invalid_correlation")
+        _assert_cleared(dialog)
+    dialog.gauge_fields["monitor_end_std"].setText("-1")
+    dialog.use_monitor.setChecked(False)
+    assert not dialog.correlation.isEnabled()
+    dialog.compare_button.click()
+    assert not dialog.error_label.text()
+    assert dialog.uncertainty.text() == dialog.localizer.text(
+        "interwell.transfer_std", model="3", combined="5"
+    )
+    dialog.gauge_fields["control_std"].setText("-1")
+    _assert_cleared(dialog)
+    dialog.compare_button.click()
+    assert dialog.error_label.text()
+
+
 def test_choose_csv_targets_correct_station_and_preserves_choice_on_cancel(qapp, monkeypatch):
     dialog = InterwellPressureDialog()
     buttons = [
