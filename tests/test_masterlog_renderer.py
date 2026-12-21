@@ -1386,3 +1386,29 @@ def test_masterlog_direct_renderer_skips_screen_only_annotation(qapp) -> None:
     painter.end()
 
     assert image.pixelColor(15, 55).name() == "#ffffff"
+
+
+@pytest.mark.parametrize("language", [AppLanguage.RU, AppLanguage.KK, AppLanguage.EN])
+def test_dense_a4_passport_preserves_complete_lba_descriptions(qapp, tmp_path, language):
+    from tools.capture_a4_masterlog_control import build_header_template
+
+    template = build_header_template()
+    template.header_elements = [item for item in template.header_elements if item.element_type == "lba_legend"]
+    target = tmp_path / "legend.pdf"
+    writer = QPdfWriter(str(target))
+    writer.setResolution(300)
+    assert writer.setPageLayout(
+        QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Landscape, QMarginsF(10, 10, 10, 10)),
+    )
+    rect = QRectF(0, 0, writer.width(), writer.resolution() * 65 / 25.4)
+    painter = QPainter(writer)
+    try:
+        masterlog_renderer.paint_masterlog_header(painter, rect, template, ProjectSession(), language=language)
+    finally:
+        painter.end()
+    with fitz.open(target) as document:
+        text = " ".join(document[0].get_text().split())
+    for style in masterlog_renderer.LBA_TYPE_STYLES:
+        assert f"{style.code} - {style.localized_name(language)}" in text
+    for intensity in range(1, 6):
+        assert f"{intensity} - {masterlog_renderer.lba_intensity_name(intensity, language)}" in text

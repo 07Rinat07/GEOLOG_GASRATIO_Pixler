@@ -1458,7 +1458,7 @@ def _paint_lba_legend(
         painter.setPen(color)
         painter.drawText(
             QRectF(swatch.right() + 1.0, row.top(), row.right() - swatch.right() - 1.0, row.height()),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap,
             f"{style.code} - {style.localized_name(language)}",
         )
 
@@ -1488,7 +1488,7 @@ def _paint_lba_legend(
                 max(0.1, row.width() - symbol_diameter - 1.2),
                 row.height(),
             ),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap,
             f"{intensity} - {lba_intensity_name(intensity, language)}",
         )
     painter.restore()
