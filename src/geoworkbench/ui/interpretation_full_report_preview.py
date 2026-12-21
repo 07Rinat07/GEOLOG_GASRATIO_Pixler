@@ -247,7 +247,9 @@ class FullReportPreviewDialog(QDialog):
         if self._refresh_scheduled:
             return
         self._refresh_scheduled = True
-        QTimer.singleShot(0, self._render_visible)
+        # Qt must discard the pending render if the native dialog is destroyed
+        # while its Python wrapper is still referenced.
+        QTimer.singleShot(0, self, self._render_visible)
 
     def _render_visible(self) -> None:
         self._refresh_scheduled = False

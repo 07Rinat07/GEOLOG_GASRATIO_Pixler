@@ -4,6 +4,27 @@
 и ранее `0xC0000374`). Зелёный повтор CI **не доказывает устранение причины**.
 Ручной workflow не входит в три обязательных Windows Release Gate.
 
+## Полный предпросмотр PDF, 21 декабря 2026
+
+На `3fef0ee9` [Windows Quality Gate для #1051](https://github.com/07Rinat07/GEOLOG_GASRATIO_Pixler/actions/runs/50767328863/job/156661174086)
+завершился с `0xC0000005` после успешного `test_stroke_midpoint_drag_and_hit_target_removal`.
+Стек указывает на перечисление `app.topLevelWidgets()` в `tests/conftest.py:62`.
+Дампа нет. Повтор на том же SHA прошёл, причина нативного сбоя остаётся открытой.
+
+Отдельно на `88db4c13` с PySide6 6.11.1 в Linux offscreen воспроизведён
+`RuntimeError` в `_render_visible`. Если доставить `DeferredDelete` только окну
+предпросмотра, сохранив ссылку Python, таймер без контекста вызывает `isVisible()`
+у уже удалённого объекта Qt. Теперь контекстом таймера служит само окно.
+Три сценария (первый показ, масштаб и удаление пометки) падали до исправления.
+
+```sh
+python scripts/run_tests.py -qq tests/test_interpretation_full_report_preview.py tests/test_report_preview_move_edit.py tests/test_qt_test_lifetime.py
+```
+
+После исправления локально пройдены 13 тестов этой команды и отдельно 564 теста
+из 46 файлов исходной группы CI в порядке из журнала. Наборы пересекаются.
+Общая очистка Qt и разбиение тестов не изменены. Нужна проверка на Windows.
+
 ## Воспроизведение и исправление 20 декабря 2026
 
 Исходная версия `c112af0e`, Windows, Python 3.11.9, PySide6 и shiboken6 6.11.1,
