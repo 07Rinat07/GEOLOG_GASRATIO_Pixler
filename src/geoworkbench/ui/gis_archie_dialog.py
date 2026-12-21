@@ -11,7 +11,7 @@ from math import isfinite
 import numpy as np
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, QSize, Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QHeaderView, QLabel,
+    QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QLabel,
     QLineEdit, QPushButton, QScrollArea, QSizePolicy, QSplitter, QTableView, QVBoxLayout, QWidget,
 )
 
@@ -26,6 +26,7 @@ from geoworkbench.services.gis_input_inventory import inventory_gis_inputs
 from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.services.petrophysical_reference_models import PetrophysicalQuality
 from geoworkbench.ui.gis_profile_qc import profile_qc_tooltip
+from geoworkbench.ui.gis_profile_table import configure_profile_table
 from geoworkbench.ui.gis_reference_profile_track import GisReferenceProfileTrack
 from geoworkbench.ui.window_geometry import fit_window_to_screen
 
@@ -194,12 +195,7 @@ class GisArchieProfileDialog(QDialog):
         self.table.setObjectName("gis-archie-profile-table")
         self.model = _ArchiePreviewModel(profile, source_pairs, localizer, self.table)
         self.table.setModel(self.model)
-        self.table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        for column in (1, 2, 3):
-            self.table.resizeColumnToContents(column)
-        header.setStretchLastSection(True)
+        configure_profile_table(self.table, (1, 2, 3))
         # Reuse the read-only exact-row renderer; it neither creates a tablet
         # layout track nor interpolates or clips saturation estimates.
         self.track = GisReferenceProfileTrack(profile, localizer, self)

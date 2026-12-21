@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QObject, QPersistentModelIndex, QSize, Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QPushButton,
+    QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QPushButton,
     QScrollArea, QSizePolicy, QSplitter, QTableView, QVBoxLayout, QWidget,
 )
 
@@ -16,6 +16,7 @@ from geoworkbench.services.gis_vsh_profile import GisVshProfile
 from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.services.petrophysical_reference_models import PetrophysicalQuality
 from geoworkbench.ui.gis_profile_qc import profile_qc_tooltip
+from geoworkbench.ui.gis_profile_table import configure_profile_table
 from geoworkbench.ui.gis_reference_profile_track import GisReferenceProfileTrack
 from geoworkbench.ui.window_geometry import fit_window_to_screen
 
@@ -93,15 +94,6 @@ class _ProfileModel(QAbstractTableModel):
         if not index.isValid():
             return Qt.ItemFlag.NoItemFlags
         return Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
-
-
-def _configure_profile_table(table: QTableView) -> None:
-    table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-    header = table.horizontalHeader()
-    header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-    for column in (1, 2):
-        table.resizeColumnToContents(column)
-    header.setStretchLastSection(True)
 
 
 def _profile_context_text(
@@ -182,7 +174,7 @@ class GisReferenceProfileDialog(QDialog):
         self.table.setObjectName("gis-reference-profile-table")
         self.model = _ProfileModel(profile, self.localizer, self.table)
         self.table.setModel(self.model)
-        _configure_profile_table(self.table)
+        configure_profile_table(self.table, (1, 2))
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         splitter.setChildrenCollapsible(False)
         self.track = GisReferenceProfileTrack(profile, self.localizer, splitter)
@@ -291,7 +283,7 @@ class GisVshProfileDialog(QDialog):
         self.table.setObjectName("gis-vsh-profile-table")
         self.model = _ProfileModel(profile, localizer, self.table)
         self.table.setModel(self.model)
-        _configure_profile_table(self.table)
+        configure_profile_table(self.table, (1, 2))
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         splitter.setChildrenCollapsible(False)
         self.track = GisReferenceProfileTrack(profile, localizer, splitter)
