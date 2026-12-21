@@ -128,3 +128,40 @@ def test_failed_visible_page_render_can_retry(qapp, tmp_path, monkeypatch):
     finally:
         dialog.close()
         qapp.processEvents()
+
+
+@pytest.mark.parametrize("trigger", ["initial", "zoom", "mark"])
+def test_destroying_preview_cancels_queued_page_render(qapp, tmp_path, trigger):
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from shiboken6 import isValid
+
+    from geoworkbench.services.report_preview_marks import PreviewMark, PreviewMarkKind
+
+    proof = tmp_path / "proof.pdf"
+    _write_pdf(proof, 2)
+    dialog = FullReportPreviewDialog(
+        proof,
+        refresh_document=lambda: None,
+        edit_annotations=lambda: None,
+        export_document=lambda destination: None,
+        initial_marks=(PreviewMark(PreviewMarkKind.COMMENT, 0, 0.2, 0.3, text="Note"),),
+    )
+    if trigger != "initial":
+        dialog.show()
+        qapp.processEvents()
+        assert 0 in dialog._rendered_pages
+        if trigger == "zoom":
+            dialog.zoom.setCurrentIndex(2)
+        else:
+            dialog.mark_tool.setCurrentIndex(dialog.mark_tool.findData("remove"))
+            assert dialog._page_pointer(0, 0.2, 0.3, phase="press")
+            assert not dialog._mark_history.current.marks
+        assert not dialog._rendered_pages
+
+    # Deliver only this dialog's deletion before the queued paint. Keep the Python
+    # wrapper alive, as can happen when a caller still holds the dialog.
+    assert dialog._refresh_scheduled
+    dialog.deleteLater()
+    QCoreApplication.sendPostedEvents(dialog, QEvent.Type.DeferredDelete)
+    assert not isValid(dialog)
+    qapp.processEvents()
