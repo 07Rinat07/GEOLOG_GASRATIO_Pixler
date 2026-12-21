@@ -386,6 +386,11 @@ Use `YYYY-MM-DD` dates and a unique `source` identifier for each reading. The re
 date and every date being checked need a monitor reading with a matching reservoir state.
 Before inspecting errors, enter a positive **Tolerance, kPa** and click **Check**.
 
+To reserve a later period, set **Check from date inclusive** in advance. Use a date
+after the reference in `YYYY-MM-DD` format. Both scores keep the original reference
+and exclude earlier controls. Scoring stops if the period has no matched dates.
+Leave the field blank to check the full series.
+
 The calculation adds the change in monitor pressure since the reference date to the
 reference pressure. Error equals observed minus predicted pressure. Both sets of statistics
 use only matched dates. In the [synthetic sample](../../resources/samples/geomechanics/pressure-series.synthetic.csv),

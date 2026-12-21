@@ -23,6 +23,10 @@ _COLUMNS = (
 )
 
 
+class HoldoutPeriodError(PressureObservationError):
+    """The requested control period is invalid or has no matched readings."""
+
+
 @dataclass(frozen=True, slots=True)
 class PressureSeriesRow:
     date: str
@@ -57,6 +61,8 @@ class PressureSeriesReport:
     unmatched: tuple[tuple[str, float], ...]
     corrected: PressureMetrics
     baseline: PressureMetrics
+    holdout_from: str | None = None
+    excluded_dates: tuple[str, ...] = ()
 
     @property
     def missing_dates(self) -> tuple[str, ...]:
@@ -135,31 +141,47 @@ def _read_series(
     return wells, reservoir, depth, series
 
 
-def evaluate_pressure_series(path: Path, *, tolerance_kpa: float) -> PressureSeriesReport:
+def evaluate_pressure_series(
+    path: Path, *, tolerance_kpa: float, holdout_from: str | None = None
+) -> PressureSeriesReport:
     """Compare a held-out well with a fixed anchor, with and without monitor changes.
 
     Only already reduced pressures are accepted. No depth, phase or well-test
     interpretation is inferred from the provider's reservoir pressure series.
+    The optional inclusive holdout boundary filters controls, never the anchor
+    or monitor. Validate the entire input even when scoring only later dates.
     """
     limit = _nonnegative(tolerance_kpa, "tolerance_kpa")
     if limit == 0:
         raise PressureObservationError("Укажите положительный допуск в кПа")
+    if holdout_from is not None:
+        try:
+            holdout_from = _text(holdout_from, "holdout_from")
+            _validate_date(holdout_from)
+        except PressureObservationError as exc:
+            raise HoldoutPeriodError("Укажите дату начала проверки в формате YYYY-MM-DD") from exc
     wells, reservoir, depth, series = _read_series(path)
     (start, anchor), = series["reference"].items()
+    if holdout_from is not None and holdout_from <= start:
+        raise HoldoutPeriodError("Начало проверки должно быть позже даты опоры")
     monitor = series["monitor"]
     if start not in monitor or monitor[start].state != anchor.state:
         raise PressureObservationError("Нужна точка наблюдения в состоянии залежи на дату опоры")
     rows: list[PressureSeriesRow] = []
     unmatched: list[tuple[str, float]] = []
+    excluded: list[str] = []
     baseline: list[float] = []
     for day, control in sorted(series["control"].items()):
         if day <= start:
             raise PressureObservationError("Контрольные даты должны быть позже опоры")
+        if day in monitor and monitor[day].state != control.state:
+            raise PressureObservationError(f"Разные состояния залежи на {day}")
+        if holdout_from is not None and day < holdout_from:
+            excluded.append(day)
+            continue
         if day not in monitor:
             unmatched.append((day, float(control.pressure)))
             continue
-        if monitor[day].state != control.state:
-            raise PressureObservationError(f"Разные состояния залежи на {day}")
         # Subtract in decimal kPa before converting to float for statistics. This
         # keeps an exact decimal boundary from flipping due to cancellation.
         change = monitor[day].pressure - monitor[start].pressure
@@ -174,9 +196,12 @@ def evaluate_pressure_series(path: Path, *, tolerance_kpa: float) -> PressureSer
         ))
         baseline.append(float(control.pressure - anchor.pressure))
     if not rows:
+        if holdout_from is not None:
+            raise HoldoutPeriodError(f"Нет совпадающих дат контроля с {holdout_from}")
         raise PressureObservationError("Нет наблюдений на даты контроля")
     return PressureSeriesReport(
         wells["reference"], wells["monitor"], wells["control"], start,
         reservoir, depth, limit, tuple(rows), tuple(unmatched),
         _metrics([row.error_kpa for row in rows], limit), _metrics(baseline, limit),
+        holdout_from, tuple(excluded),
     )
