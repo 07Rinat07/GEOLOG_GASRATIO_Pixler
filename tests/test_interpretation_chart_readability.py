@@ -263,7 +263,7 @@ def test_full_pdf_places_method_key_before_geology_chart_pages(qapp, tmp_path):
 
 
 @pytest.mark.parametrize("language", list(AppLanguage))
-@pytest.mark.parametrize("legend_mode", ["full", "hide"])
+@pytest.mark.parametrize("legend_mode", ["full", "compact", "hide"])
 def test_preview_geometry_captures_actual_plot_and_png(
     qapp, monkeypatch, language, legend_mode,
 ):
@@ -362,3 +362,47 @@ def test_preview_geometry_uses_report_range_instead_of_display_override(qapp):
     assert result.geometry.depth_y(1040.0) is None
     assert result.geometry.depth_y(1040.25) == result.geometry.plot_top
     assert result.geometry.depth_y(1160.75) == result.geometry.plot_bottom
+
+
+@pytest.mark.parametrize("language", list(AppLanguage))
+def test_preview_legend_modes_shift_plot_by_actual_legend_height(qapp, monkeypatch, language):
+    from geoworkbench.domain.report_composition import ReportLegendMode
+    from geoworkbench.printing import hydrocarbon_interpretation_chart as preview
+
+    dataset, report, geology = _dataset(), _report(), _geology()
+    drawn = []
+    paint = preview.paint_geology_legend
+
+    def observe_legend(painter, rect, legend, language, *, compact=False):
+        drawn.append((QRectF(rect), legend.items, compact))
+        return paint(painter, rect, legend, language, compact=compact)
+
+    monkeypatch.setattr(preview, "paint_geology_legend", observe_legend)
+    full = preview.render_hydrocarbon_interpretation_chart(
+        report, dataset, language, geology=geology, legend_mode=ReportLegendMode.FULL,
+    )
+    compact = preview.render_hydrocarbon_interpretation_chart(
+        report, dataset, language, geology=geology, legend_mode=ReportLegendMode.COMPACT,
+    )
+    hidden = preview.render_hydrocarbon_interpretation_chart(
+        report, dataset, language, geology=geology, legend_mode=ReportLegendMode.HIDE,
+    )
+    assert full.geometry is not None and compact.geometry is not None and hidden.geometry is not None
+    # Hidden mode must not invoke the painter; compact retains the same entries.
+    assert len(drawn) == 2
+    full_rect, full_entries, full_flag = drawn[0]
+    compact_rect, compact_entries, compact_flag = drawn[1]
+    assert full_flag is False and compact_flag is True
+    assert full_entries and compact_entries == full_entries
+    assert full_rect.height() > compact_rect.height() > 0
+    assert full.geometry.plot_top - hidden.geometry.plot_top == pytest.approx(full_rect.height())
+    assert compact.geometry.plot_top - hidden.geometry.plot_top == pytest.approx(compact_rect.height())
+    assert full_rect.bottom() < full.geometry.plot_top
+    assert compact_rect.bottom() < compact.geometry.plot_top
+    # Layout differences move the whole plot, not the depth transform's scale.
+    assert full.geometry.plot_bottom - full.geometry.plot_top == pytest.approx(
+        hidden.geometry.plot_bottom - hidden.geometry.plot_top
+    )
+    assert compact.geometry.plot_bottom - compact.geometry.plot_top == pytest.approx(
+        hidden.geometry.plot_bottom - hidden.geometry.plot_top
+    )
