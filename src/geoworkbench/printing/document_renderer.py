@@ -63,6 +63,10 @@ from geoworkbench.tablet.models import TrackKind, minimum_track_width
 from geoworkbench.tablet.tablet_view import TabletView
 
 
+# Avoid squeezing an entire first interval into a sliver below a tall passport.
+_MIN_FIRST_PAGE_GRAPH_HEIGHT_PX = 32  # at REFERENCE_PRINT_DPI
+
+
 @dataclass(frozen=True, slots=True)
 class PrintDocumentContext:
     title: str
@@ -368,22 +372,27 @@ def build_document_plan(
             # The first sheet includes the column legend. Unlike later
             # single-width sheets, its entire capture must fit on paper at 100%.
             # Increasing the viewport beyond that band silently clips data.
-            if first_height <= header_height + 1:
-                if (
-                    full_band is not None
-                    and job.header_placement is PrintHeaderPlacement.FIRST_PAGE
-                    and not media.is_roll
-                    and regular_total > header_height + 1
-                ):
-                    # The passport alone causes the overflow. Give it a cover
-                    # sheet; preserve the complete legend on the first graph.
-                    separate_passport_page = True
-                    first_height = regular_total
-                else:
-                    raise ValueError(
-                        "Print column legends leave no room for the graph; "
-                        "choose larger media or Fit"
-                    )
+            first_graph_height = first_height - header_height
+            regular_graph_height = regular_total - header_height
+            needs_cover = (
+                first_graph_height <= 1 < regular_graph_height
+                or first_graph_height < _MIN_FIRST_PAGE_GRAPH_HEIGHT_PX <= regular_graph_height
+            )
+            if (
+                needs_cover
+                and full_band is not None
+                and job.header_placement is PrintHeaderPlacement.FIRST_PAGE
+                and not media.is_roll
+            ):
+                # The legend leaves usable room without the passport. Keep the
+                # passport on a separate cover and give the graph that room.
+                separate_passport_page = True
+                first_height = regular_total
+            elif first_height <= header_height + 1:
+                raise ValueError(
+                    "Print column legends leave no room for the graph; "
+                    "choose larger media or Fit"
+                )
             first_page_target_content_height_px = first_height
             first_page_units_per_page = resolved_units_per_page
             if source_width * 25.4 / REFERENCE_PRINT_DPI > media.content_width_mm:
