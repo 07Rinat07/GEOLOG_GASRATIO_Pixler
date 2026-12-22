@@ -2,8 +2,8 @@
 
 The operator must see this exact content and explicitly confirm the target.
 The payload contains only selected interval/annotation objects and requested
-exact-row measurements. It does not establish pre-capture report freshness,
-historical geological alignment, document identity or chart authorization.
+exact-row measurements. For selected gas candidates it also checks their pre-calculation source.
+It does not establish historical geological alignment, document identity or chart authorization.
 It is not a complete writer snapshot.
 """
 from __future__ import annotations
@@ -25,6 +25,10 @@ from geoworkbench.services.interpretation_presentation_annotation_handoff import
 )
 from geoworkbench.services.interpretation_presentation_annotations import (
     PresentationAnnotation,
+)
+from geoworkbench.services.interpretation_presentation_candidate_source import (
+    PresentationCandidateReport,
+    validate_presentation_candidate_report,
 )
 from geoworkbench.services.interpretation_presentation_intervals import (
     PresentationReportInterval,
@@ -80,6 +84,7 @@ class PresentationContentReview:
     _annotation_review: PresentationAnnotationReview = field(repr=False)
     _interval_ids: tuple[str, ...] = field(repr=False)
     _point_requests: tuple[PresentationPointRequest, ...] = field(repr=False)
+    _candidate_report: PresentationCandidateReport | None = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -118,12 +123,16 @@ def _project_content(
     annotation_review: PresentationAnnotationReview,
     interval_ids: tuple[str, ...],
     point_requests: tuple[PresentationPointRequest, ...],
+    candidate_report: PresentationCandidateReport | None,
 ) -> PresentationContentData:
     validate_presentation_annotation_review(session, report, annotation_review)
     selection = annotation_review.selection
     catalog = build_presentation_interval_catalog(report, selection.depth_range)
     intervals = select_presentation_intervals(catalog, interval_ids)
     requested = _point_request_map(point_requests, selection.objects)
+    has_candidates = any(interval.source == "method_candidate" for interval in intervals)
+    if has_candidates:
+        validate_presentation_candidate_report(session, report, candidate_report)
     objects: list[PresentationReportInterval | PresentationAnnotationCard] = list(intervals)
     for annotation in selection.objects:
         keys = requested.get(annotation.annotation_id, ())
@@ -140,6 +149,8 @@ def _project_content(
     validate_presentation_measurement_source(session, report, source)
     if len({obj.object_id for obj in objects}) != len(objects):
         raise ValueError("Ambiguous presentation object ID")
+    if has_candidates:
+        validate_presentation_candidate_report(session, report, candidate_report)
     return PresentationContentData(
         annotation_review.target, source.depth.well_id, source.depth.dataset_id,
         source.depth.axis_id, source.depth.axis_type, source.depth.depth_unit,
@@ -157,6 +168,7 @@ def prepare_presentation_content_review(
     interval_ids: tuple[str, ...],
     annotation_ids: tuple[str, ...],
     point_requests: tuple[PresentationPointRequest, ...] = (),
+    candidate_report: PresentationCandidateReport | None = None,
 ) -> PresentationContentReview:
     """Prepare a common review in interval-selection then annotation-selection order."""
     source = capture_presentation_measurement_source(session, report)
@@ -164,8 +176,12 @@ def prepare_presentation_content_review(
         session, report, target=target, depth_range=depth_range, language=language,
         selected_annotation_ids=annotation_ids, source=source,
     )
-    data = _project_content(session, report, source, annotations, interval_ids, point_requests)
-    return PresentationContentReview(data, source, annotations, interval_ids, point_requests)
+    data = _project_content(
+        session, report, source, annotations, interval_ids, point_requests, candidate_report,
+    )
+    return PresentationContentReview(
+        data, source, annotations, interval_ids, point_requests, candidate_report,
+    )
 
 
 def validate_presentation_content_review(
@@ -177,7 +193,7 @@ def validate_presentation_content_review(
         raise ValueError("Prepared combined presentation review required")
     current = _project_content(
         session, report, review._source, review._annotation_review,
-        review._interval_ids, review._point_requests,
+        review._interval_ids, review._point_requests, review._candidate_report,
     )
     if current != review.data:
         raise ValueError("Reviewed presentation content changed")

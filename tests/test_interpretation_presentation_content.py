@@ -1,5 +1,6 @@
 """A combined review is explicit, target-bound and tied to the live source."""
 from dataclasses import FrozenInstanceError, replace
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -15,6 +16,7 @@ from geoworkbench.domain.report_annotations import (
 from geoworkbench.domain.report_author_symbols import AuthorSymbolId
 from geoworkbench.domain.report_composition import InterpretationReportComposition
 from geoworkbench.project.session import ProjectSession
+from geoworkbench.services import interpretation_presentation_candidate_source
 from geoworkbench.services.hydrocarbon_interpretation import (
     build_hydrocarbon_interpretation_report,
 )
@@ -87,6 +89,16 @@ def _review(session, report, **changes):
                         PresentationPointRequest("gap", ("TG",))),
     )
     options.update(changes)
+    if "candidate:0" in options["interval_ids"]:
+        # Fixed synthetic cards; real provenance timing is exercised separately.
+        with patch.object(
+            interpretation_presentation_candidate_source,
+            "build_hydrocarbon_interpretation_report", return_value=report,
+        ):
+            source = interpretation_presentation_candidate_source.build_presentation_candidate_report(
+                session,
+            )
+        options["candidate_report"] = source
     return prepare_presentation_content_review(session, report, **options)
 
 
