@@ -163,6 +163,13 @@ def set_normalized_gas_report_mode(
     _modes.set_normalized_gas_report_mode(session, normalized)
 
 
+def selected_normalized_gas_report_mode(
+    session: ProjectSession,
+) -> NormalizedGasCalculationMode | None:
+    """Return the mode that a subsequent standard report will read."""
+    return _SELECTED_MODES.get(id(session))
+
+
 def build_hydrocarbon_interpretation_report(
     session: ProjectSession,
     *,
@@ -929,5 +936,6 @@ __all__ = [
     "fluid_hypothesis_basis",
     "fluid_hypothesis_label",
     "hydrocarbon_interpretation_html",
+    "selected_normalized_gas_report_mode",
     "set_normalized_gas_report_mode",
 ]
