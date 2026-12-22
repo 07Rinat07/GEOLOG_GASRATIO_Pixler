@@ -32,7 +32,7 @@ def test_native_replay_passes_only_the_fixed_profile_choices_to_the_cli() -> Non
     assert re.search(r'(?m)^        default: ["\']?default["\']?$', field)
     assert re.findall(r'(?m)^          - ["\']?([\w-]+)["\']?$', field) == [
         "default", "adaptive-geology", "workspace-focus", "archie-stale-context",
-        "curve-picker-large-catalog",
+        "curve-picker-large-catalog", "report-preview-teardown",
     ]
     assert "GEOLOG_REPLAY_PROFILE: ${{ inputs.profile }}" in workflow
     assert re.search(r'--profile\s+"?\$env:GEOLOG_REPLAY_PROFILE"?', workflow)

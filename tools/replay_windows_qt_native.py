@@ -87,6 +87,7 @@ CURVE_PICKER_LARGE_CATALOG = (
     "tests/test_main_window_visible_depth_refresh.py::"
     "test_tablet_curve_picker_has_operable_scrollbars_for_large_las_catalog"
 )
+REPORT_PREVIEW_EDIT = "tests/test_report_preview_move_edit.py::"
 DEFAULT_PROFILE = "default"
 REPLAY_PROFILES = {
     DEFAULT_PROFILE: SCENARIOS,
@@ -105,6 +106,21 @@ REPLAY_PROFILES = {
     "curve-picker-large-catalog": (
         ("curve-picker-40", f"{CURVE_PICKER_LARGE_CATALOG}[40]"),
         ("curve-picker-120", f"{CURVE_PICKER_LARGE_CATALOG}[120]"),
+    ),
+    "report-preview-teardown": (
+        (
+            "preview-drag-export",
+            f"{REPORT_PREVIEW_EDIT}test_drag_existing_mark_undo_redo_and_export_with_real_qt_events",
+        ),
+        (
+            "preview-multiline",
+            f"{REPORT_PREVIEW_EDIT}test_edit_existing_multiline_text_persists_and_cancel_is_noop",
+        ),
+        ("preview-stroke", f"{REPORT_PREVIEW_EDIT}test_stroke_midpoint_drag_and_hit_target_removal"),
+        (
+            "preview-rejected-save",
+            f"{REPORT_PREVIEW_EDIT}test_rejected_save_does_not_change_preview_history_or_saved_marks",
+        ),
     ),
     "archie-stale-context": (
         ("archie-outside-interval", f"{ARCHIE_STALE_CONTEXT}[outside_interval]"),
