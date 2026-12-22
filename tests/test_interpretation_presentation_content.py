@@ -304,3 +304,108 @@ def test_authored_review_preserves_the_report_analysis_scope():
     assert interval.bottom_depth == pytest.approx(102.)
     assert session.current_well is not None
     assert session.current_well.interpretations["authored"].intervals[0].top_depth == 101.
+
+
+def test_shared_page_map_keeps_links_and_continuations_for_both_formats():
+    from geoworkbench.services.interpretation_presentation_page_map import (
+        PresentationCardPagination, build_presentation_page_map,
+    )
+
+    maps = []
+    for target in ("pptx", "interactive_pdf"):
+        session, _, report = _context()
+        review = _review(session, report, target=target)
+        data = _handoff(session, report, confirm_presentation_content(session, report, review))
+        specs = tuple(
+            PresentationCardPagination(obj.object_id, count)
+            for obj, count in zip(data.objects, (2, 1, 3, 1, 2), strict=True)
+        )
+        page_map = build_presentation_page_map(
+            data, overview_rows_per_page=2, card_paginations=specs,
+        )
+        maps.append(page_map)
+        pages = page_map.pages
+        assert [p.index for p in pages] == list(range(13))
+        assert [p.page_number for p in pages] == list(range(1, 14))
+        assert pages[0].kind == "title"
+        assert pages[1].object_ids == ("manual:0", "candidate:0")
+        assert pages[2].object_ids == ("annotation:span", "annotation:point")
+        assert pages[3].object_ids == ("annotation:gap",)
+        assert all(p.kind == "overview" for p in pages[1:4])
+        assert [n.first_card_index for n in page_map.navigation] == [4, 6, 7, 10, 11]
+        assert [n.overview_index for n in page_map.navigation] == [1, 1, 2, 2, 3]
+        assert [n.overview_row for n in page_map.navigation] == [0, 1, 0, 1, 0]
+        for nav in page_map.navigation:
+            assert pages[nav.overview_index].object_ids[nav.overview_row] == nav.object_id
+            for part, card in enumerate(
+                pages[nav.first_card_index:nav.first_card_index + nav.card_page_count], start=1,
+            ):
+                assert card.kind == "card" and card.object_ids == (nav.object_id,)
+                assert card.return_overview_index == nav.overview_index
+                assert (card.card_part, card.card_parts) == (part, nav.card_page_count)
+        assert [n.object_id for n in page_map.navigation] == [obj.object_id for obj in data.objects]
+        assert not session.dirty
+    assert maps[0] == maps[1]
+
+
+@pytest.mark.parametrize("only_points", (False, True))
+def test_shared_page_map_zero_objects_or_only_points(only_points):
+    from geoworkbench.services.interpretation_presentation_page_map import (
+        PresentationCardPagination, build_presentation_page_map,
+    )
+
+    session, _, report = _context()
+    review = _review(
+        session, report, interval_ids=(),
+        annotation_ids=("point", "symbol") if only_points else (), point_requests=(),
+    )
+    data = _handoff(session, report, confirm_presentation_content(session, report, review))
+    specs = tuple(PresentationCardPagination(obj.object_id, 1) for obj in data.objects)
+    result = build_presentation_page_map(
+        data, overview_rows_per_page=1, card_paginations=specs,
+    )
+    if only_points:
+        # Coincident point/symbol retain independent rows, cards and links.
+        assert [p.kind for p in result.pages] == ["title", "overview", "overview", "card", "card"]
+        assert [n.object_id for n in result.navigation] == ["annotation:point", "annotation:symbol"]
+        assert [p.return_overview_index for p in result.pages[3:]] == [1, 2]
+    else:
+        assert [p.kind for p in result.pages] == ["title", "overview"]
+        assert result.pages[1].object_ids == () and result.navigation == ()
+
+
+def test_shared_page_map_rejects_incomplete_reordered_duplicate_and_overlimit_pagination():
+    from geoworkbench.services.interpretation_presentation_page_map import (
+        MAX_PRESENTATION_PAGES, PresentationCardPagination, build_presentation_page_map,
+    )
+
+    session, _, report = _context()
+    review = _review(session, report)
+    data = _handoff(session, report, confirm_presentation_content(session, report, review))
+    specs = tuple(PresentationCardPagination(obj.object_id, 1) for obj in data.objects)
+    for invalid in (
+        specs[:-1], (*specs[1:], specs[0]), (specs[0], *specs[:-1]),
+        (replace(specs[0], page_count=0), *specs[1:]),
+        (replace(specs[0], page_count=True), *specs[1:]),
+        (replace(specs[0], page_count=MAX_PRESENTATION_PAGES), *specs[1:]),
+    ):
+        with pytest.raises(ValueError):
+            build_presentation_page_map(data, overview_rows_per_page=2, card_paginations=invalid)
+    for capacity in (0, True, MAX_PRESENTATION_PAGES + 1):
+        with pytest.raises(ValueError):
+            build_presentation_page_map(data, overview_rows_per_page=capacity, card_paginations=specs)
+    for limit in (1, 8, MAX_PRESENTATION_PAGES + 1):
+        with pytest.raises(ValueError):
+            build_presentation_page_map(
+                data, overview_rows_per_page=2, card_paginations=specs, page_limit=limit,
+            )
+    duplicate = replace(data, objects=(data.objects[0], *data.objects[:-1]))
+    with pytest.raises(ValueError, match="Ambiguous"):
+        build_presentation_page_map(
+            duplicate, overview_rows_per_page=2, card_paginations=(specs[0], *specs[:-1]),
+        )
+    # Exactly at the bound succeeds without truncation.
+    exact = build_presentation_page_map(
+        data, overview_rows_per_page=2, card_paginations=specs, page_limit=9,
+    )
+    assert len(exact.pages) == 9
