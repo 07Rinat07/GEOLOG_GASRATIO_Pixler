@@ -5,6 +5,7 @@ import zipfile
 
 import fitz
 import numpy as np
+import pytest
 from openpyxl import load_workbook
 
 from geoworkbench.data.hydrocarbon_interpretation_export import (
@@ -185,6 +186,24 @@ def test_pdf_omits_empty_manual_section_and_prints_entered_intervals(tmp_path, q
         else:
             assert "Интервалы, подтверждённые геологом" in text
             assert "+Confirmed" in text
+
+
+@pytest.mark.parametrize("language", (AppLanguage.RU, AppLanguage.KK, AppLanguage.EN))
+def test_pdf_keeps_author_label_text_literal_and_searchable(tmp_path, qapp, language) -> None:
+    report = build_hydrocarbon_interpretation_report(_session())
+    interval = replace(
+        report.manual_intervals[0], label="Office profile", comment="Скважина ұңғыма",
+    )
+    report = replace(report, manual_intervals=(interval,))
+    target = tmp_path / "labels.pdf"
+    export_hydrocarbon_interpretation_pdf(report, target, language=language)
+    with fitz.open(target) as document:
+        text = "\n".join(page.get_text() for page in document)
+        # Check the untouched text layer and literal search, not normalization
+        # of presentation-form ligatures in the test.
+        assert "Office profile" in text
+        assert "Скважина ұңғыма" in text
+        assert any(page.search_for("Office profile") for page in document)
 
 
 def test_report_replaces_legacy_gas_vendor_codes_with_readable_names() -> None:
