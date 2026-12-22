@@ -9,7 +9,7 @@ from html import escape
 import numpy as np
 
 from geoworkbench.domain.gas_context_events import GasContextEvent
-from geoworkbench.domain.models import CuttingsSample, Dataset
+from geoworkbench.domain.models import CuttingsSample, Dataset, Well
 from geoworkbench.project.session import ProjectSession
 from geoworkbench.services.gas_ratio_interpretation import (
     PixlerAssessment,
@@ -266,6 +266,28 @@ _CONTEXT_CURVES = (
 _FLUID_CHARACTER_Z_THRESHOLD = 2.0
 
 
+def project_manual_interpretation_intervals(
+    well: Well, *, analysis_interval: DepthInterval | None = None,
+) -> tuple[ManualInterpretationInterval, ...]:
+    """Project the authored rows, matching the report's scope and ordering."""
+    result: list[ManualInterpretationInterval] = []
+    for interpretation in sorted(well.interpretations.values(), key=lambda item: item.name.casefold()):
+        rows = []
+        for interval in interpretation.intervals:
+            top, bottom = interval.top_depth, interval.bottom_depth
+            if analysis_interval is not None:
+                if not (bottom >= analysis_interval.top_depth and top <= analysis_interval.bottom_depth):
+                    continue
+                top = max(top, analysis_interval.top_depth)
+                bottom = min(bottom, analysis_interval.bottom_depth)
+            rows.append(ManualInterpretationInterval(
+                interpretation.name, top, bottom, interval.interval_type,
+                interval.label, interval.comment or "",
+            ))
+        result.extend(sorted(rows, key=lambda row: (row.top_depth, row.bottom_depth, row.label.casefold())))
+    return tuple(result)
+
+
 def build_hydrocarbon_interpretation_report(
     session: ProjectSession,
     *,
@@ -288,23 +310,7 @@ def build_hydrocarbon_interpretation_report(
         targets=(*semantic_targets, *_PRIMARY_GAS_ORDER),
     )
     methods = tuple(_method_status(dataset, semantic, *spec) for spec in _METHODS)
-    manual = tuple(
-        ManualInterpretationInterval(
-            interpretation.name,
-            interval.top_depth,
-            interval.bottom_depth,
-            interval.interval_type,
-            interval.label,
-            interval.comment or "",
-        )
-        for interpretation in sorted(
-            well.interpretations.values(), key=lambda item: item.name.casefold()
-        )
-        for interval in sorted(
-            interpretation.intervals,
-            key=lambda item: (item.top_depth, item.bottom_depth, item.label.casefold()),
-        )
-    )
+    manual = project_manual_interpretation_intervals(well)
 
     available_primary_curve_list = []
     seen_primary_curve_ids: set[str] = set()

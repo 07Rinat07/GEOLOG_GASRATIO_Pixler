@@ -16,6 +16,7 @@ from geoworkbench.domain.report_annotations import ReportAnnotationAnchor
 from geoworkbench.project.session import ProjectSession
 from geoworkbench.services.hydrocarbon_interpretation_legacy import (
     HydrocarbonInterpretationReport,
+    project_manual_interpretation_intervals,
 )
 from geoworkbench.services.interpretation_presentation_annotation_handoff import (
     PresentationAnnotationReview,
@@ -116,6 +117,16 @@ def _point_request_map(
     return result
 
 
+def _validate_live_authored_intervals(
+    session: ProjectSession, report: HydrocarbonInterpretationReport,
+) -> None:
+    well = session.current_well
+    if well is None or project_manual_interpretation_intervals(
+        well, analysis_interval=report.analysis_depth_interval,
+    ) != report.manual_intervals:
+        raise ValueError("Authored interpretation intervals changed; refresh the report")
+
+
 def _project_content(
     session: ProjectSession,
     report: HydrocarbonInterpretationReport,
@@ -129,6 +140,9 @@ def _project_content(
     selection = annotation_review.selection
     catalog = build_presentation_interval_catalog(report, selection.depth_range)
     intervals = select_presentation_intervals(catalog, interval_ids)
+    has_authored_intervals = any(interval.source == "authored_interval" for interval in intervals)
+    if has_authored_intervals:
+        _validate_live_authored_intervals(session, report)
     requested = _point_request_map(point_requests, selection.objects)
     has_candidates = any(interval.source == "method_candidate" for interval in intervals)
     if has_candidates:
@@ -147,6 +161,8 @@ def _project_content(
     # Recheck after projection, including full selected annotation records.
     validate_presentation_annotation_review(session, report, annotation_review)
     validate_presentation_measurement_source(session, report, source)
+    if has_authored_intervals:
+        _validate_live_authored_intervals(session, report)
     if len({obj.object_id for obj in objects}) != len(objects):
         raise ValueError("Ambiguous presentation object ID")
     if has_candidates:

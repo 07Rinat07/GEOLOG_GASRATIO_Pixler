@@ -7,7 +7,8 @@ import pytest
 
 from geoworkbench.domain.depth_interval import DepthInterval
 from geoworkbench.domain.models import (
-    CurveData, CurveMetadata, Dataset, DatasetKind, DepthDomain, Project, Well,
+    CurveData, CurveMetadata, Dataset, DatasetKind, DepthDomain, InterpretationInterval,
+    Project, Well, WellInterpretation,
 )
 from geoworkbench.domain.report_annotations import (
     ReportAnnotationAnchor, ReportAnnotationKind, ReportAnnotationRecord,
@@ -21,7 +22,7 @@ from geoworkbench.services.hydrocarbon_interpretation import (
     build_hydrocarbon_interpretation_report,
 )
 from geoworkbench.services.hydrocarbon_interpretation_legacy import (
-    HydrocarbonCandidateInterval, ManualInterpretationInterval,
+    HydrocarbonCandidateInterval,
 )
 from geoworkbench.services.interpretation_presentation_content import (
     PresentationAnnotationCard, PresentationPointRequest,
@@ -43,6 +44,11 @@ def _context():
     well = Well("well", "Well A", {"data": dataset})
     session = ProjectSession(Project("project", "Project", wells={"well": well}),
                              "well", "data")
+    well.interpretations["authored"] = WellInterpretation(
+        "authored", "Author", intervals=[InterpretationInterval(
+            "interval-1", 101., 102., "reservoir", "Label", comment="Comment",
+        )],
+    )
     scope = report_annotation_scope_id("well", "data", "composition")
     point = ReportAnnotationRecord(
         "point", scope, ReportAnnotationKind.CALLOUT, ReportAnnotationAnchor.DEPTH,
@@ -73,9 +79,6 @@ def _context():
     )
     report = replace(
         base, candidates=(candidate,),
-        manual_intervals=(ManualInterpretationInterval(
-            "Author", 101., 102., "reservoir", "Label", "Comment",
-        ),),
         suppressed_candidates=(candidate,),
     )
     return session, dataset, report
@@ -260,3 +263,44 @@ def test_symbol_edits_invalidate_review_and_confirmation(after_confirmation, cha
             _handoff(session, report, approval)
         else:
             confirm_presentation_content(session, report, review)
+
+
+
+@pytest.mark.parametrize("target", ("pptx", "interactive_pdf"))
+def test_prepared_report_cannot_export_an_authored_interval_removed_before_review(target):
+    session, _, report = _context()
+    assert session.current_well is not None
+    session.current_well.interpretations["authored"].intervals.clear()
+    with pytest.raises(ValueError, match="Authored interpretation intervals changed"):
+        _review(session, report, target=target)
+    point_only = _review(session, report, target=target, interval_ids=(),
+                         annotation_ids=("point",), point_requests=())
+    assert len(point_only.data.objects) == 1
+
+
+@pytest.mark.parametrize("phase", ("confirmation", "handoff"))
+def test_authored_edits_require_a_fresh_report_even_after_review(phase):
+    session, _, report = _context()
+    review = _review(session, report)
+    approval = confirm_presentation_content(session, report, review)
+    assert session.current_well is not None
+    session.current_well.interpretations["authored"].intervals[0].comment = "Updated"
+    with pytest.raises(ValueError, match="Authored interpretation intervals changed"):
+        if phase == "confirmation":
+            confirm_presentation_content(session, report, review)
+        else:
+            _handoff(session, report, approval)
+
+
+def test_authored_review_preserves_the_report_analysis_scope():
+    session, _, _ = _context()
+    analysis = DepthInterval(101.5, 110.)
+    report = build_hydrocarbon_interpretation_report(session, depth_interval=analysis)
+    review = _review(session, report, depth_range=analysis, interval_ids=("manual:0",),
+                     annotation_ids=(), point_requests=())
+    interval = review.data.objects[0]
+    assert isinstance(interval, PresentationReportInterval)
+    assert interval.top_depth == pytest.approx(101.5)
+    assert interval.bottom_depth == pytest.approx(102.)
+    assert session.current_well is not None
+    assert session.current_well.interpretations["authored"].intervals[0].top_depth == 101.
