@@ -149,6 +149,121 @@ def test_combined_review_preserves_distinct_objects_and_missing_samples(target):
         data.language = "ru"
 
 
+@pytest.mark.parametrize("after_confirmation", (False, True))
+@pytest.mark.parametrize("changed", (
+    "header", "summary", "conclusion", "legend", "cuttings", "lba", "panels",
+))
+def test_document_scope_change_requires_new_combined_review(after_confirmation, changed):
+    from geoworkbench.domain.report_composition import (
+        ReportHeaderFields, ReportLegendMode, ReportTrackVisibility,
+        ReportChartPanel, ReportChartPanelSettings,
+    )
+
+    session, _, report = _context()
+    composition = session.report_compositions["data"]
+    session.report_compositions["data"] = replace(
+        composition,
+        header_en=ReportHeaderFields(well_name="Well A", summary="Summary", conclusion="Conclusion"),
+    )
+    composition = session.report_compositions["data"]
+    review = _review(session, report)
+    approval = confirm_presentation_content(session, report, review) if after_confirmation else None
+    changes = {
+        "header": {"header_en": replace(composition.header_en, document_number="New revision")},
+        "summary": {"show_summary": False},
+        "conclusion": {"show_conclusion": False},
+        "legend": {"legend_mode": ReportLegendMode.HIDE},
+        "cuttings": {"cuttings": ReportTrackVisibility.HIDE},
+        "lba": {"lba": ReportTrackVisibility.HIDE},
+        "panels": {"chart_panels": ReportChartPanelSettings(hidden=(ReportChartPanel.TOTAL,))},
+    }[changed]
+    session.report_compositions["data"] = replace(composition, **changes)
+    with pytest.raises(ValueError, match="Reviewed presentation content changed"):
+        if after_confirmation:
+            _handoff(session, report, approval)
+        else:
+            confirm_presentation_content(session, report, review)
+
+
+@pytest.mark.parametrize("target", ("pptx", "interactive_pdf"))
+@pytest.mark.parametrize("language", ("ru", "kk", "en"))
+def test_document_scope_only_contains_visible_selected_language_header(target, language):
+    from geoworkbench.domain.report_composition import (
+        ReportHeaderFields, ReportLegendMode, ReportTrackVisibility,
+        ReportChartPanel, ReportChartPanelSettings,
+    )
+
+    session, _, report = _context()
+    composition = session.report_compositions["data"]
+    headers = {
+        f"header_{code}": ReportHeaderFields(
+            document_number=f"{code}-document", well_name=f"{code}-well",
+            summary=f"{code}-hidden-summary", conclusion=f"{code}-visible-conclusion",
+        )
+        for code in ("ru", "kk", "en")
+    }
+    composition = replace(
+        composition, show_summary=False, legend_mode=ReportLegendMode.COMPACT,
+        cuttings=ReportTrackVisibility.HIDE,
+        chart_panels=ReportChartPanelSettings(hidden=(ReportChartPanel.DRILLING,)),
+        **headers,
+    )
+    session.report_compositions["data"] = composition
+    review = _review(session, report, target=target, language=language)
+    approval = confirm_presentation_content(session, report, review)
+    data = _handoff(session, report, approval)
+    scope = data.document_scope
+    assert scope.identity.document_number == f"{language}-document"
+    assert scope.identity.well_name == f"{language}-well"
+    assert scope.identity.summary == ""
+    assert scope.identity.conclusion == f"{language}-visible-conclusion"
+    assert not scope.show_summary and scope.show_conclusion
+    assert scope.legend_mode is ReportLegendMode.COMPACT
+    assert scope.cuttings is ReportTrackVisibility.HIDE
+    assert scope.chart_panels.hidden == (ReportChartPanel.DRILLING,)
+    assert scope.identity.interval == ""  # exact range remains in data.depth_range
+    for code in ("ru", "kk", "en"):
+        assert f"{code}-hidden-summary" not in repr(data)
+        if code != language:
+            assert f"{code}-document" not in repr(data)
+            assert f"{code}-visible-conclusion" not in repr(data)
+    assert session.report_compositions["data"] is composition and not session.dirty
+    # Editing an excluded narrative or another language cannot leak it into
+    # the accepted payload and does not change the actual reviewed content.
+    other = "en" if language != "en" else "ru"
+    changed = {
+        f"header_{language}": replace(headers[f"header_{language}"], summary="New hidden text"),
+        f"header_{other}": replace(headers[f"header_{other}"], document_number="Other language"),
+    }
+    session.report_compositions["data"] = replace(composition, **changed)
+    assert _handoff(session, report, approval) is data
+
+
+def test_document_scope_ignores_foreign_profile_header_and_print_only_settings():
+    from geoworkbench.domain.report_composition import (
+        ReportHeaderFields, ReportPageOrientation, ReportPrintOrder,
+    )
+
+    session, _, report = _context()
+    composition = replace(
+        session.report_compositions["data"],
+        header_en=ReportHeaderFields(report_profile="opus", document_number="foreign-profile"),
+    )
+    session.report_compositions["data"] = composition
+    review = _review(session, report, interval_ids=(), annotation_ids=(), point_requests=())
+    approval = confirm_presentation_content(session, report, review)
+    scope = review.data.document_scope
+    assert scope.report_profile == "standard"
+    assert scope.identity.project_name == report.project_name
+    assert scope.identity.well_name == report.well_name
+    assert scope.identity.document_number == ""
+    assert "foreign-profile" not in repr(review.data)
+    session.report_compositions["data"] = replace(
+        composition, orientation=ReportPageOrientation.LANDSCAPE,
+        print_order=ReportPrintOrder.LAST_TO_FIRST, target_depth_per_page=500.,
+    )
+    assert _handoff(session, report, approval) is review.data
+
 def test_empty_selection_and_only_points_are_supported():
     session, _, report = _context()
     empty = _review(session, report, interval_ids=(), annotation_ids=(), point_requests=())
