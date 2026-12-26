@@ -18,13 +18,14 @@ def _application() -> QApplication:
     return application
 
 
-def test_optional_dependency_classifier_accepts_pdf_and_image_modules() -> None:
-    for name in ("pymupdf", "fitz", "PIL", "PIL.Image"):
+def test_optional_dependency_classifier_accepts_pdf_and_tiff_modules() -> None:
+    for name in ("pymupdf", "fitz", "tifffile"):
         error = ModuleNotFoundError(f"No module named {name!r}", name=name)
         assert _is_optional_dependency_error(error)
 
-    unrelated = ModuleNotFoundError("No module named 'unexpected'", name="unexpected")
-    assert not _is_optional_dependency_error(unrelated)
+    for name in ("unexpected", "PIL", "PIL.Image"):
+        unrelated = ModuleNotFoundError(f"No module named {name!r}", name=name)
+        assert not _is_optional_dependency_error(unrelated)
 
 
 def test_files_workspace_falls_back_without_pdf_dependency(monkeypatch) -> None:
@@ -49,5 +50,6 @@ def test_files_workspace_falls_back_without_pdf_dependency(monkeypatch) -> None:
     assert FileWorkspaceWidget.tab_title("ru") == "Файлы / PDF / Калькулятор"
     labels = [label.text() for label in widget.findChildren(QLabel)]
     assert any("Основное приложение продолжает работать" in item for item in labels)
-    assert any("PyMuPDF" in item and "Pillow" in item for item in labels)
+    assert any("PyMuPDF" in item for item in labels)
+    assert not any("Pillow" in item for item in labels)
     widget.deleteLater()

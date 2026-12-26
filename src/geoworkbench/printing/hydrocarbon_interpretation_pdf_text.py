@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import re
 
 from PySide6.QtCore import QRectF
-from PySide6.QtGui import QImage, QTextDocument, QTextLength, QTextTable
+from PySide6.QtGui import QFont, QImage, QTextDocument, QTextLength, QTextTable
 
 from geoworkbench.printing.hydrocarbon_interpretation_pdf_canvas import PageCanvas
 from geoworkbench.printing.report_visual_system import ReportVisualProfile, modern_oilfield_report_profile
@@ -472,7 +472,14 @@ tr {{ page-break-inside: avoid; break-inside: avoid; }}
     )
     document = _PointDocument()
     document.setDocumentMargin(4.0 if table else 0.0)
-    document.setDefaultFont(print_font(typography.body_pt, text=html))
+    body_font = print_font(typography.body_pt, text=html)
+    # Optional Latin ligatures can be encoded as compatibility characters by
+    # Qt's PDF writer, breaking literal search and copy of operator labels.
+    # Leave required shaping (including complex scripts) enabled.
+    # Font features were added in Qt 6.7; retain rendering on older Qt.
+    if hasattr(QFont, "Tag") and hasattr(body_font, "setFeature"):
+        body_font.setFeature(QFont.Tag("liga"), 0)
+    document.setDefaultFont(body_font)
     document.setTextWidth(width)
     document.setHtml(html)
     apply_explicit_rich_text_font_sizes(document)

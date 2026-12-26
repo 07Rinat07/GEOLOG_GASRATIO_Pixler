@@ -3,8 +3,8 @@ from dataclasses import replace
 
 import fitz
 import numpy as np
+from raster_test_utils import png_gray
 import pytest
-from PIL import Image
 from PySide6.QtCore import QMarginsF, QRectF
 from PySide6.QtGui import QImage, QPainter, QPdfWriter
 
@@ -119,8 +119,7 @@ def test_png_legend_uses_same_profile_and_reserved_height(qapp, tmp_path, monkey
                            else visual.typography.caption_pt)
     path = tmp_path / "legend.png"
     assert image.save(str(path), "PNG")
-    with Image.open(path) as png:
-        pixels = np.asarray(png.convert("L"))
+    pixels = png_gray(path)
     ys, xs = np.where(pixels < 200)
     assert ys.size
     assert ys.min() >= 20
