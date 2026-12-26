@@ -14,6 +14,7 @@ on:
           - workspace-focus
           - archie-stale-context
           - curve-picker-large-catalog
+          - report-preview-teardown
       mode:
         description: "Run standalone selectors, a shared-process sequence, or both"
         required: true

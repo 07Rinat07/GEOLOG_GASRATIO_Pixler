@@ -433,6 +433,7 @@ def test_actual_size_first_sheet_respects_passport_and_legend_capacity(qapp, sma
         _planned_full_header_band_height_mm,
         printable_content_dimensions,
     )
+    from geoworkbench.printing.print_job import PrintHeaderPlacement
     from geoworkbench.printing.print_layout import REFERENCE_PRINT_DPI
 
     tablet = _complex_tablet(domain=DepthDomain.MD, start=0.0, end=150.0)
@@ -462,6 +463,8 @@ def test_actual_size_first_sheet_respects_passport_and_legend_capacity(qapp, sma
             range_mode=PrintRangeMode.FULL, units_per_page=50.0,
             auto_units_per_page=False,
         ),
+        # An explicitly repeated passport must not move to a first-only cover.
+        header_placement=PrintHeaderPlacement.EVERY_PAGE,
         repeat_column_header_at_bottom=False,
     )
     try:
@@ -761,6 +764,68 @@ def test_fit_moves_overflowing_first_only_passport_to_cover(qapp, tmp_path, monk
             context=context,
         )
         assert not any(page.is_passport_page for page in repeated.pages)
+    finally:
+        tablet.close()
+        qapp.processEvents()
+
+
+@pytest.mark.parametrize("scale_mode", [PrintScaleMode.FIT, PrintScaleMode.ACTUAL_SIZE])
+def test_dense_a4_landscape_manual_interval_after_tall_passport(qapp, tmp_path, scale_mode):
+    from geoworkbench.domain.models import MasterlogHeaderElement, MasterlogTemplate
+    from geoworkbench.printing.print_job import PrintHeaderPlacement
+    from geoworkbench.project.session import ProjectSession
+
+    tablet = _complex_tablet(domain=DepthDomain.MD, start=0.0, end=150.0)
+    tablet.show()
+    qapp.processEvents()
+    previous_range = tablet.visible_depth_range
+    template = MasterlogTemplate(
+        "dense-a4-passport", "Masterlog", header_height_mm=100.0,
+        header_elements=[MasterlogHeaderElement(
+            "title", "text", 0.0, 0.0, 277.0, 100.0,
+            {"text": "DENSE A4 PASSPORT", "font_size_mm": 3.0},
+        )],
+    )
+    context = PrintDocumentContext("Masterlog", header_template=template, session=ProjectSession())
+    target = tmp_path / f"dense-a4-{scale_mode.value}.pdf"
+    job = PrintJobSettings(
+        output_format=PrintOutputFormat.PDF, target=target, dpi=150,
+        page=PrintPageSettings(
+            page_format=PrintPageFormat.A4, orientation=PrintOrientation.LANDSCAPE,
+            scale_mode=scale_mode,
+        ),
+        pagination=PrintPaginationSettings(
+            range_mode=PrintRangeMode.CUSTOM, custom_start=14.0, custom_end=117.0,
+            units_per_page=35.0,
+        ),
+        header_placement=PrintHeaderPlacement.FIRST_PAGE,
+        repeat_column_header_at_bottom=True,
+        strict_unicode=False,
+    )
+    try:
+        plan = build_document_plan(tablet, job, context=context)
+        if scale_mode is PrintScaleMode.ACTUAL_SIZE:
+            assert plan.pages[0].is_passport_page
+            assert not plan.pages[0].has_vertical_range
+        graph_pages = [page for page in plan.pages if page.has_vertical_range]
+        groups = [page for page in graph_pages if page.continuation.index == 1]
+        assert groups[0].start == pytest.approx(14.0)
+        assert groups[-1].end == pytest.approx(117.0)
+        assert all(a.end == pytest.approx(b.start) for a, b in zip(groups, groups[1:]))
+        assert len(graph_pages) == len(groups) * plan.continuation_count
+        result = export_document_pdf(tablet, target, job, context=context, overwrite=True)
+        assert tablet.visible_depth_range == previous_range
+        assert result.page_count == plan.page_count
+        with fitz.open(target) as document:
+            assert len(document) == plan.page_count
+            assert sum("DENSE A4 PASSPORT" in p.get_text() for p in document) == 1
+            for planned, pdf_page in zip(plan.pages, document, strict=True):
+                assert pdf_page.rect.width > pdf_page.rect.height
+                if not planned.has_vertical_range:
+                    continue
+                images = pdf_page.get_image_info()
+                assert len(images) >= 1
+                assert all(im["height"] > 100 for im in images)
     finally:
         tablet.close()
         qapp.processEvents()
