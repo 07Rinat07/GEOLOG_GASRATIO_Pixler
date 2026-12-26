@@ -2,14 +2,14 @@
 
 ## Русский
 
-После `git pull` исходный код обновляется, но существующее виртуальное окружение `.venv` не получает новые пакеты автоматически. Для PDF и изображений вкладке «Файлы» нужны PyMuPDF и Pillow.
+После `git pull` исходный код обновляется, но существующее виртуальное окружение `.venv` не получает новые пакеты автоматически. Для PDF вкладке «Файлы» нужен PyMuPDF, для TIFF — tifffile, а остальные операции с изображениями выполняют Qt и NumPy.
 
 В PowerShell из корня проекта выполните:
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
-python -c "import fitz, PIL; print('Files workspace dependencies: OK')"
+python -c "import fitz, PySide6, tifffile; print('Files workspace dependencies: OK')"
 python -m geoworkbench.app.main
 ```
 
@@ -19,7 +19,7 @@ PyMuPDF устанавливается под именем `PyMuPDF`, но им�
 
 ```powershell
 python -c "import sys; print(sys.executable)"
-python -m pip show PyMuPDF Pillow
+python -m pip show PyMuPDF PySide6 tifffile
 ```
 
 После исправления приложение должно показывать вкладку **«Файлы»** в основном рабочем окне. Она также открывается через **Файл → Файлы** и `Ctrl+Alt+F`.
