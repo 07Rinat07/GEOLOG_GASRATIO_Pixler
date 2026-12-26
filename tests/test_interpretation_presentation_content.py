@@ -149,6 +149,121 @@ def test_combined_review_preserves_distinct_objects_and_missing_samples(target):
         data.language = "ru"
 
 
+@pytest.mark.parametrize("after_confirmation", (False, True))
+@pytest.mark.parametrize("changed", (
+    "header", "summary", "conclusion", "legend", "cuttings", "lba", "panels",
+))
+def test_document_scope_change_requires_new_combined_review(after_confirmation, changed):
+    from geoworkbench.domain.report_composition import (
+        ReportHeaderFields, ReportLegendMode, ReportTrackVisibility,
+        ReportChartPanel, ReportChartPanelSettings,
+    )
+
+    session, _, report = _context()
+    composition = session.report_compositions["data"]
+    session.report_compositions["data"] = replace(
+        composition,
+        header_en=ReportHeaderFields(well_name="Well A", summary="Summary", conclusion="Conclusion"),
+    )
+    composition = session.report_compositions["data"]
+    review = _review(session, report)
+    approval = confirm_presentation_content(session, report, review) if after_confirmation else None
+    changes = {
+        "header": {"header_en": replace(composition.header_en, document_number="New revision")},
+        "summary": {"show_summary": False},
+        "conclusion": {"show_conclusion": False},
+        "legend": {"legend_mode": ReportLegendMode.HIDE},
+        "cuttings": {"cuttings": ReportTrackVisibility.HIDE},
+        "lba": {"lba": ReportTrackVisibility.HIDE},
+        "panels": {"chart_panels": ReportChartPanelSettings(hidden=(ReportChartPanel.TOTAL,))},
+    }[changed]
+    session.report_compositions["data"] = replace(composition, **changes)
+    with pytest.raises(ValueError, match="Reviewed presentation content changed"):
+        if after_confirmation:
+            _handoff(session, report, approval)
+        else:
+            confirm_presentation_content(session, report, review)
+
+
+@pytest.mark.parametrize("target", ("pptx", "interactive_pdf"))
+@pytest.mark.parametrize("language", ("ru", "kk", "en"))
+def test_document_scope_only_contains_visible_selected_language_header(target, language):
+    from geoworkbench.domain.report_composition import (
+        ReportHeaderFields, ReportLegendMode, ReportTrackVisibility,
+        ReportChartPanel, ReportChartPanelSettings,
+    )
+
+    session, _, report = _context()
+    composition = session.report_compositions["data"]
+    headers = {
+        f"header_{code}": ReportHeaderFields(
+            document_number=f"{code}-document", well_name=f"{code}-well",
+            summary=f"{code}-hidden-summary", conclusion=f"{code}-visible-conclusion",
+        )
+        for code in ("ru", "kk", "en")
+    }
+    composition = replace(
+        composition, show_summary=False, legend_mode=ReportLegendMode.COMPACT,
+        cuttings=ReportTrackVisibility.HIDE,
+        chart_panels=ReportChartPanelSettings(hidden=(ReportChartPanel.DRILLING,)),
+        **headers,
+    )
+    session.report_compositions["data"] = composition
+    review = _review(session, report, target=target, language=language)
+    approval = confirm_presentation_content(session, report, review)
+    data = _handoff(session, report, approval)
+    scope = data.document_scope
+    assert scope.identity.document_number == f"{language}-document"
+    assert scope.identity.well_name == f"{language}-well"
+    assert scope.identity.summary == ""
+    assert scope.identity.conclusion == f"{language}-visible-conclusion"
+    assert not scope.show_summary and scope.show_conclusion
+    assert scope.legend_mode is ReportLegendMode.COMPACT
+    assert scope.cuttings is ReportTrackVisibility.HIDE
+    assert scope.chart_panels.hidden == (ReportChartPanel.DRILLING,)
+    assert scope.identity.interval == ""  # exact range remains in data.depth_range
+    for code in ("ru", "kk", "en"):
+        assert f"{code}-hidden-summary" not in repr(data)
+        if code != language:
+            assert f"{code}-document" not in repr(data)
+            assert f"{code}-visible-conclusion" not in repr(data)
+    assert session.report_compositions["data"] is composition and not session.dirty
+    # Editing an excluded narrative or another language cannot leak it into
+    # the accepted payload and does not change the actual reviewed content.
+    other = "en" if language != "en" else "ru"
+    changed = {
+        f"header_{language}": replace(headers[f"header_{language}"], summary="New hidden text"),
+        f"header_{other}": replace(headers[f"header_{other}"], document_number="Other language"),
+    }
+    session.report_compositions["data"] = replace(composition, **changed)
+    assert _handoff(session, report, approval) is data
+
+
+def test_document_scope_ignores_foreign_profile_header_and_print_only_settings():
+    from geoworkbench.domain.report_composition import (
+        ReportHeaderFields, ReportPageOrientation, ReportPrintOrder,
+    )
+
+    session, _, report = _context()
+    composition = replace(
+        session.report_compositions["data"],
+        header_en=ReportHeaderFields(report_profile="opus", document_number="foreign-profile"),
+    )
+    session.report_compositions["data"] = composition
+    review = _review(session, report, interval_ids=(), annotation_ids=(), point_requests=())
+    approval = confirm_presentation_content(session, report, review)
+    scope = review.data.document_scope
+    assert scope.report_profile == "standard"
+    assert scope.identity.project_name == report.project_name
+    assert scope.identity.well_name == report.well_name
+    assert scope.identity.document_number == ""
+    assert "foreign-profile" not in repr(review.data)
+    session.report_compositions["data"] = replace(
+        composition, orientation=ReportPageOrientation.LANDSCAPE,
+        print_order=ReportPrintOrder.LAST_TO_FIRST, target_depth_per_page=500.,
+    )
+    assert _handoff(session, report, approval) is review.data
+
 def test_empty_selection_and_only_points_are_supported():
     session, _, report = _context()
     empty = _review(session, report, interval_ids=(), annotation_ids=(), point_requests=())
@@ -304,3 +419,108 @@ def test_authored_review_preserves_the_report_analysis_scope():
     assert interval.bottom_depth == pytest.approx(102.)
     assert session.current_well is not None
     assert session.current_well.interpretations["authored"].intervals[0].top_depth == 101.
+
+
+def test_shared_page_map_keeps_links_and_continuations_for_both_formats():
+    from geoworkbench.services.interpretation_presentation_page_map import (
+        PresentationCardPagination, build_presentation_page_map,
+    )
+
+    maps = []
+    for target in ("pptx", "interactive_pdf"):
+        session, _, report = _context()
+        review = _review(session, report, target=target)
+        data = _handoff(session, report, confirm_presentation_content(session, report, review))
+        specs = tuple(
+            PresentationCardPagination(obj.object_id, count)
+            for obj, count in zip(data.objects, (2, 1, 3, 1, 2), strict=True)
+        )
+        page_map = build_presentation_page_map(
+            data, overview_rows_per_page=2, card_paginations=specs,
+        )
+        maps.append(page_map)
+        pages = page_map.pages
+        assert [p.index for p in pages] == list(range(13))
+        assert [p.page_number for p in pages] == list(range(1, 14))
+        assert pages[0].kind == "title"
+        assert pages[1].object_ids == ("manual:0", "candidate:0")
+        assert pages[2].object_ids == ("annotation:span", "annotation:point")
+        assert pages[3].object_ids == ("annotation:gap",)
+        assert all(p.kind == "overview" for p in pages[1:4])
+        assert [n.first_card_index for n in page_map.navigation] == [4, 6, 7, 10, 11]
+        assert [n.overview_index for n in page_map.navigation] == [1, 1, 2, 2, 3]
+        assert [n.overview_row for n in page_map.navigation] == [0, 1, 0, 1, 0]
+        for nav in page_map.navigation:
+            assert pages[nav.overview_index].object_ids[nav.overview_row] == nav.object_id
+            for part, card in enumerate(
+                pages[nav.first_card_index:nav.first_card_index + nav.card_page_count], start=1,
+            ):
+                assert card.kind == "card" and card.object_ids == (nav.object_id,)
+                assert card.return_overview_index == nav.overview_index
+                assert (card.card_part, card.card_parts) == (part, nav.card_page_count)
+        assert [n.object_id for n in page_map.navigation] == [obj.object_id for obj in data.objects]
+        assert not session.dirty
+    assert maps[0] == maps[1]
+
+
+@pytest.mark.parametrize("only_points", (False, True))
+def test_shared_page_map_zero_objects_or_only_points(only_points):
+    from geoworkbench.services.interpretation_presentation_page_map import (
+        PresentationCardPagination, build_presentation_page_map,
+    )
+
+    session, _, report = _context()
+    review = _review(
+        session, report, interval_ids=(),
+        annotation_ids=("point", "symbol") if only_points else (), point_requests=(),
+    )
+    data = _handoff(session, report, confirm_presentation_content(session, report, review))
+    specs = tuple(PresentationCardPagination(obj.object_id, 1) for obj in data.objects)
+    result = build_presentation_page_map(
+        data, overview_rows_per_page=1, card_paginations=specs,
+    )
+    if only_points:
+        # Coincident point/symbol retain independent rows, cards and links.
+        assert [p.kind for p in result.pages] == ["title", "overview", "overview", "card", "card"]
+        assert [n.object_id for n in result.navigation] == ["annotation:point", "annotation:symbol"]
+        assert [p.return_overview_index for p in result.pages[3:]] == [1, 2]
+    else:
+        assert [p.kind for p in result.pages] == ["title", "overview"]
+        assert result.pages[1].object_ids == () and result.navigation == ()
+
+
+def test_shared_page_map_rejects_incomplete_reordered_duplicate_and_overlimit_pagination():
+    from geoworkbench.services.interpretation_presentation_page_map import (
+        MAX_PRESENTATION_PAGES, PresentationCardPagination, build_presentation_page_map,
+    )
+
+    session, _, report = _context()
+    review = _review(session, report)
+    data = _handoff(session, report, confirm_presentation_content(session, report, review))
+    specs = tuple(PresentationCardPagination(obj.object_id, 1) for obj in data.objects)
+    for invalid in (
+        specs[:-1], (*specs[1:], specs[0]), (specs[0], *specs[:-1]),
+        (replace(specs[0], page_count=0), *specs[1:]),
+        (replace(specs[0], page_count=True), *specs[1:]),
+        (replace(specs[0], page_count=MAX_PRESENTATION_PAGES), *specs[1:]),
+    ):
+        with pytest.raises(ValueError):
+            build_presentation_page_map(data, overview_rows_per_page=2, card_paginations=invalid)
+    for capacity in (0, True, MAX_PRESENTATION_PAGES + 1):
+        with pytest.raises(ValueError):
+            build_presentation_page_map(data, overview_rows_per_page=capacity, card_paginations=specs)
+    for limit in (1, 8, MAX_PRESENTATION_PAGES + 1):
+        with pytest.raises(ValueError):
+            build_presentation_page_map(
+                data, overview_rows_per_page=2, card_paginations=specs, page_limit=limit,
+            )
+    duplicate = replace(data, objects=(data.objects[0], *data.objects[:-1]))
+    with pytest.raises(ValueError, match="Ambiguous"):
+        build_presentation_page_map(
+            duplicate, overview_rows_per_page=2, card_paginations=(specs[0], *specs[:-1]),
+        )
+    # Exactly at the bound succeeds without truncation.
+    exact = build_presentation_page_map(
+        data, overview_rows_per_page=2, card_paginations=specs, page_limit=9,
+    )
+    assert len(exact.pages) == 9
