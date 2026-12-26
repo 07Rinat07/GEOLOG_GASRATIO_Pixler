@@ -8,19 +8,37 @@ alignment, source freshness and explicit export consent remain caller duties.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, replace
 from math import isfinite
 from numbers import Integral, Real
 from typing import Literal
 
 from geoworkbench.domain.depth_interval import DepthInterval
+from geoworkbench.domain.models import Well
 from geoworkbench.services.fluid_phase_contract import (
     FluidPhaseContract,
     fluid_phase_from_hypothesis,
 )
 from geoworkbench.services.hydrocarbon_interpretation_legacy import (
     HydrocarbonInterpretationReport,
+    project_manual_interpretation_interval_sources,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class PresentationAuthoredOrigin:
+    """Live raw authored record at review, not historical axis provenance.
+
+    The original bounds are kept apart from the report's clipped coordinates.
+    The record has no historical axis ID, and must not be treated as proof
+    of alignment or used to draw on a different axis by numerical equality.
+    """
+
+    interpretation_id: str
+    interval_id: str
+    top_depth: float
+    bottom_depth: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +56,7 @@ class PresentationReportInterval:
     phase: FluidPhaseContract | None = None
     sample_count: int | None = None
     max_robust_z: float | None = None
+    authored_origin: PresentationAuthoredOrigin | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,3 +201,51 @@ def select_presentation_intervals(
     if any(identifier not in available for identifier in selected_ids):
         raise ValueError("Selected report interval is unavailable")
     return tuple(available[identifier] for identifier in selected_ids)
+
+
+def bind_presentation_authored_origins(
+    well: Well | None,
+    report: HydrocarbonInterpretationReport,
+    selected: tuple[PresentationReportInterval, ...],
+) -> tuple[PresentationReportInterval, ...]:
+    """Bind selected rows to their live unscoped identity and bounds.
+
+    Preserve report-local IDs and clipped plotting coordinates. Matching
+    projected rows alone is insufficient: clipping can hide edits and distinct
+    original records can have identical projected coordinates and text.
+    """
+    if not any(row.source == "authored_interval" for row in selected):
+        return selected
+    if well is None:
+        raise ValueError("Authored interpretation intervals changed; refresh the report")
+    sources = project_manual_interpretation_interval_sources(
+        well, analysis_interval=report.analysis_depth_interval,
+    )
+    if tuple(row for _, _, row in sources) != report.manual_intervals:
+        raise ValueError("Authored interpretation intervals changed; refresh the report")
+    identities = tuple((group.interpretation_id, item.interval_id) for group, item, _ in sources)
+    # A duplicate outside the report scope still makes a live source ID ambiguous.
+    identity_counts = Counter(
+        (group.interpretation_id, item.interval_id)
+        for group in well.interpretations.values()
+        for item in group.intervals
+        if isinstance(group.interpretation_id, str) and isinstance(item.interval_id, str)
+    )
+    result = []
+    for row in selected:
+        if row.source != "authored_interval":
+            result.append(row)
+            continue
+        index = int(row.object_id.removeprefix("manual:"))
+        group, item, _ = sources[index]
+        identity = identities[index]
+        if (
+            any(not isinstance(value, str) or not value.strip() for value in identity)
+            or identity_counts[identity] != 1
+        ):
+            raise ValueError("Ambiguous authored presentation interval identity")
+        top, bottom = _bounds(item.top_depth, item.bottom_depth)
+        result.append(replace(row, authored_origin=PresentationAuthoredOrigin(
+            group.interpretation_id, item.interval_id, top, bottom,
+        )))
+    return tuple(result)
