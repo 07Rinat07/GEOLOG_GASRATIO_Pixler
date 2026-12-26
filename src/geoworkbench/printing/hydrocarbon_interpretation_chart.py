@@ -11,7 +11,9 @@ from geoworkbench.printing.gas_context_track import (
     context_segments, context_track_heading_height, context_legend_rows, context_legend_height, paint_context_track, paint_context_legend,
 )
 
+from dataclasses import dataclass
 from html import escape
+from math import isfinite
 
 import numpy as np
 from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QLineF, QPointF, QRectF, Qt
@@ -226,6 +228,63 @@ def hydrocarbon_interpretation_chart_data_uri(
 ) -> str:
     """Render available interpretation curves against depth as a PNG data URI."""
 
+    return render_hydrocarbon_interpretation_chart(
+        report, dataset, language, geology=geology,
+        geology_track_settings=geology_track_settings, depth_range=depth_range,
+        legend_mode=legend_mode, annotations=annotations, chart_panels=chart_panels,
+    ).data_uri
+
+
+@dataclass(frozen=True, slots=True)
+class InterpretationChartPlotGeometry:
+    """Actual plot bounds in original PNG pixels, not an axis/source approval."""
+
+    image_width: int
+    image_height: int
+    plot_left: float
+    plot_top: float
+    plot_right: float
+    plot_bottom: float
+    top_depth: float
+    bottom_depth: float
+    depth_unit: str
+
+    def depth_y(self, depth: float) -> float | None:
+        """Map a depth inside the painted range; never extrapolate or clamp."""
+        if not isfinite(depth) or not self.top_depth <= depth <= self.bottom_depth:
+            return None
+        return _depth_y(
+            depth, self.top_depth, self.bottom_depth, self.plot_top,
+            self.plot_bottom - self.plot_top,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RenderedInterpretationChart:
+    data_uri: str
+    geometry: InterpretationChartPlotGeometry | None
+
+
+def render_hydrocarbon_interpretation_chart(
+    report: HydrocarbonInterpretationReport,
+    dataset: Dataset,
+    language: AppLanguage = AppLanguage.RU,
+    *,
+    geology: InterpretationGeologySnapshot | None = None,
+    geology_track_settings: InterpretationGeologyTrackSettings = (
+        DEFAULT_INTERPRETATION_GEOLOGY_TRACK_SETTINGS
+    ),
+    depth_range: ReportDepthRange | None = None,
+    legend_mode: ReportLegendMode = ReportLegendMode.FULL,
+    annotations: tuple[ReportAnnotationRecord, ...] = (),
+    chart_panels: ReportChartPanelSettings = DEFAULT_REPORT_CHART_PANELS,
+) -> RenderedInterpretationChart:
+    """Return the original PNG with geometry captured from the same render.
+
+    The consumer must separately validate the report/source axis and its
+    permissions before using the geometry to place interactive marks.
+    """
+
     interval = getattr(report, "analysis_depth_interval", None)
     depth_range = interval or depth_range
     dataset = scope_dataset(dataset, interval)
@@ -233,13 +292,13 @@ def hydrocarbon_interpretation_chart_data_uri(
     depth = np.asarray(dataset.depth, dtype=np.float64)
     finite_depth = np.isfinite(depth)
     if depth.ndim != 1 or np.count_nonzero(finite_depth) < 2:
-        return ""
+        return RenderedInterpretationChart("", None)
 
     panels = _panel_curves(report, dataset, **chart_panel_render_options(chart_panels))
     panels = tuple((panel, curves) for panel, curves in panels if curves)
     display_hints = report_curve_label_hints(report)
     if not panels:
-        return ""
+        return RenderedInterpretationChart("", None)
 
     legend_device = QImage(1, 1, QImage.Format.Format_ARGB32_Premultiplied)
     depth_min = float(np.nanmin(depth[finite_depth]))
@@ -247,6 +306,7 @@ def hydrocarbon_interpretation_chart_data_uri(
     if depth_range is not None:
         depth_min = depth_range.top_depth
         depth_max = depth_range.bottom_depth
+    has_real_depth_span = depth_max > depth_min
     if depth_max <= depth_min:
         depth_max = depth_min + 1.0
     context = context_segments(getattr(report, "gas_context_events", ()), depth_min, depth_max)
@@ -482,10 +542,19 @@ def hydrocarbon_interpretation_chart_data_uri(
     payload = QByteArray()
     buffer = QBuffer(payload)
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-    image.save(buffer, "PNG")  # type: ignore[call-overload]
-    return "data:image/png;base64," + bytes(payload.toBase64().data()).decode(
+    saved = image.save(buffer, "PNG")  # type: ignore[call-overload]
+    data_uri = "data:image/png;base64," + bytes(payload.toBase64().data()).decode(
         "ascii"
     )
+    geometry = (
+        InterpretationChartPlotGeometry(
+            image.width(), image.height(), left_depth_rect.left(), plot_top,
+            right_depth_rect.right(), plot_bottom, depth_min, depth_max,
+            report.depth_unit,
+        )
+        if saved and has_real_depth_span else None
+    )
+    return RenderedInterpretationChart(data_uri, geometry)
 
 
 def _paint_preview_text(
@@ -1329,6 +1398,9 @@ def _labels(language: AppLanguage) -> dict[str, str]:
 
 
 __all__ = [
+    "InterpretationChartPlotGeometry",
+    "RenderedInterpretationChart",
+    "render_hydrocarbon_interpretation_chart",
     "hydrocarbon_interpretation_chart_data_uri",
     "hydrocarbon_interpretation_html_with_chart",
 ]
