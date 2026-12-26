@@ -1,13 +1,12 @@
+from raster_test_utils import png_rgb
 from base64 import b64decode
 from copy import deepcopy
 from dataclasses import replace
-from io import BytesIO
 from pathlib import Path
 from unicodedata import normalize
 
 import fitz
 import numpy as np
-from PIL import Image
 import pytest
 from PySide6.QtGui import QPdfWriter
 
@@ -128,7 +127,7 @@ def test_ramp_chart_neutral_palette_keeps_all_five_component_lines(
     report = ramp.build_gas_mixture_ramp_report(_session())
     before = deepcopy(report)
     uri = ramp._chart_data_uri(report, language)
-    pixels = np.asarray(Image.open(BytesIO(b64decode(uri.split(',', 1)[1]))).convert('RGB'))
+    pixels = png_rgb(b64decode(uri.split(',', 1)[1]))
     assert pixels.shape == (650, 1500, 3)
     for colour in (profile.palette.page, profile.palette.text, profile.palette.text_secondary):
         rgb = tuple(int(colour[index:index + 2], 16) for index in (1, 3, 5))
