@@ -260,3 +260,149 @@ def test_full_pdf_places_method_key_before_geology_chart_pages(qapp, tmp_path):
         )
     for name, values in original.items():
         np.testing.assert_array_equal(values, dataset.curves[name].values)
+
+
+@pytest.mark.parametrize("language", list(AppLanguage))
+@pytest.mark.parametrize("legend_mode", ["full", "compact", "hide"])
+def test_preview_geometry_captures_actual_plot_and_png(
+    qapp, monkeypatch, language, legend_mode,
+):
+    from base64 import b64decode
+
+    from geoworkbench.domain.gas_context_events import GasContextEvent, GasContextEventType
+    from geoworkbench.domain.report_composition import ReportLegendMode
+    from geoworkbench.printing import hydrocarbon_interpretation_chart as preview
+    from geoworkbench.printing.hydrocarbon_interpretation_report_range import ReportDepthRange
+
+    dataset = _dataset()
+    report = _report()
+    report.gas_context_events = (
+        GasContextEvent("a", GasContextEventType.CONNECTION_GAS, 1040.0, 1060.0),
+    )
+    axes = {}
+    panels = []
+    draw_axis = preview._draw_depth_axis
+    draw_panel = preview._draw_panel
+
+    def observe_axis(painter, rect, top, bottom, unit, *, side, language):
+        axes[side] = (QRectF(rect), top, bottom, unit)
+        return draw_axis(painter, rect, top, bottom, unit, side=side, language=language)
+
+    def observe_panel(painter, rect, *args, **kwargs):
+        panels.append(QRectF(rect))
+        return draw_panel(painter, rect, *args, **kwargs)
+
+    monkeypatch.setattr(preview, "_draw_depth_axis", observe_axis)
+    monkeypatch.setattr(preview, "_draw_panel", observe_panel)
+    kwargs = dict(
+        geology=_geology(), depth_range=ReportDepthRange(1030.25, 1320.75),
+        legend_mode=ReportLegendMode(legend_mode),
+    )
+    result = preview.render_hydrocarbon_interpretation_chart(
+        report, dataset, language, **kwargs,
+    )
+    geometry = result.geometry
+    assert geometry is not None
+    left, top, bottom, unit = axes["left"]
+    right = axes["right"][0]
+    assert (geometry.plot_left, geometry.plot_top) == (left.left(), left.top())
+    assert (geometry.plot_right, geometry.plot_bottom) == (right.right(), right.bottom())
+    assert (geometry.top_depth, geometry.bottom_depth, geometry.depth_unit) == (top, bottom, unit)
+    assert geometry.depth_y(top) == left.top()
+    assert geometry.depth_y(bottom) == left.bottom()
+    assert geometry.depth_y((top + bottom) / 2) == pytest.approx(left.center().y())
+    for value in (top - 0.01, bottom + 0.01, float("nan"), float("inf")):
+        assert geometry.depth_y(value) is None
+    assert panels
+    assert all(
+        rect.top() == geometry.plot_top and rect.bottom() == geometry.plot_bottom
+        for rect in panels
+    )
+    png = QImage.fromData(b64decode(result.data_uri.split(",", 1)[1]))
+    assert not png.isNull()
+    assert (geometry.image_width, geometry.image_height) == (png.width(), png.height())
+    assert (0 < geometry.plot_top < geometry.plot_bottom < geometry.image_height)
+    # The legacy call still returns identical image bytes, no annotation or UI change.
+    assert result.data_uri == preview.hydrocarbon_interpretation_chart_data_uri(
+        report, dataset, language, **kwargs,
+    )
+
+
+def test_preview_geometry_not_available_for_empty_or_artificial_range(qapp):
+    from geoworkbench.domain.report_composition import ReportChartPanel, ReportChartPanelSettings
+    from geoworkbench.printing import hydrocarbon_interpretation_chart as preview
+    from geoworkbench.printing.hydrocarbon_interpretation_report_range import ReportDepthRange
+
+    dataset, report = _dataset(), _report()
+    empty = preview.render_hydrocarbon_interpretation_chart(
+        report, dataset, chart_panels=ReportChartPanelSettings(
+            hidden=tuple(ReportChartPanel),
+        ),
+    )
+    assert empty.data_uri == "" and empty.geometry is None
+    artificial = preview.render_hydrocarbon_interpretation_chart(
+        report, dataset, depth_range=ReportDepthRange(1100.0, 1100.0),
+    )
+    # Preserve existing static preview fallback, but do not expose a fabricated span.
+    assert artificial.data_uri.startswith("data:image/png;base64,")
+    assert artificial.geometry is None
+
+
+def test_preview_geometry_uses_report_range_instead_of_display_override(qapp):
+    from geoworkbench.domain.depth_interval import DepthInterval
+    from geoworkbench.printing import hydrocarbon_interpretation_chart as preview
+
+    dataset, report = _dataset(), _report()
+    report.analysis_depth_interval = DepthInterval(1040.25, 1160.75)
+    result = preview.render_hydrocarbon_interpretation_chart(
+        report, dataset, depth_range=DepthInterval(1000.0, 1350.0),
+    )
+    assert result.geometry is not None
+    assert (result.geometry.top_depth, result.geometry.bottom_depth) == (1040.25, 1160.75)
+    assert result.geometry.depth_y(1040.0) is None
+    assert result.geometry.depth_y(1040.25) == result.geometry.plot_top
+    assert result.geometry.depth_y(1160.75) == result.geometry.plot_bottom
+
+
+@pytest.mark.parametrize("language", list(AppLanguage))
+def test_preview_legend_modes_shift_plot_by_actual_legend_height(qapp, monkeypatch, language):
+    from geoworkbench.domain.report_composition import ReportLegendMode
+    from geoworkbench.printing import hydrocarbon_interpretation_chart as preview
+
+    dataset, report, geology = _dataset(), _report(), _geology()
+    drawn = []
+    paint = preview.paint_geology_legend
+
+    def observe_legend(painter, rect, legend, language, *, compact=False):
+        drawn.append((QRectF(rect), legend.items, compact))
+        return paint(painter, rect, legend, language, compact=compact)
+
+    monkeypatch.setattr(preview, "paint_geology_legend", observe_legend)
+    full = preview.render_hydrocarbon_interpretation_chart(
+        report, dataset, language, geology=geology, legend_mode=ReportLegendMode.FULL,
+    )
+    compact = preview.render_hydrocarbon_interpretation_chart(
+        report, dataset, language, geology=geology, legend_mode=ReportLegendMode.COMPACT,
+    )
+    hidden = preview.render_hydrocarbon_interpretation_chart(
+        report, dataset, language, geology=geology, legend_mode=ReportLegendMode.HIDE,
+    )
+    assert full.geometry is not None and compact.geometry is not None and hidden.geometry is not None
+    # Hidden mode must not invoke the painter; compact retains the same entries.
+    assert len(drawn) == 2
+    full_rect, full_entries, full_flag = drawn[0]
+    compact_rect, compact_entries, compact_flag = drawn[1]
+    assert full_flag is False and compact_flag is True
+    assert full_entries and compact_entries == full_entries
+    assert full_rect.height() > compact_rect.height() > 0
+    assert full.geometry.plot_top - hidden.geometry.plot_top == pytest.approx(full_rect.height())
+    assert compact.geometry.plot_top - hidden.geometry.plot_top == pytest.approx(compact_rect.height())
+    assert full_rect.bottom() < full.geometry.plot_top
+    assert compact_rect.bottom() < compact.geometry.plot_top
+    # Layout differences move the whole plot, not the depth transform's scale.
+    assert full.geometry.plot_bottom - full.geometry.plot_top == pytest.approx(
+        hidden.geometry.plot_bottom - hidden.geometry.plot_top
+    )
+    assert compact.geometry.plot_bottom - compact.geometry.plot_top == pytest.approx(
+        hidden.geometry.plot_bottom - hidden.geometry.plot_top
+    )

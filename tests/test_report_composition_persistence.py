@@ -700,8 +700,14 @@ def test_pdf_export_passport_includes_layout_profile() -> None:
 
 
 def test_preview_chart_uses_legend_mode_for_geology_legend_geometry() -> None:
-    source = inspect.getsource(interpretation_chart.hydrocarbon_interpretation_chart_data_uri)
+    # The PNG-only entry point delegates to the shared renderer. Keep the
+    # existing legend-layout contract on the actual implementation, and ensure
+    # the legacy entry point forwards the selected mode to it.
+    source = inspect.getsource(interpretation_chart.render_hydrocarbon_interpretation_chart)
+    wrapper = inspect.getsource(interpretation_chart.hydrocarbon_interpretation_chart_data_uri)
 
+    assert "render_hydrocarbon_interpretation_chart(" in wrapper
+    assert "legend_mode=legend_mode" in wrapper
     assert "legend_mode is ReportLegendMode.HIDE" in source
     assert "legend_mode is ReportLegendMode.COMPACT" in source
     assert "compact=legend_compact" in source

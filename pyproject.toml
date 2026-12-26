@@ -17,8 +17,8 @@ dependencies = [
   "pyqtgraph>=0.13.7",
   "lasio>=0.31",
   "openpyxl>=3.1",
-  "Pillow>=13.0,<14",
   "PyMuPDF>=1.28,<2",
+  "tifffile>=2026.3.3,<2026.12",
   "defusedxml>=0.7.1,<1",
   "tzdata>=2024.1",
   "websockets>=16,<17",
@@ -36,8 +36,7 @@ dev = [
   "types-defusedxml>=0.7.0,<1",
   "build>=1.2",
   "setuptools>=69",
-  "wheel>=0.43",
-  "Pillow>=13.0,<14"
+  "wheel>=0.43"
 ]
 security = [
   "pip-audit>=2.10,<3",
@@ -80,5 +79,5 @@ target-version = "py311"
 select = ["E4", "E7", "E9", "F"]
 
 [[tool.mypy.overrides]]
-module = ["lasio", "pyqtgraph", "fitz", "PIL", "PIL.*"]
+module = ["lasio", "pyqtgraph", "fitz"]
 ignore_missing_imports = true
