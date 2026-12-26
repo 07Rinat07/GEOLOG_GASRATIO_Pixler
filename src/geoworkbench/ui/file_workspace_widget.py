@@ -7,12 +7,12 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QVBoxLayout, QW
 
 from geoworkbench.ui.navigation_organization import schedule_navigation_organization
 
-_INSTALL_COMMAND = 'python -m pip install --upgrade "PyMuPDF>=1.28,<2" "Pillow>=12.3,<13"'
+_INSTALL_COMMAND = 'python -m pip install --upgrade "PyMuPDF>=1.28,<2" "tifffile>=2026.3.3,<2026.12"'
 
 
 def _is_optional_dependency_error(error: ModuleNotFoundError) -> bool:
     name = error.name or ""
-    return name == "pymupdf" or name == "fitz" or name == "PIL" or name.startswith("PIL.")
+    return name in {"pymupdf", "fitz", "tifffile"}
 
 
 class FileWorkspaceWidget(QWidget):
@@ -109,7 +109,7 @@ class FileWorkspaceWidget(QWidget):
     def _text(self, key: str) -> str:
         texts = {
             "ru": {
-                "title": "Компоненты PDF и изображений не установлены",
+                "title": "Компонент PDF или TIFF не установлен",
                 "message": (
                     "Основное приложение продолжает работать. Для окна «Файлы / PDF / "
                     "Калькулятор» отсутствует модуль {module}. Выполните команду в активном "
@@ -119,7 +119,7 @@ class FileWorkspaceWidget(QWidget):
                 "note": "После установки перезапустите приложение.",
             },
             "kk": {
-                "title": "PDF және кескін компоненттері орнатылмаған",
+                "title": "PDF немесе TIFF компоненті орнатылмаған",
                 "message": (
                     "Негізгі қолданба жұмысын жалғастырады. «Файлдар / PDF / Калькулятор» "
                     "терезесіне {module} модулі жетіспейді. Белсенді виртуалды ортада пәрменді "
@@ -129,7 +129,7 @@ class FileWorkspaceWidget(QWidget):
                 "note": "Орнатудан кейін қолданбаны қайта іске қосыңыз.",
             },
             "en": {
-                "title": "PDF and image components are not installed",
+                "title": "A PDF or TIFF component is not installed",
                 "message": (
                     "The main application remains available. The Files / PDF / Calculator "
                     "window is missing module {module}. Run this command in the active virtual "

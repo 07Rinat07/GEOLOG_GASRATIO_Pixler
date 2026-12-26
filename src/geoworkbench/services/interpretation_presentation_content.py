@@ -2,8 +2,10 @@
 
 The operator must see this exact content and explicitly confirm the target.
 The payload contains only selected interval/annotation objects and requested
-exact-row measurements. For selected gas candidates it also checks their pre-calculation source.
-It does not establish historical geological alignment, document identity or chart authorization.
+exact-row measurements and effective document presentation settings. For selected
+gas candidates it also checks their pre-calculation source.
+It does not establish historical geological alignment, document identity authenticity
+or chart authorization.
 It is not a complete writer snapshot.
 """
 from __future__ import annotations
@@ -30,6 +32,10 @@ from geoworkbench.services.interpretation_presentation_annotations import (
 from geoworkbench.services.interpretation_presentation_candidate_source import (
     PresentationCandidateReport,
     validate_presentation_candidate_report,
+)
+from geoworkbench.services.interpretation_presentation_document_scope import (
+    PresentationDocumentScope,
+    project_presentation_document_scope,
 )
 from geoworkbench.services.interpretation_presentation_intervals import (
     PresentationReportInterval,
@@ -76,6 +82,7 @@ class PresentationContentData:
     depth_range: DepthInterval
     language: str
     objects: tuple[PresentationReportInterval | PresentationAnnotationCard, ...]
+    document_scope: PresentationDocumentScope
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -138,6 +145,7 @@ def _project_content(
 ) -> PresentationContentData:
     validate_presentation_annotation_review(session, report, annotation_review)
     selection = annotation_review.selection
+    document_scope = project_presentation_document_scope(session, report, selection.language)
     catalog = build_presentation_interval_catalog(report, selection.depth_range)
     intervals = select_presentation_intervals(catalog, interval_ids)
     has_authored_intervals = any(interval.source == "authored_interval" for interval in intervals)
@@ -167,10 +175,13 @@ def _project_content(
         raise ValueError("Ambiguous presentation object ID")
     if has_candidates:
         validate_presentation_candidate_report(session, report, candidate_report)
+    if project_presentation_document_scope(session, report, selection.language) != document_scope:
+        raise ValueError("Reviewed presentation content changed")
     return PresentationContentData(
         annotation_review.target, source.depth.well_id, source.depth.dataset_id,
         source.depth.axis_id, source.depth.axis_type, source.depth.depth_unit,
         report.generated_at, selection.depth_range, selection.language, tuple(objects),
+        document_scope,
     )
 
 
