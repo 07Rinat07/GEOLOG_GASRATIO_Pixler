@@ -1,12 +1,11 @@
 import base64
+from raster_test_utils import png_size
 from copy import deepcopy
 from dataclasses import replace
-from io import BytesIO
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from PIL import Image
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QFontMetricsF, QImage, QPainter
 
@@ -117,8 +116,8 @@ def test_production_fluid_legend_after_reopen_preserves_data(qapp, tmp_path, mon
 
     monkeypatch.setattr(chart, "_paint_preview_text", capture)
     uri = chart.hydrocarbon_interpretation_chart_data_uri(report, dataset, language)
-    with Image.open(BytesIO(base64.b64decode(uri.split(",", 1)[1]))) as image:
-        assert image.width == 2000 and image.height >= 1280
+    width, height = png_size(base64.b64decode(uri.split(",", 1)[1]))
+    assert width == 2000 and height >= 1280
     assert calls == [(text, visual.typography.caption_pt, visual.palette.text) for text in expected]
     assert report.candidates == before.candidates
     assert report.gas_context_events == before.gas_context_events
