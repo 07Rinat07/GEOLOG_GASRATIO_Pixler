@@ -9,7 +9,7 @@ from html import escape
 import numpy as np
 
 from geoworkbench.domain.gas_context_events import GasContextEvent
-from geoworkbench.domain.models import CuttingsSample, Dataset, Well
+from geoworkbench.domain.models import CuttingsSample, Dataset, InterpretationInterval, Well, WellInterpretation
 from geoworkbench.project.session import ProjectSession
 from geoworkbench.services.gas_ratio_interpretation import (
     PixlerAssessment,
@@ -266,11 +266,11 @@ _CONTEXT_CURVES = (
 _FLUID_CHARACTER_Z_THRESHOLD = 2.0
 
 
-def project_manual_interpretation_intervals(
+def project_manual_interpretation_interval_sources(
     well: Well, *, analysis_interval: DepthInterval | None = None,
-) -> tuple[ManualInterpretationInterval, ...]:
-    """Project the authored rows, matching the report's scope and ordering."""
-    result: list[ManualInterpretationInterval] = []
+) -> tuple[tuple[WellInterpretation, InterpretationInterval, ManualInterpretationInterval], ...]:
+    """Pair ordinary report rows with their original live records in report order."""
+    result: list[tuple[WellInterpretation, InterpretationInterval, ManualInterpretationInterval]] = []
     for interpretation in sorted(well.interpretations.values(), key=lambda item: item.name.casefold()):
         rows = []
         for interval in interpretation.intervals:
@@ -280,12 +280,24 @@ def project_manual_interpretation_intervals(
                     continue
                 top = max(top, analysis_interval.top_depth)
                 bottom = min(bottom, analysis_interval.bottom_depth)
-            rows.append(ManualInterpretationInterval(
+            rows.append((interpretation, interval, ManualInterpretationInterval(
                 interpretation.name, top, bottom, interval.interval_type,
                 interval.label, interval.comment or "",
-            ))
-        result.extend(sorted(rows, key=lambda row: (row.top_depth, row.bottom_depth, row.label.casefold())))
+            )))
+        result.extend(sorted(rows, key=lambda row: (
+            row[2].top_depth, row[2].bottom_depth, row[2].label.casefold(),
+        )))
     return tuple(result)
+
+
+def project_manual_interpretation_intervals(
+    well: Well, *, analysis_interval: DepthInterval | None = None,
+) -> tuple[ManualInterpretationInterval, ...]:
+    """Project the authored rows, matching the report's scope and ordering."""
+    return tuple(
+        row for _interpretation, _interval, row in
+        project_manual_interpretation_interval_sources(well, analysis_interval=analysis_interval)
+    )
 
 
 def build_hydrocarbon_interpretation_report(
