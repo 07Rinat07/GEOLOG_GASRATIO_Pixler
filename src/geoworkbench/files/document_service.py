@@ -2,11 +2,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from io import BytesIO
 from pathlib import Path
 
 import pymupdf as fitz
-from PIL import Image, ImageEnhance, ImageOps
+from PySide6.QtGui import QImage
+
+from geoworkbench.files.image_processing import (
+    RasterError, correct_raster, decode_png, encode_png, read_raster,
+    save_raster, scale_raster,
+)
 
 
 class DocumentError(RuntimeError):
@@ -45,7 +49,7 @@ class DocumentService:
         self.path: Path | None = None
         self.kind: DocumentKind | None = None
         self._pdf: fitz.Document | None = None
-        self._image: Image.Image | None = None
+        self._image: QImage | None = None
         self._image_format = "PNG"
         self.page_index = 0
         self.dirty = False
@@ -64,7 +68,7 @@ class DocumentService:
 
     @property
     def image_size(self) -> tuple[int, int] | None:
-        return None if self._image is None else self._image.size
+        return None if self._image is None else (self._image.width(), self._image.height())
 
     @property
     def can_undo(self) -> bool:
@@ -88,11 +92,8 @@ class DocumentService:
                     raise DocumentError("PDF защищён паролем")
                 self.kind = DocumentKind.PDF
             elif source.suffix.casefold() in _IMAGE_EXTENSIONS:
-                with Image.open(source) as image:
-                    image.seek(0)
-                    ImageOps.exif_transpose(image)
-                    self._image = ImageOps.exif_transpose(image).convert("RGBA")
-                    self._image_format = self._format_for_suffix(source.suffix)
+                self._image = read_raster(source)
+                self._image_format = self._format_for_suffix(source.suffix)
                 self.kind = DocumentKind.IMAGE
             else:
                 raise DocumentError("Поддерживаются PDF, JPEG, PNG, TIFF и BMP")
@@ -135,12 +136,14 @@ class DocumentService:
                 self._pdf.page_count,
             )
         if self.kind is DocumentKind.IMAGE and self._image is not None:
-            width = max(1, round(self._image.width * zoom))
-            height = max(1, round(self._image.height * zoom))
-            rendered = self._image.resize((width, height), Image.Resampling.LANCZOS)
-            buffer = BytesIO()
-            rendered.save(buffer, format="PNG")
-            return RenderedPage(buffer.getvalue(), width, height, zoom, 0, 1)
+            width = max(1, round(self._image.width() * zoom))
+            height = max(1, round(self._image.height() * zoom))
+            try:
+                rendered = scale_raster(self._image, width, height)
+                payload = encode_png(rendered)
+            except RasterError as exc:
+                raise DocumentError(str(exc)) from exc
+            return RenderedPage(payload, width, height, zoom, 0, 1)
         raise DocumentError("Документ не открыт")
 
     def set_page(self, page_index: int) -> None:
@@ -179,14 +182,9 @@ class DocumentService:
                 destination = destination.with_suffix(".png")
                 suffix = ".png"
             image_format = self._format_for_suffix(suffix)
-            image = self._image
-            if image_format in {"JPEG", "BMP"} and image.mode == "RGBA":
-                background = Image.new("RGB", image.size, "white")
-                background.paste(image, mask=image.getchannel("A"))
-                image = background
             try:
-                image.save(destination, format=image_format, quality=95)
-            except OSError as exc:
+                save_raster(self._image, destination, image_format)
+            except (OSError, RasterError) as exc:
                 raise DocumentError(f"Изображение не сохранено: {exc}") from exc
             self._image_format = image_format
         else:
@@ -277,21 +275,28 @@ class DocumentService:
             raise DocumentError("Размер изображения должен быть от 1 до 100000 пикселей")
         if width * height > 250_000_000:
             raise DocumentError("Изображение слишком большое")
+        try:
+            resized = scale_raster(image, width, height)
+        except RasterError as exc:
+            raise DocumentError(str(exc)) from exc
         self._begin_edit()
-        self._image = image.resize((width, height), Image.Resampling.LANCZOS)
+        self._image = resized
         self.dirty = True
 
     def crop_image(self, rect: tuple[int, int, int, int]) -> None:
         image = self._require_image()
         left, top, right, bottom = rect
-        left = max(0, min(image.width, left))
-        right = max(0, min(image.width, right))
-        top = max(0, min(image.height, top))
-        bottom = max(0, min(image.height, bottom))
+        left = max(0, min(image.width(), left))
+        right = max(0, min(image.width(), right))
+        top = max(0, min(image.height(), top))
+        bottom = max(0, min(image.height(), bottom))
         if right - left < 1 or bottom - top < 1:
             raise DocumentError("Выделите область обрезки")
+        cropped = image.copy(left, top, right - left, bottom - top)
+        if cropped.isNull():
+            raise DocumentError("Не удалось выделить память для изображения")
         self._begin_edit()
-        self._image = image.crop((left, top, right, bottom))
+        self._image = cropped
         self.dirty = True
 
     def correct_image(
@@ -308,23 +313,14 @@ class DocumentService:
         values = (brightness, contrast, color, sharpness)
         if any(not 0.0 <= value <= 4.0 for value in values):
             raise DocumentError("Коэффициенты коррекции должны быть от 0 до 4")
+        try:
+            result = correct_raster(
+                image, brightness=brightness, contrast=contrast, color=color,
+                sharpness=sharpness, grayscale=grayscale, autocontrast=autocontrast,
+            )
+        except RasterError as exc:
+            raise DocumentError(str(exc)) from exc
         self._begin_edit()
-        result = image
-        if autocontrast:
-            alpha = result.getchannel("A") if result.mode == "RGBA" else None
-            rgb = ImageOps.autocontrast(result.convert("RGB"))
-            result = rgb.convert("RGBA")
-            if alpha is not None:
-                result.putalpha(alpha)
-        if grayscale:
-            alpha = result.getchannel("A") if result.mode == "RGBA" else None
-            result = ImageOps.grayscale(result).convert("RGBA")
-            if alpha is not None:
-                result.putalpha(alpha)
-        result = ImageEnhance.Brightness(result).enhance(brightness)
-        result = ImageEnhance.Contrast(result).enhance(contrast)
-        result = ImageEnhance.Color(result).enhance(color)
-        result = ImageEnhance.Sharpness(result).enhance(sharpness)
         self._image = result
         self.dirty = True
 
@@ -342,9 +338,11 @@ class DocumentService:
                 self.page_index,
             )
         if self.kind is DocumentKind.IMAGE and self._image is not None:
-            buffer = BytesIO()
-            self._image.save(buffer, format="PNG")
-            return _Snapshot(DocumentKind.IMAGE, buffer.getvalue(), 0)
+            try:
+                payload = encode_png(self._image)
+            except RasterError as exc:
+                raise DocumentError(str(exc)) from exc
+            return _Snapshot(DocumentKind.IMAGE, payload, 0)
         raise DocumentError("Документ не открыт")
 
     def _restore(self, snapshot: _Snapshot) -> None:
@@ -356,8 +354,10 @@ class DocumentService:
             self._image = None
             self.page_index = min(snapshot.page_index, max(0, self._pdf.page_count - 1))
         else:
-            with Image.open(BytesIO(snapshot.payload)) as image:
-                self._image = image.convert("RGBA")
+            try:
+                self._image = decode_png(snapshot.payload)
+            except RasterError as exc:
+                raise DocumentError(str(exc)) from exc
             self._pdf = None
             self.page_index = 0
         self.kind = snapshot.kind
@@ -368,7 +368,7 @@ class DocumentService:
             raise DocumentError("Операция доступна только для PDF")
         return self._pdf.load_page(self.page_index)
 
-    def _require_image(self) -> Image.Image:
+    def _require_image(self) -> QImage:
         if self.kind is not DocumentKind.IMAGE or self._image is None:
             raise DocumentError("Операция доступна только для изображения")
         return self._image

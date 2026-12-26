@@ -1,9 +1,8 @@
 from base64 import b64decode
+from raster_test_utils import png_size
 from dataclasses import replace
-from io import BytesIO
 
 import numpy as np
-from PIL import Image
 import pytest
 from PySide6.QtGui import QFontMetricsF, QPainter
 
@@ -54,7 +53,7 @@ def test_reference_png_profile_text_fits_complete_labels_and_empty_states(qapp, 
     monkeypatch.setattr(reference, "_text", capture_text)
     monkeypatch.setattr(reference, "QPainter", CapturePainter)
     uri = reference.ratio_reference_summary_uri(dataset, language)
-    assert Image.open(BytesIO(b64decode(uri.split(",", 1)[1]))).size == (1600, 1344)
+    assert png_size(b64decode(uri.split(",", 1)[1])) == (1600, 1344)
     assert drawn == [text for _, text, _ in requests]
     assert requests[0][2] == visual.typography.title_pt
     assert next(size for _, text, size in requests if text.startswith("Pixler")) == visual.typography.section_pt
