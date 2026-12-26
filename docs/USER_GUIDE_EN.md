@@ -150,7 +150,7 @@ Open **Tools → Files / PDF / Calculator**.
 3. Save under a new name while the source file is still required.
 4. Always check the units of calculator inputs.
 5. Do not use results produced from blank, negative, or physically impossible values.
-6. If PyMuPDF or Pillow is missing, the main application remains available and the window displays the installation command.
+6. If PyMuPDF or tifffile is missing, the main application remains available and the window displays the installation command.
 
 ## 5. Cuttings log and rock descriptions in Interpretation
 
