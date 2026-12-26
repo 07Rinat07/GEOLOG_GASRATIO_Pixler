@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import json
 import re
 import tomllib
@@ -20,7 +21,6 @@ EXPECTED_RUNTIME_PACKAGES = {
     "lasio",
     "numpy",
     "openpyxl",
-    "pillow",
     "pydantic",
     "pymupdf",
     "pyqtgraph",
@@ -28,6 +28,7 @@ EXPECTED_RUNTIME_PACKAGES = {
     "pyside6-addons",
     "pyside6-essentials",
     "shiboken6",
+    "tifffile",
     "typing-extensions",
     "typingx",
     "tzdata",
@@ -41,6 +42,21 @@ def _read(path: Path) -> str:
 
 def _normalized_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def test_vulnerable_pillow_is_not_shipped_or_used_by_tests() -> None:
+    project = tomllib.loads(_read(ROOT / "pyproject.toml"))["project"]
+    requirements = project["dependencies"] + [
+        item for extra in project["optional-dependencies"].values() for item in extra
+    ]
+    assert not any(re.match(r"(?i)^pillow\b", item) for item in requirements)
+    for folder in ("src", "tests", "tools", "scripts"):
+        for path in (ROOT / folder).rglob("*.py"):
+            for node in ast.walk(ast.parse(_read(path), filename=str(path))):
+                if isinstance(node, ast.Import):
+                    assert all(alias.name.split(".")[0] != "PIL" for alias in node.names), path
+                elif isinstance(node, ast.ImportFrom):
+                    assert (node.module or "").split(".")[0] != "PIL", path
 
 
 def test_security_dependencies_are_declared_separately() -> None:

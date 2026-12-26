@@ -1,10 +1,9 @@
+from raster_test_utils import png_rgb
 from base64 import b64decode
 from dataclasses import replace
-from io import BytesIO
 
 import fitz
 import numpy as np
-from PIL import Image
 import pytest
 
 from geoworkbench.printing import gas_ratio_reference as reference
@@ -34,7 +33,7 @@ def test_ratio_reference_png_uses_shared_neutral_palette_and_keeps_depth_colours
     dataset = _dataset()
     before = {name: curve.values.copy() for name, curve in dataset.curves.items()}
     uri = reference.ratio_reference_summary_uri(dataset, language)
-    pixels = np.asarray(Image.open(BytesIO(b64decode(uri.split(",", 1)[1]))).convert("RGB"))
+    pixels = png_rgb(b64decode(uri.split(",", 1)[1]))
     assert pixels.shape == (1344, 1600, 3)
     for colour in (visual.palette.page, visual.palette.text, visual.palette.border_strong, *reference._DEPTH_COLORS):
         assert np.count_nonzero(np.all(pixels == _rgb(colour), axis=2)) > 10

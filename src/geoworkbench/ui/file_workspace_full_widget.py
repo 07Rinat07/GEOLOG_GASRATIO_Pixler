@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from io import BytesIO
 from pathlib import Path
 from typing import Callable
 
@@ -650,10 +649,8 @@ class FileWorkspaceWidget(QWidget):
     def _refresh_logo(self) -> None:
         try:
             image = self.logo_service.render(self._logo_design())
-            buffer = BytesIO()
-            image.save(buffer, format="PNG")
-            pixmap = QPixmap()
-            if not pixmap.loadFromData(buffer.getvalue()):
+            pixmap = QPixmap.fromImage(image)
+            if pixmap.isNull():
                 raise LogoDesignError("Не удалось создать предпросмотр")
             preview = pixmap.scaled(
                 self.logo_preview.size(),

@@ -1,9 +1,8 @@
 from base64 import b64decode
-from io import BytesIO
 
 import fitz
 import numpy as np
-from PIL import Image
+from raster_test_utils import png_gray
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPainter
@@ -52,7 +51,7 @@ def test_reference_depth_keys_remain_distinct_in_monochrome_png(qapp, monkeypatc
     monkeypatch.setattr(reference, "_depth_marker", capture_marker)
     monkeypatch.setattr(reference, "QPainter", CapturePainter)
     uri = reference.ratio_reference_summary_uri(dataset, language)
-    pixels = np.asarray(Image.open(BytesIO(b64decode(uri.split(",", 1)[1]))).convert("L"))
+    pixels = png_gray(b64decode(uri.split(",", 1)[1]))
     assert len(markers) == 48
     assert len(profiles) == 6
     assert len({pen.style() for pen, _ in profiles}) == 6

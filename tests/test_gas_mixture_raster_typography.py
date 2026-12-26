@@ -1,9 +1,8 @@
 from base64 import b64decode
+from raster_test_utils import png_size
 from copy import deepcopy
 from dataclasses import replace
-from io import BytesIO
 
-from PIL import Image
 import pytest
 from PySide6.QtGui import QFont, QFontMetricsF, QPainter
 
@@ -54,7 +53,7 @@ def test_ramp_raster_uses_profile_roles_and_fits_full_unicode_labels(qapp, monke
         uri = ramp._chart_data_uri(report, language)
     finally:
         qapp.setFont(old_ui_font)
-    assert Image.open(BytesIO(b64decode(uri.split(",", 1)[1]))).size == (1500, 650)
+    assert png_size(b64decode(uri.split(",", 1)[1])) == (1500, 650)
     typography = visual.typography
     assert [request[0] for request in requests] == (
         [typography.title_pt] + [typography.caption_pt] * 13

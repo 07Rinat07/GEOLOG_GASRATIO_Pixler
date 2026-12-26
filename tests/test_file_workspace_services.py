@@ -5,7 +5,8 @@ import zipfile
 
 import fitz
 import pytest
-from PIL import Image
+from PySide6.QtGui import QImage, QColor
+from raster_test_utils import png_size, png_rgba
 
 from geoworkbench.files.archive_service import ArchiveError, ArchiveFormat, ArchiveService
 from geoworkbench.files.datum import calculate_datum_elevations
@@ -94,7 +95,9 @@ def test_archive_service_blocks_zip_path_traversal(tmp_path: Path) -> None:
 
 def test_document_service_edits_and_saves_image(tmp_path: Path) -> None:
     source = tmp_path / "source.png"
-    Image.new("RGB", (40, 20), "white").save(source)
+    image = QImage(40, 20, QImage.Format.Format_RGB32)
+    image.fill(QColor("white"))
+    assert image.save(str(source))
     service = DocumentService()
 
     assert service.open(source) is DocumentKind.IMAGE
@@ -102,8 +105,7 @@ def test_document_service_edits_and_saves_image(tmp_path: Path) -> None:
     service.correct_image(brightness=0.8, contrast=1.2)
     target = service.save_as(tmp_path / "edited.png")
 
-    with Image.open(target) as image:
-        assert image.size == (80, 40)
+    assert png_size(target) == (80, 40)
 
 
 def test_pdf_tools_merge_split_and_export_docx(tmp_path: Path) -> None:
@@ -127,7 +129,7 @@ def test_pdf_tools_merge_split_and_export_docx(tmp_path: Path) -> None:
     assert "SECOND" in xml
 
 
-def test_logo_service_creates_transparent_png(tmp_path: Path) -> None:
+def test_logo_service_creates_transparent_png(tmp_path: Path, qapp) -> None:
     service = LogoService()
     design = LogoDesign(
         text="BPServices",
@@ -139,6 +141,6 @@ def test_logo_service_creates_transparent_png(tmp_path: Path) -> None:
     )
     target = service.save(design, tmp_path / "logo.png")
 
-    with Image.open(target) as image:
-        assert image.size == (600, 180)
-        assert image.mode == "RGBA"
+    assert png_size(target) == (600, 180)
+    alpha = png_rgba(target)[..., 3]
+    assert alpha.min() == 0 and alpha.max() == 255

@@ -267,7 +267,7 @@ _TOOLS = {
               невозможных входных данных.</li>
           <li>Переносите результат в проект только после независимой проверки.</li>
         </ol>
-        <p><b>Примечание:</b> отсутствие компонентов PyMuPDF или Pillow не должно
+        <p><b>Примечание:</b> отсутствие компонентов PyMuPDF или tifffile не должно
         блокировать основное приложение; окно покажет команду установки.</p>
     """,
     AppLanguage.KK: """
@@ -287,7 +287,7 @@ _TOOLS = {
           <li>Бос, теріс немесе физикалық мүмкін емес деректермен алынған нәтижені қолданбаңыз.</li>
           <li>Нәтижені жобаға тәуелсіз тексеруден кейін ғана енгізіңіз.</li>
         </ol>
-        <p><b>Ескерту:</b> PyMuPDF немесе Pillow компоненттері болмаса да негізгі
+        <p><b>Ескерту:</b> PyMuPDF немесе tifffile компоненттері болмаса да негізгі
         қолданба жұмысын жалғастырады; терезеде орнату пәрмені көрсетіледі.</p>
     """,
     AppLanguage.EN: """
@@ -308,7 +308,7 @@ _TOOLS = {
               impossible inputs.</li>
           <li>Transfer a result to the project only after an independent check.</li>
         </ol>
-        <p><b>Note:</b> missing PyMuPDF or Pillow components do not block the main
+        <p><b>Note:</b> a missing PyMuPDF or tifffile component do not block the main
         application; the window displays the installation command.</p>
     """,
 }

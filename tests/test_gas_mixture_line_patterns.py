@@ -1,9 +1,8 @@
 from base64 import b64decode
 from copy import deepcopy
-from io import BytesIO
 
 import numpy as np
-from PIL import Image
+from raster_test_utils import png_gray, png_size
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPainter, QPainterPath
@@ -37,9 +36,9 @@ def test_ramp_curves_and_monochrome_legend_share_distinct_line_patterns(qapp, mo
 
     monkeypatch.setattr(ramp, "QPainter", CapturePainter)
     uri = ramp._chart_data_uri(report, language)
-    image = Image.open(BytesIO(b64decode(uri.split(",", 1)[1]))).convert("L")
-    pixels = np.asarray(image)
-    assert image.size == (1500, 650)
+    payload = b64decode(uri.split(",", 1)[1])
+    pixels = png_gray(payload)
+    assert png_size(payload) == (1500, 650)
     expected = [Qt.PenStyle.SolidLine, Qt.PenStyle.DashLine, Qt.PenStyle.DotLine,
                 Qt.PenStyle.DashDotLine, Qt.PenStyle.DashDotDotLine]
     assert [pen.style() for pen, _ in curves] == expected

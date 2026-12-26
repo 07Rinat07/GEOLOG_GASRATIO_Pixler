@@ -1,11 +1,10 @@
 import base64
+from raster_test_utils import png_size, png_gray
 from copy import deepcopy
 from dataclasses import replace
-from io import BytesIO
 
 import numpy as np
 import pytest
-from PIL import Image
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QFontMetricsF, QImage, QPainter
 
@@ -102,10 +101,11 @@ def test_production_preview_after_reopen_uses_profile_and_preserves_source(qapp,
 
     monkeypatch.setattr(chart, "_paint_preview_text", capture)
     uri = chart.hydrocarbon_interpretation_chart_data_uri(report, dataset, language)
-    with Image.open(BytesIO(base64.b64decode(uri.split(",", 1)[1]))) as image:
-        assert image.width == 2000
-        assert image.height >= 1280
-        assert image.convert("L").getextrema()[0] < 200
+    payload = base64.b64decode(uri.split(",", 1)[1])
+    width, height = png_size(payload)
+    assert width == 2000
+    assert height >= 1280
+    assert png_gray(payload).min() < 200
     labels = chart._labels(language)
     axis = [(labels["depth"] + ", m", visual.typography.section_pt, visual.palette.text)] + [
         (f"{1300 + index * 12:.1f}", visual.typography.table_pt, visual.palette.text)

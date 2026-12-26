@@ -1,7 +1,9 @@
 import json
 from pathlib import Path
 
-from PIL import Image
+import numpy as np
+from raster_test_utils import png_rgba
+
 
 
 ROOT = Path(__file__).resolve().parents[1] / "resources" / "constructor_assets"
@@ -17,11 +19,12 @@ def test_factory_symbols_are_transparent_and_tightly_cropped() -> None:
         "symbol-test-gas",
     }
     for item in symbols:
-        image = Image.open(ROOT / item["asset_path"]).convert("RGBA")
-        alpha = image.getchannel("A")
-        assert alpha.getextrema()[0] == 0
-        assert alpha.getextrema()[1] >= 254
-        assert alpha.getbbox() == (0, 0, *image.size)
+        image = png_rgba(ROOT / item["asset_path"])
+        alpha = image[..., 3]
+        assert alpha.min() == 0
+        assert alpha.max() >= 254
+        ys, xs = np.nonzero(alpha)
+        assert (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1) == (0, 0, image.shape[1], image.shape[0])
         assert item.get("render", {}).get("transparent_background") is True
         assert item.get("render", {}).get("tight_crop") is True
 
@@ -35,12 +38,12 @@ def test_oil_show_symbols_do_not_keep_legacy_olive_canvas() -> None:
         "symbol-weak-oil-show",
     }:
         item = by_id[symbol_id]
-        image = Image.open(ROOT / item["asset_path"]).convert("RGBA")
-        assert all(image.getpixel(point)[3] == 0 for point in {
+        image = png_rgba(ROOT / item["asset_path"])
+        assert all(image[y, x, 3] == 0 for x, y in {
             (0, 0),
-            (image.width - 1, 0),
-            (0, image.height - 1),
-            (image.width - 1, image.height - 1),
+            (image.shape[1] - 1, 0),
+            (0, image.shape[0] - 1),
+            (image.shape[1] - 1, image.shape[0] - 1),
         })
         assert item["render"]["legacy_canvas_removed"] is True
 

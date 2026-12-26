@@ -4,7 +4,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import fitz
-from PIL import Image
 import pytest
 from PySide6.QtCore import QPointF
 from PySide6.QtGui import QAction
@@ -121,7 +120,11 @@ def test_eraser_deactivates_when_an_image_is_opened(tmp_path: Path) -> None:
     _application()
     pdf = _sample_pdf(tmp_path / "source.pdf")
     image = tmp_path / "source.png"
-    Image.new("RGB", (120, 80), "white").save(image)
+    from PySide6.QtGui import QColor, QImage
+
+    raster = QImage(120, 80, QImage.Format.Format_RGB32)
+    raster.fill(QColor("white"))
+    assert raster.save(str(image))
 
     widget = FileWorkspaceWidget(language="ru")
     widget.document_service.open(pdf)

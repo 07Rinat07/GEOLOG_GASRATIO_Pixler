@@ -1,11 +1,10 @@
 import base64
+from raster_test_utils import png_size
 from copy import deepcopy
 from dataclasses import replace
-from io import BytesIO
 
 import numpy as np
 import pytest
-from PIL import Image
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QFontMetricsF, QImage, QPainter
 
@@ -107,8 +106,8 @@ def test_production_depth_preview_after_reopen_keeps_source(qapp, tmp_path, monk
 
     monkeypatch.setattr(chart, "_paint_preview_text", capture)
     uri = chart.hydrocarbon_interpretation_chart_data_uri(report, dataset, language)
-    with Image.open(BytesIO(base64.b64decode(uri.split(",", 1)[1]))) as image:
-        assert image.width == 2000 and image.height >= 1280
+    width, height = png_size(base64.b64decode(uri.split(",", 1)[1]))
+    assert width == 2000 and height >= 1280
     numeric = [(text, size, color) for text, size, color in calls if text.startswith("-")]
     assert len(numeric) == 22
     assert all(size == visual.typography.table_pt and color == visual.palette.text

@@ -2,6 +2,8 @@
 
 STRATOVEY STUDIO is an editor for drilling, mud-logging, LAS, and GeoScape2/GS2 data.
 
+The Files workspace handles images and logos with Qt and NumPy; TIFF uses tifffile and PyMuPDF. Pillow is no longer required. [Formats and operations](../FILE_WORKSPACE.md).
+
 ## Implemented features and planned stages
 
 Reports already support author conclusions, summaries, remarks and text callouts/arrows.

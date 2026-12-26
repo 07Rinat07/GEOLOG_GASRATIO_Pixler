@@ -546,6 +546,7 @@ def _chart_data_uri(
                 QRectF(5, y - 10, 78, 20),
                 f"{raw_value:.3g}",
                 typography.caption_pt,
+                bold=True,
                 alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
             )
             x_position = plot.left() + fraction * plot.width()
@@ -558,6 +559,7 @@ def _chart_data_uri(
                 QRectF(x_position - 55.0, plot.bottom() + 4.0, 110.0, 20.0),
                 f"{time_value:.4g}",
                 typography.caption_pt,
+                bold=True,
                 alignment=Qt.AlignmentFlag.AlignCenter,
             )
         for name, raw_series in report.series:
