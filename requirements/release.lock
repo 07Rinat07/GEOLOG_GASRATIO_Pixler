@@ -35,11 +35,9 @@ numpy==2.3.4 \
     #   geolog-gasratio-pixler
     #   lasio
     #   pyqtgraph
+    #   tifffile
 openpyxl==3.1.5 \
     --hash=sha256:5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2
-    # via geolog-gasratio-pixler
-pillow==13.0.0 \
-    --hash=sha256:d7710eb676e9bb68965cb045be0d333b4c0d7f9dfbaa7fbf121385b1588683d3
     # via geolog-gasratio-pixler
 pydantic==1.10.26 \
     --hash=sha256:ac1089f723e2106ebde434377d31239e00870a7563245072968e5af5cc4d33df
@@ -67,6 +65,9 @@ shiboken6==6.11.1 \
     #   pyside6
     #   pyside6-addons
     #   pyside6-essentials
+tifffile==2026.3.3 \
+    --hash=sha256:e8be15c94273113d31ecb7aa3a39822189dd11c4967e3cc88c178f1ad2fd1170
+    # via geolog-gasratio-pixler
 typing-extensions==4.16.0 \
     --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
     # via pydantic
