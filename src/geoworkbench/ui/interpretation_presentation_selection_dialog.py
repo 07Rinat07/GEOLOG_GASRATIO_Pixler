@@ -1,6 +1,7 @@
 """Explicit candidate selection for the first interactive PDF export mode."""
 
 from PySide6.QtCore import Qt
+from shiboken6 import delete, isValid
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 
 from geoworkbench.services.interpretation_presentation_intervals import PresentationIntervalCatalog
@@ -39,6 +40,16 @@ class PresentationSelectionDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.resize(620, 390)
+
+    def exec_and_select(self) -> tuple[str, ...] | None:
+        """Read the selection before releasing the finished native dialog."""
+        try:
+            if self.exec() != QDialog.DialogCode.Accepted:
+                return None
+            return self.selected_ids()
+        finally:
+            if isValid(self):
+                delete(self)
 
     def selected_ids(self) -> tuple[str, ...]:
         selected = []

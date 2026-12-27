@@ -44,6 +44,7 @@ def test_interactive_pdf_action_exports_explicit_selection(qapp, tmp_path, monke
         original = workspace.report
         workspace.presentation_pdf_button.click()
         assert not errors
+        assert not workspace.findChildren(PresentationSelectionDialog)
         assert workspace.report is original
         with fitz.open(path) as pdf:
             assert pdf[1].get_links()[0]["page"] == 2
@@ -68,6 +69,7 @@ def test_interactive_pdf_action_cancellation_never_opens_save_dialog(qapp, monke
     monkeypatch.setattr(workspace, "_show_export_error", unexpected_save)
     try:
         workspace.presentation_pdf_button.click()
+        assert not workspace.findChildren(PresentationSelectionDialog)
         workspace.report_mode.setCurrentIndex(workspace.report_mode.findData("opus_text"))
         assert not workspace.presentation_pdf_button.isEnabled()
     finally:

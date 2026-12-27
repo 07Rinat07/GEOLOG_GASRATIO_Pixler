@@ -1880,13 +1880,14 @@ class InterpretationReportWorkspace(QWidget):
             depth_range = analysis or DepthInterval(full_range.top_depth, full_range.bottom_depth)
             catalog = build_presentation_interval_catalog(report, depth_range)
             dialog = PresentationSelectionDialog(self, catalog, self.language)
-            if dialog.exec() != QDialog.DialogCode.Accepted:
+            selected = dialog.exec_and_select()
+            if selected is None:
                 return
             if not current():
                 raise ValueError("The active report changed during presentation selection")
             review = prepare_presentation_content_review(
                 session, report, target="interactive_pdf", depth_range=depth_range,
-                language=language.value, interval_ids=dialog.selected_ids(), annotation_ids=(),
+                language=language.value, interval_ids=selected, annotation_ids=(),
                 candidate_report=source,
             )
             approved = confirm_presentation_content(session, report, review)
