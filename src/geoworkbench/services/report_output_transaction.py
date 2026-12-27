@@ -67,12 +67,14 @@ def execute_report_output_transaction(
     passport: ReportPassport,
     *,
     overwrite: bool = False,
+    validate_before_publish: Callable[[], None] | None = None,
 ) -> ReportOutputTransactionResult:
     """Render output and passport as one recoverable filesystem transaction.
 
     The producer writes only inside a staging directory. The transaction fingerprints the
     completed staged bytes, signs the final passport, journals backups and replacements, then
-    verifies the installed files before declaring the transaction committed.
+    verifies the installed files before declaring the transaction committed. The optional
+    validator runs after staging both artifacts and before replacing existing outputs.
     """
 
     target = Path(output)
@@ -122,6 +124,8 @@ def execute_report_output_transaction(
         destinations.append((sidecar, staged_sidecar))
         destinations.extend((path, None) for path in obsolete)
         operations = _build_operations(workspace, destinations)
+        if validate_before_publish is not None:
+            validate_before_publish()
         _write_journal(journal, target, workspace, "prepared", operations)
 
         for operation in operations:
