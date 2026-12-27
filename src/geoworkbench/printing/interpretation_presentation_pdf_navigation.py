@@ -38,10 +38,10 @@ def add_presentation_pdf_navigation(
         links.setdefault(entry.overview_index, []).append(
             (overview_rows[entry.object_id], entry.first_card_index),
         )
-    for page_index, page in card_pages.items():
-        if page.return_overview_index is None:
+    for page_index, card_page in card_pages.items():
+        if card_page.return_overview_index is None:
             raise ValueError("PDF card has no overview destination")
-        links[page_index] = [(card_return_areas[page_index], page.return_overview_index)]
+        links[page_index] = [(card_return_areas[page_index], card_page.return_overview_index)]
 
     for source, page_links in links.items():
         if not 0 <= source < document.page_count:
