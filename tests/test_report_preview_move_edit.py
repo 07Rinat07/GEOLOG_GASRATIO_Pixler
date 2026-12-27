@@ -1,6 +1,8 @@
 """Full PDF preview moving and text editing via real Qt page events."""
 
+import gc
 from pathlib import Path
+import weakref
 
 import fitz
 import pytest
@@ -142,27 +144,26 @@ def test_stroke_midpoint_drag_and_hit_target_removal(qapp, tmp_path):
         qapp.processEvents()
 
 
-def test_rejected_save_does_not_change_preview_history_or_saved_marks(
-    qapp, tmp_path,
-):
+def _exercise_rejected_save_and_cancel_drag(qapp, tmp_path):
     source = tmp_path / "source.pdf"
     _pdf(source)
     initial = PreviewMark(PreviewMarkKind.TEXT, 0, 0.15, 0.2, text="Original")
     attempts = []
     dialog = _preview(source, (initial,), lambda m: attempts.append(m))
-    errors = []
+    errors: list[str] = []
     try:
         dialog.mark_tool.setCurrentIndex(dialog.mark_tool.findData("move"))
         dialog._on_marks_changed = lambda marks: (_ for _ in ()).throw(
             RuntimeError("stale well")
         )
-        dialog._show_error = errors.append
+        # Observe the UI error message, not the exception and its traceback.
+        dialog._show_error = lambda exc: errors.append(str(exc))
         dialog._page_pointer(0, 0.15, 0.2, phase="press")
         dialog._page_pointer(0, 0.45, 0.55, phase="release")
         assert dialog._mark_history.current.marks == (initial,)
         assert not dialog._mark_history.undo_stack
         assert not attempts
-        assert errors and "stale well" in str(errors[0])
+        assert errors and "stale well" in errors[0]
         # Switching tools cancels an in-progress drag rather than applying it.
         dialog._on_marks_changed = attempts.append
         dialog._page_pointer(0, 0.15, 0.2, phase="press")
@@ -174,3 +175,18 @@ def test_rejected_save_does_not_change_preview_history_or_saved_marks(
     finally:
         dialog.close()
         qapp.processEvents()
+
+    return weakref.ref(dialog)
+
+
+def test_rejected_save_does_not_change_preview_history_or_saved_marks(qapp, tmp_path):
+    # A test double must not keep the native preview alive through an exception
+    # traceback cycle until an unpredictable later cyclic collection.
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        dialog_ref = _exercise_rejected_save_and_cancel_drag(qapp, tmp_path)
+        assert dialog_ref() is None, "Closed preview must not be retained by the error handler"
+    finally:
+        if gc_was_enabled:
+            gc.enable()
