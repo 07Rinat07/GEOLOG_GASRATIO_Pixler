@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from math import isclose
 
 import pymupdf as fitz
 
@@ -26,22 +27,7 @@ def add_presentation_pdf_navigation(
         raise ValueError("Interactive PDF layout required")
     if not document.is_pdf or document.page_count != len(layout.pages):
         raise ValueError("PDF pages do not match the presentation layout")
-    navigation = layout.navigation
-    card_pages = {item.page.index: item.page for item in layout.pages if item.page.kind == "card"}
-    if set(overview_rows) != {entry.object_id for entry in navigation}:
-        raise ValueError("PDF overview link areas must match the selected objects")
-    if set(card_return_areas) != card_pages.keys():
-        raise ValueError("PDF return link areas must match the card pages")
-
-    links: dict[int, list[tuple[PlacementRect, int]]] = {}
-    for entry in navigation:
-        links.setdefault(entry.overview_index, []).append(
-            (overview_rows[entry.object_id], entry.first_card_index),
-        )
-    for page_index, card_page in card_pages.items():
-        if card_page.return_overview_index is None:
-            raise ValueError("PDF card has no overview destination")
-        links[page_index] = [(card_return_areas[page_index], card_page.return_overview_index)]
+    links = _plan_presentation_pdf_navigation(layout, overview_rows, card_return_areas)
 
     for source, page_links in links.items():
         if not 0 <= source < document.page_count:
@@ -70,3 +56,55 @@ def add_presentation_pdf_navigation(
                 "page": target,
                 "to": fitz.Point(0, 0),
             })
+
+
+def _plan_presentation_pdf_navigation(
+    layout: PresentationChartPages,
+    overview_rows: Mapping[str, PlacementRect],
+    card_return_areas: Mapping[int, PlacementRect],
+) -> dict[int, list[tuple[PlacementRect, int]]]:
+    navigation = layout.navigation
+    card_pages = {item.page.index: item.page for item in layout.pages if item.page.kind == "card"}
+    if set(overview_rows) != {entry.object_id for entry in navigation}:
+        raise ValueError("PDF overview link areas must match the selected objects")
+    if set(card_return_areas) != card_pages.keys():
+        raise ValueError("PDF return link areas must match the card pages")
+
+    links: dict[int, list[tuple[PlacementRect, int]]] = {}
+    for entry in navigation:
+        links.setdefault(entry.overview_index, []).append(
+            (overview_rows[entry.object_id], entry.first_card_index),
+        )
+    for page_index, card_page in card_pages.items():
+        if card_page.return_overview_index is None:
+            raise ValueError("PDF card has no overview destination")
+        links[page_index] = [(card_return_areas[page_index], card_page.return_overview_index)]
+    return links
+
+
+def verify_presentation_pdf_navigation(
+    document: fitz.Document,
+    layout: PresentationChartPages,
+    *,
+    overview_rows: Mapping[str, PlacementRect],
+    card_return_areas: Mapping[int, PlacementRect],
+) -> None:
+    """Check the exact internal destinations and hit areas after reopening."""
+    if not document.is_pdf or document.page_count != len(layout.pages):
+        raise ValueError("PDF pages do not match the presentation layout")
+    expected = _plan_presentation_pdf_navigation(layout, overview_rows, card_return_areas)
+    for index, page in enumerate(document):
+        planned_links = expected.get(index, [])
+        actual_links = page.get_links()
+        if len(actual_links) != len(planned_links):
+            raise ValueError(f"Unexpected PDF link count on page {index + 1}")
+        for (area, target), link in zip(planned_links, actual_links, strict=True):
+            expected_rect = (area.left, area.top, area.right, area.bottom)
+            if (
+                link["kind"] != fitz.LINK_GOTO or link["page"] != target
+                or not all(
+                    isclose(actual, planned, rel_tol=0, abs_tol=0.002)
+                    for actual, planned in zip(link["from"], expected_rect, strict=True)
+                )
+            ):
+                raise ValueError(f"Unexpected PDF navigation on page {index + 1}")
