@@ -26,6 +26,10 @@ from geoworkbench.services.interpretation_presentation_content import (
     ConfirmedPresentationContent,
     verified_presentation_content_handoff,
 )
+from geoworkbench.services.interpretation_presentation_legacy_alignment import (
+    ConfirmedPresentationLegacyAlignment,
+    verified_presentation_legacy_alignment,
+)
 from geoworkbench.services.interpretation_presentation_intervals import (
     PresentationReportInterval,
     build_presentation_interval_catalog,
@@ -41,6 +45,8 @@ def prepare_presentation_chart_report(
     active_confirmation: ConfirmedPresentationContent | None,
     target: PresentationTarget,
     report_source: PresentationCandidateReport | None,
+    legacy_alignment: ConfirmedPresentationLegacyAlignment | None = None,
+    active_legacy_alignment: ConfirmedPresentationLegacyAlignment | None = None,
 ) -> HydrocarbonInterpretationReport:
     """Prepare a restricted local render input, without recalculation or mutation.
 
@@ -48,11 +54,17 @@ def prepare_presentation_chart_report(
     proof that the underlying report was generated from the current inputs.
     Refuse reports with gas-context exclusions/audit until their context can
     be explicitly reviewed; manual/annotation overlays are separate.
+    Selected legacy objects additionally require active current-axis consent,
+    even though their overlays are not yet rendered by this projection.
     The returned copy must not be used as a report or an export approval.
     """
     validate_presentation_candidate_report(session, report, report_source)
     data = verified_presentation_content_handoff(
         session, report, confirmation, active_confirmation=active_confirmation, target=target,
+    )
+    verified_presentation_legacy_alignment(
+        session, report, confirmation, active_content=active_confirmation, target=target,
+        confirmation=legacy_alignment, active_alignment=active_legacy_alignment,
     )
     if report.gas_context_events or report.gas_context_audit or report.suppressed_candidates:
         raise ValueError("Presentation chart gas context requires separate review")
@@ -75,7 +87,8 @@ def prepare_presentation_chart_report(
         analysis_depth_interval=data.depth_range,
     )
     validate_presentation_candidate_report(session, report, report_source)
-    verified_presentation_content_handoff(
-        session, report, confirmation, active_confirmation=active_confirmation, target=target,
+    verified_presentation_legacy_alignment(
+        session, report, confirmation, active_content=active_confirmation, target=target,
+        confirmation=legacy_alignment, active_alignment=active_legacy_alignment,
     )
     return projected
