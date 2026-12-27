@@ -146,3 +146,45 @@ def test_chart_projection_refuses_to_hide_unreviewed_gas_context():
     approval = confirm_presentation_content(session, source.report, review)
     with pytest.raises(ValueError, match="gas context requires separate review"):
         _projection(session, source, approval)
+
+
+@pytest.mark.parametrize("target", ("pptx", "interactive_pdf"))
+@pytest.mark.parametrize("ids, annotations", (
+    (("manual:0",), ()), ((), ("point",)), (("manual:0",), ("span", "symbol")),
+))
+def test_chart_projection_requires_active_legacy_axis_consent(target, ids, annotations):
+    from geoworkbench.services.interpretation_presentation_legacy_alignment import (
+        confirm_presentation_legacy_alignment, prepare_presentation_legacy_alignment,
+    )
+    from test_interpretation_presentation_content import _context as legacy_context
+
+    session, _, _ = legacy_context()
+    scope = DepthInterval(100., 105.)
+    source = build_presentation_candidate_report(session, depth_interval=scope)
+    report = source.report
+    review = prepare_presentation_content_review(
+        session, report, target=target, depth_range=scope, language="en",
+        interval_ids=ids, annotation_ids=annotations, candidate_report=source,
+    )
+    content = confirm_presentation_content(session, report, review)
+    with pytest.raises(ValueError, match="Active legacy alignment confirmation"):
+        _projection(session, source, content)
+    alignment_review = prepare_presentation_legacy_alignment(
+        session, report, content, active_content=content, target=target,
+    )
+    consent = confirm_presentation_legacy_alignment(
+        session, report, alignment_review, active_content=content, target=target,
+        accepted_object_ids=tuple(row.object_id for row in alignment_review.data.rows),
+    )
+    projected = _projection(session, source, content, legacy_alignment=consent,
+                            active_legacy_alignment=consent)
+    assert projected.analysis_depth_interval == scope
+    assert projected.manual_intervals == ()
+    assert not session.dirty
+    with pytest.raises(ValueError, match="Active legacy alignment confirmation"):
+        _projection(session, source, content, legacy_alignment=consent,
+                    active_legacy_alignment=None)
+    renewed = confirm_presentation_content(session, report, review)
+    with pytest.raises(ValueError, match="Active legacy alignment confirmation"):
+        _projection(session, source, renewed, legacy_alignment=consent,
+                    active_legacy_alignment=consent)
