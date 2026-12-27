@@ -20,7 +20,10 @@ from geoworkbench.services.hydrocarbon_interpretation_legacy import HydrocarbonI
 from geoworkbench.services.interpretation_presentation_annotation_handoff import PresentationTarget
 from geoworkbench.services.interpretation_presentation_candidate_source import PresentationCandidateReport
 from geoworkbench.services.interpretation_presentation_chart_selection import prepare_presentation_chart_report
-from geoworkbench.services.interpretation_presentation_content import ConfirmedPresentationContent
+from geoworkbench.services.interpretation_presentation_content import (
+    ConfirmedPresentationContent, PresentationAnnotationCard,
+)
+from geoworkbench.services.interpretation_presentation_intervals import PresentationReportInterval
 from geoworkbench.services.interpretation_presentation_legacy_alignment import ConfirmedPresentationLegacyAlignment
 from geoworkbench.services.localization import AppLanguage
 
@@ -35,6 +38,7 @@ class PresentationChartCapture:
     axis_type: IndexType
     target: PresentationTarget
     language: str
+    objects: tuple[PresentationReportInterval | PresentationAnnotationCard, ...]
 
 
 def capture_presentation_chart(
@@ -85,5 +89,5 @@ def capture_presentation_chart(
         raise ValueError("Presentation chart has no verified plot geometry")
     return PresentationChartCapture(
         rendered.data_uri, geometry, data.well_id, data.dataset_id, data.axis_id,
-        data.axis_type, target, data.language,
+        data.axis_type, target, data.language, data.objects,
     )
