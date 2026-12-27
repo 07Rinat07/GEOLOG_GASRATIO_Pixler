@@ -93,9 +93,9 @@ def verify_presentation_pdf_navigation(
     if not document.is_pdf or document.page_count != len(layout.pages):
         raise ValueError("PDF pages do not match the presentation layout")
     expected = _plan_presentation_pdf_navigation(layout, overview_rows, card_return_areas)
-    for index, page in enumerate(document):
+    for index in range(document.page_count):
         planned_links = expected.get(index, [])
-        actual_links = page.get_links()
+        actual_links = document[index].get_links()
         if len(actual_links) != len(planned_links):
             raise ValueError(f"Unexpected PDF link count on page {index + 1}")
         for (area, target), link in zip(planned_links, actual_links, strict=True):
