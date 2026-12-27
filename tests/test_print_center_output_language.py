@@ -287,6 +287,12 @@ def test_print_clone_translates_content_and_preserves_live_state(qapp, language,
             pen = clone._curve_items[curve_id].opts["pen"]
             assert pen.color().name() == "#8030a0"
             assert pen.widthF() == 2.5
+            assert source._plot.getViewBox().menu is not None
+            clone_menu = clone._plot.getViewBox().menu
+            assert clone.close()
+            assert clone._plot.plotItem is None
+            assert clone._plot.parentWidget() is clone
+            assert clone_menu is None
     finally:
         clone.close()
         clone.deleteLater()
