@@ -1,14 +1,17 @@
 """Verify static pages and visible link targets in the finalized PDF."""
 
+from dataclasses import replace
+
 import pymupdf as fitz
 
-from geoworkbench.printing.interpretation_presentation_pdf_export import export_presentation_pdf
 from geoworkbench.printing.interpretation_presentation_pdf_static_pages import (
+    export_static_presentation_pdf,
+    plan_presentation_pdf_cards,
     render_presentation_pdf_static_pages,
 )
 from geoworkbench.printing.interpretation_presentation_pdf_writer import finalize_presentation_pdf
 from geoworkbench.services.interpretation_presentation_page_map import PresentationCardPagination
-from test_interpretation_presentation_chart_pages import _CARD, _OVERVIEW, _build
+from test_interpretation_presentation_chart_pages import _build
 from test_interpretation_presentation_chart_selection import _context
 
 
@@ -50,15 +53,35 @@ def test_empty_selection_draws_only_title_and_overview(qapp):
 def test_export_publishes_the_rendered_static_pages(qapp, tmp_path):
     session, _, source, approval = _context("interactive_pdf", ("candidate:1",))
     path = tmp_path / "interpretation_interactive.pdf"
-    result = export_presentation_pdf(
+    result = export_static_presentation_pdf(
         path, session, source.report, approval,
         get_active_confirmation=lambda: approval, report_source=source, report_name="Interpretation",
-        overview_rows_per_page=1, card_paginations=(PresentationCardPagination("candidate:1", 1),),
-        overview_viewport=_OVERVIEW, card_viewport=_CARD,
-        render_pages=lambda layout: render_presentation_pdf_static_pages(layout, "Interpretation"),
     )
     assert result.passport_path.is_file()
     with fitz.open(path) as pdf:
         assert pdf[1].get_links()[0]["page"] == 2
         assert pdf[2].get_links()[0]["page"] == 1
         assert pdf[2].get_images()
+
+
+def test_planned_continuations_preserve_long_text_and_return_links(qapp):
+    session, _, source, approval = _context("interactive_pdf", ("candidate:1",))
+    data = approval.review.data
+    lines = [f"Remark-{number:03d}" for number in range(65)]
+    item = replace(data.objects[0], comment="\n".join(lines))
+    plans = plan_presentation_pdf_cards(replace(data, objects=(item,)))
+    assert plans[0].page_count > 1
+    layout = _build(session, source, approval, plans)
+    layout = replace(layout, capture=replace(layout.capture, objects=(item,)))
+    rendered = render_presentation_pdf_static_pages(layout, "Interpretation")
+    output = finalize_presentation_pdf(
+        rendered.pdf, layout, overview_rows=rendered.overview_rows,
+        card_return_areas=rendered.card_return_areas,
+    )
+    with fitz.open(stream=output, filetype="pdf") as pdf:
+        assert pdf.page_count == plans[0].page_count + 2
+        found = []
+        for index in range(2, pdf.page_count):
+            found.extend(line for line in pdf[index].get_text().splitlines() if line.startswith("Remark-"))
+            assert pdf[index].get_links()[0]["page"] == 1
+        assert found == lines

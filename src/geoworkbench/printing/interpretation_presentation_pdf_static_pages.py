@@ -2,24 +2,48 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from pathlib import Path
+
 from PySide6.QtCore import QBuffer, QIODevice, QMarginsF, QPointF, QRectF, QSizeF
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPageLayout, QPageSize, QPainter, QPdfWriter
 
-from geoworkbench.printing.interpretation_presentation_pdf_export import RenderedPresentationPdfPages
+from geoworkbench.printing.interpretation_presentation_pdf_export import (
+    RenderedPresentationPdfPages,
+    export_presentation_pdf,
+)
 from geoworkbench.printing.interpretation_presentation_text_layout import (
     PresentationTextPage,
     paginate_presentation_text,
 )
+from geoworkbench.project.session import ProjectSession
+from geoworkbench.services.hydrocarbon_interpretation_legacy import HydrocarbonInterpretationReport
+from geoworkbench.services.interpretation_presentation_candidate_source import PresentationCandidateReport
 from geoworkbench.services.interpretation_presentation_chart_pages import PresentationChartPages
 from geoworkbench.services.interpretation_presentation_chart_placement import PlacementRect
-from geoworkbench.services.interpretation_presentation_content import PresentationAnnotationCard
+from geoworkbench.services.interpretation_presentation_content import (
+    ConfirmedPresentationContent,
+    PresentationAnnotationCard,
+    PresentationContentData,
+)
 from geoworkbench.services.interpretation_presentation_intervals import PresentationReportInterval
+
+from geoworkbench.services.interpretation_presentation_legacy_alignment import (
+    ConfirmedPresentationLegacyAlignment,
+)
+from geoworkbench.services.interpretation_presentation_page_map import (
+    MAX_PRESENTATION_PAGES,
+    PresentationCardPagination,
+)
+from geoworkbench.services.report_output_transaction import ReportOutputTransactionResult
 
 
 _PAGE_WIDTH, _PAGE_HEIGHT = 960, 540
 _PANEL_LEFT, _PANEL_RIGHT = 520, 934
 _ROW_TOP, _ROW_HEIGHT = 82, 48
 _CARD_TEXT_HEIGHT = 350
+_OVERVIEW_CAPACITY = (_PAGE_HEIGHT - 24 - _ROW_TOP + 3) // _ROW_HEIGHT
+_CHART_VIEWPORT = PlacementRect(24, 24, _PANEL_LEFT - 20, _PAGE_HEIGHT - 24)
 _LABELS = {
     "ru": ("Обзор", "Карточка", "К обзору", "стр.", "Нет выбранных объектов"),
     "kk": ("Шолу", "Карточка", "Шолуға", "б.", "Таңдалған нысандар жоқ"),
@@ -62,6 +86,81 @@ def _draw_lines(
         top += line.height
 
 
+def _configure_writer(writer: QPdfWriter) -> None:
+    writer.setResolution(72)
+    writer.setPageSize(QPageSize(QSizeF(_PAGE_WIDTH, _PAGE_HEIGHT), QPageSize.Unit.Point, "16:9"))
+    writer.setPageMargins(QMarginsF(), QPageLayout.Unit.Point)
+
+
+def _body_font() -> QFont:
+    return QFont("Sans Serif", 11)
+
+
+def _measure_card(
+    detail: str, writer: QPdfWriter, max_pages: int,
+) -> tuple[PresentationTextPage, ...]:
+    return paginate_presentation_text(
+        detail, _body_font(), writer, width=_PANEL_RIGHT - _PANEL_LEFT,
+        first_page_height=_CARD_TEXT_HEIGHT, continuation_height=_CARD_TEXT_HEIGHT,
+        max_pages=max_pages,
+    )
+
+
+def plan_presentation_pdf_cards(data: PresentationContentData) -> tuple[PresentationCardPagination, ...]:
+    """Measure all continuations with the same PDF device as the renderer."""
+    if data.target != "interactive_pdf":
+        raise ValueError("Interactive PDF layout required")
+    overviews = max(1, (len(data.objects) + _OVERVIEW_CAPACITY - 1) // _OVERVIEW_CAPACITY)
+    remaining = MAX_PRESENTATION_PAGES - 1 - overviews
+    if len(data.objects) > remaining:
+        raise ValueError("Presentation PDF page limit exceeded")
+    buffer = QBuffer()
+    if not buffer.open(QIODevice.OpenModeFlag.WriteOnly):
+        raise RuntimeError("Cannot open presentation PDF measurement buffer")
+    writer = QPdfWriter(buffer)
+    _configure_writer(writer)
+    plans = []
+    try:
+        for item in data.objects:
+            if remaining < 1:
+                raise ValueError("Presentation PDF page limit exceeded")
+            _, detail = _object_text(item, data.depth_unit)
+            pages = _measure_card(detail, writer, remaining)
+            plans.append(PresentationCardPagination(item.object_id, len(pages)))
+            remaining -= len(pages)
+        return tuple(plans)
+    finally:
+        del writer
+        buffer.close()
+
+
+def export_static_presentation_pdf(
+    output: str | Path,
+    session: ProjectSession,
+    report: HydrocarbonInterpretationReport,
+    confirmation: ConfirmedPresentationContent,
+    *,
+    get_active_confirmation: Callable[[], ConfirmedPresentationContent | None],
+    report_source: PresentationCandidateReport | None,
+    report_name: str,
+    legacy_alignment: ConfirmedPresentationLegacyAlignment | None = None,
+    get_active_legacy_alignment: Callable[[], ConfirmedPresentationLegacyAlignment | None] | None = None,
+    overwrite: bool = False,
+) -> ReportOutputTransactionResult:
+    """Measure, render and publish the link-navigation presentation PDF."""
+    if confirmation is not get_active_confirmation():
+        raise ValueError("Combined presentation confirmation is not active")
+    pagination = plan_presentation_pdf_cards(confirmation.review.data)
+    return export_presentation_pdf(
+        output, session, report, confirmation, get_active_confirmation=get_active_confirmation,
+        report_source=report_source, report_name=report_name, overview_rows_per_page=_OVERVIEW_CAPACITY,
+        card_paginations=pagination, overview_viewport=_CHART_VIEWPORT, card_viewport=_CHART_VIEWPORT,
+        render_pages=lambda layout: render_presentation_pdf_static_pages(layout, report_name),
+        legacy_alignment=legacy_alignment, get_active_legacy_alignment=get_active_legacy_alignment,
+        overwrite=overwrite,
+    )
+
+
 def render_presentation_pdf_static_pages(
     layout: PresentationChartPages, report_name: str,
 ) -> RenderedPresentationPdfPages:
@@ -83,14 +182,12 @@ def render_presentation_pdf_static_pages(
     if not buffer.open(QIODevice.OpenModeFlag.WriteOnly):
         raise RuntimeError("Cannot open presentation PDF buffer")
     writer = QPdfWriter(buffer)
-    writer.setResolution(72)
-    writer.setPageSize(QPageSize(QSizeF(_PAGE_WIDTH, _PAGE_HEIGHT), QPageSize.Unit.Point, "16:9"))
-    writer.setPageMargins(QMarginsF(), QPageLayout.Unit.Point)
+    _configure_writer(writer)
     writer.setTitle(report_name)
     painter = QPainter()
     if not painter.begin(writer):
         raise RuntimeError("Cannot start presentation PDF painter")
-    body_font = QFont("Sans Serif", 11)
+    body_font = _body_font()
     heading_font = QFont("Sans Serif", 18)
 
     def text(value: str, font: QFont, area: PlacementRect) -> None:
@@ -132,11 +229,7 @@ def render_presentation_pdf_static_pages(
                 if page.card_part is None or page.card_parts is None:
                     raise ValueError("Presentation card continuation is incomplete")
                 if object_id not in card_content:
-                    card_content[object_id] = paginate_presentation_text(
-                        detail, body_font, writer, width=_PANEL_RIGHT - _PANEL_LEFT,
-                        first_page_height=_CARD_TEXT_HEIGHT, continuation_height=_CARD_TEXT_HEIGHT,
-                        max_pages=page.card_parts,
-                    )
+                    card_content[object_id] = _measure_card(detail, writer, page.card_parts)
                 pages = card_content[object_id]
                 if len(pages) != page.card_parts:
                     raise ValueError("Measured card text does not match the presentation page plan")
