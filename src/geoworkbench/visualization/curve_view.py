@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
-from PySide6.QtGui import QColor, QCursor, QMouseEvent, QPainter, QPen, QPixmap
+from PySide6.QtGui import QCloseEvent, QColor, QCursor, QMouseEvent, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from geoworkbench.domain.models import CurveData, Dataset
@@ -46,8 +46,12 @@ class CurveView(QWidget):
         selection: DatasetIntervalSelection | None = None,
         *,
         language: AppLanguage = AppLanguage.RU,
+        print_clone: bool = False,
     ) -> None:
         super().__init__()
+        if print_clone:
+            self.setProperty("geoworkbench-print-clone", True)
+            self.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
         self.localizer = Localizer.create(language)
         self.selection = selection or DatasetIntervalSelection()
         self.selection.changed.connect(self._apply_shared_selection)
@@ -67,7 +71,7 @@ class CurveView(QWidget):
         self._last_cursor_depth: float | None = None
         self._last_cursor_value: float | None = None
         self._analysis_drag_start: float | None = None
-        self._plot = OwnedPlotWidget()
+        self._plot = OwnedPlotWidget(enableMenu=not print_clone)
         self._plot.showGrid(x=True, y=True, alpha=DEFAULT_GRID_ALPHA)
         self._plot.setLabel("left", self._t("curve.axis.depth"), units="m")
         self._plot.getAxis("left").enableAutoSIPrefix(False)
@@ -216,11 +220,21 @@ class CurveView(QWidget):
             if (curve := self._dataset.curves.get(curve_id)) is not None
         )
 
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt API
+        super().closeEvent(event)
+        if (
+            event.isAccepted()
+            and self.property("geoworkbench-print-clone")
+            and self._plot.plotItem is not None
+        ):
+            # Print clones are disposable. Close the graphics scene before
+            # deferred QWidget deletion and retain native ownership of the plot.
+            self._plot.close()
+            self._plot.setParent(self)
+
     def create_print_clone(self, *, language: AppLanguage | None = None) -> CurveView:
         """Translate print-only UI labels without changing the operator's view."""
-        clone = CurveView(language=language or self.localizer.language)
-        clone.setProperty("geoworkbench-print-clone", True)
-        clone.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+        clone = CurveView(language=language or self.localizer.language, print_clone=True)
         clone.resize(max(1, self.width()), max(1, self.height()))
         if self._dataset is not None:
             mnemonics = [self._dataset.curves[curve_id].metadata.original_mnemonic for curve_id in self._displayed_curve_ids]
