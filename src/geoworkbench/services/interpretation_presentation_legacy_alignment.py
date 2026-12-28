@@ -56,9 +56,12 @@ class ConfirmedPresentationLegacyAlignment:
     review: PresentationLegacyAlignmentReview
 
 
-def _alignment_data(data: PresentationContentData) -> PresentationLegacyAlignmentData:
+def presentation_legacy_alignment_rows(
+    objects: tuple[PresentationReportInterval | PresentationAnnotationCard, ...],
+) -> tuple[LegacyAlignmentRow, ...]:
+    """Project exact raw records in selected order, without granting approval."""
     rows = []
-    for obj in data.objects:
+    for obj in objects:
         if isinstance(obj, PresentationReportInterval) and obj.source == "authored_interval":
             original = obj.authored_origin
             if original is None:
@@ -73,9 +76,13 @@ def _alignment_data(data: PresentationContentData) -> PresentationLegacyAlignmen
                 obj.object_id, "annotation", annotation.annotation_id, None,
                 annotation.top_depth, annotation.bottom_depth,
             ))
+    return tuple(rows)
+
+
+def _alignment_data(data: PresentationContentData) -> PresentationLegacyAlignmentData:
     return PresentationLegacyAlignmentData(
         data.target, data.well_id, data.dataset_id, data.axis_id, data.axis_type,
-        data.depth_unit, data.depth_range, tuple(rows),
+        data.depth_unit, data.depth_range, presentation_legacy_alignment_rows(data.objects),
     )
 
 
