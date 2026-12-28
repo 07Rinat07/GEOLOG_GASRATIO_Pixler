@@ -24,7 +24,11 @@ def test_interactive_pdf_action_exports_explicit_selection(qapp, tmp_path, monke
     assert workspace.report is not None and len(workspace.report.candidates) == 2
     path = tmp_path / "interactive.pdf"
     errors = []
-    monkeypatch.setattr(workspace, "_show_export_error", errors.append)
+    # Patching an instance method would restore a bound method on the
+    # instance during undo, retaining the closed workspace until cyclic GC.
+    monkeypatch.setattr(
+        InterpretationReportWorkspace, "_show_export_error", lambda _self, error: errors.append(error),
+    )
 
     def select(dialog):
         assert dialog.intervals.count() > 0
@@ -53,6 +57,8 @@ def test_interactive_pdf_action_exports_explicit_selection(qapp, tmp_path, monke
         assert options["selected_object_ids"] == '["candidate:0"]'
     finally:
         workspace.close()
+    monkeypatch.undo()
+    assert "_show_export_error" not in vars(workspace)
 
 
 def test_interactive_pdf_action_cancellation_never_opens_save_dialog(qapp, monkeypatch):
@@ -66,7 +72,7 @@ def test_interactive_pdf_action_cancellation_never_opens_save_dialog(qapp, monke
         raise AssertionError("Cancelled selection must not start export")
 
     monkeypatch.setattr(QFileDialog, "getSaveFileName", unexpected_save)
-    monkeypatch.setattr(workspace, "_show_export_error", unexpected_save)
+    monkeypatch.setattr(InterpretationReportWorkspace, "_show_export_error", unexpected_save)
     try:
         workspace.presentation_pdf_button.click()
         assert not workspace.findChildren(PresentationSelectionDialog)
@@ -74,3 +80,5 @@ def test_interactive_pdf_action_cancellation_never_opens_save_dialog(qapp, monke
         assert not workspace.presentation_pdf_button.isEnabled()
     finally:
         workspace.close()
+    monkeypatch.undo()
+    assert "_show_export_error" not in vars(workspace)
