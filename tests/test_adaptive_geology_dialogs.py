@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from copy import deepcopy
-from functools import partial
 from pathlib import Path
+from weakref import ref
 
 import numpy as np
 import pytest
@@ -655,12 +655,17 @@ def test_tablet_description_edit_writes_only_active_language(
         assert well.translation_statuses[field_id]["en"].state is TranslationState.DRAFT
 
 
+class _TabletCuttingsTestWindow(QMainWindow):
+    # Bind the real handler on the class so the window does not retain itself.
+    _edit_cuttings_sample_from_tablet = MainWindow._edit_cuttings_sample_from_tablet
+
+
 def _create_tablet_cuttings_sample(
     controller: CuttingsController,
     selected: tuple[float, float],
     language: AppLanguage = AppLanguage.EN,
 ) -> None:
-    window = QMainWindow()
+    window = _TabletCuttingsTestWindow()
     try:
         window.session = controller.session
         window.cuttings_controller = controller
@@ -668,9 +673,6 @@ def _create_tablet_cuttings_sample(
         window.language = language
         window._t = Localizer.create(language).text
         window._refresh_cuttings_after_edit = lambda: None
-        window._edit_cuttings_sample_from_tablet = partial(
-            MainWindow._edit_cuttings_sample_from_tablet, window
-        )
         MainWindow._create_cuttings_sample_from_tablet(window, *selected)
     finally:
         window.close()
@@ -735,8 +737,12 @@ def test_tablet_filling_composition_loads_exact_sample_and_retains_its_analysis_
     reviewed = well.translation_statuses[field_id]["ru"]
     before = deepcopy(sample)
     neighbor_before = deepcopy(neighbor)
+    dialog_hosts = []
 
     def fill(dialog: UnifiedCuttingsSampleDialog) -> QDialog.DialogCode:
+        host = dialog.parentWidget()
+        assert host is not None
+        dialog_hosts.append(ref(host))
         assert (dialog.top_depth, dialog.bottom_depth) == selected
         assert dialog.calcite_input.percentage() == before.calcite_percent
         assert dialog.description_editors["ru"].editor.toPlainText() == description_on_screen
@@ -755,6 +761,8 @@ def test_tablet_filling_composition_loads_exact_sample_and_retains_its_analysis_
     monkeypatch.setattr(QMessageBox, "warning", warn)
     _create_tablet_cuttings_sample(controller, selected)
 
+    host_ref, = dialog_hosts
+    assert host_ref() is None
     assert controller.available() == (neighbor, sample)
     assert controller.get(before.sample_id) is sample
     assert neighbor == neighbor_before
