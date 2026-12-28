@@ -1,6 +1,7 @@
 """Verify static pages and visible link targets in the finalized PDF."""
 
 from dataclasses import replace
+from json import loads
 
 import pymupdf as fitz
 import pytest
@@ -191,11 +192,27 @@ def test_point_cards_explain_missing_and_exact_measurements(
         accepted_object_ids=tuple(row.object_id for row in alignment_review.data.rows),
     )
     path = tmp_path / "point_cards.pdf"
-    export_static_presentation_pdf(
+    result = export_static_presentation_pdf(
         path, session, report, approval,
         get_active_confirmation=lambda: approval, report_source=source, report_name="Point cards",
         legacy_alignment=alignment, get_active_legacy_alignment=lambda: alignment,
     )
+    from geoworkbench.services.report_passport import load_report_passport
+
+    options = dict(load_report_passport(result.passport_path)["render"]["options"])
+    assert loads(options["selected_object_ids"]) == [f"annotation:{p.annotation_id}" for p in points]
+    alignment_payload = loads(options["legacy_axis_alignment"])
+    assert alignment_payload["historical_axis_known"] is False
+    assert alignment_payload["depth_range"] == [101., 110.]
+    assert alignment_payload["rows"] == [
+        {
+            "object_id": f"annotation:{p.annotation_id}", "source": "annotation",
+            "record_id": p.annotation_id, "interpretation_id": None,
+            "original_top": p.depth, "original_bottom": p.depth,
+            "report_top": p.depth, "report_bottom": p.depth,
+        }
+        for p in points
+    ]
     with fitz.open(path) as pdf:
         links = sorted(pdf[1].get_links(), key=lambda link: link["from"].y0)
         assert len(links) == 4

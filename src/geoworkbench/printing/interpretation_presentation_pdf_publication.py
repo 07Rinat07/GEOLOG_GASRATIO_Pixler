@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from json import dumps
 from pathlib import Path
 
 from geoworkbench.printing.interpretation_presentation_pdf_writer import finalize_presentation_pdf
+from geoworkbench.services.interpretation_presentation_chart_capture import PresentationChartCapture
 from geoworkbench.services.interpretation_presentation_chart_pages import PresentationChartPages
 from geoworkbench.services.interpretation_presentation_chart_placement import PlacementRect
+from geoworkbench.services.interpretation_presentation_intervals import PresentationReportInterval
+from geoworkbench.services.interpretation_presentation_legacy_alignment import (
+    presentation_legacy_alignment_rows,
+)
 from geoworkbench.services.report_output_transaction import (
     ReportOutputTransactionResult,
     execute_report_output_transaction,
@@ -22,6 +28,71 @@ from geoworkbench.services.report_passport import (
 
 
 PRESENTATION_LINK_NAVIGATION = ("presentation_mode", "link-navigation")
+
+
+def presentation_pdf_render_options(capture: PresentationChartCapture) -> tuple[tuple[str, str], ...]:
+    """Record the ordered selected objects and verified legacy-axis consent.
+
+    This is current-axis operator acceptance, not proof of historical alignment
+    or a persistent authorization. Old passports remain readable.
+    """
+    options = (
+        PRESENTATION_LINK_NAVIGATION,
+        ("selected_object_ids", dumps([item.object_id for item in capture.objects], ensure_ascii=False)),
+    )
+    expected_rows = presentation_legacy_alignment_rows(capture.objects)
+    bounds = {
+        item.object_id: (
+            (item.top_depth, item.bottom_depth) if isinstance(item, PresentationReportInterval)
+            else (item.annotation.top_depth, item.annotation.bottom_depth)
+        )
+        for item in capture.objects
+    }
+
+    alignment = capture.legacy_alignment
+    if not expected_rows:
+        if alignment is not None:
+            raise ValueError("Unexpected presentation legacy alignment")
+        return options
+    geometry = capture.geometry
+    if (
+        alignment is None or alignment.historical_axis_known is not False
+        or alignment.rows != expected_rows
+        or (alignment.target, alignment.well_id, alignment.dataset_id, alignment.axis_id,
+            alignment.axis_type, alignment.depth_unit, alignment.depth_range.top_depth,
+            alignment.depth_range.bottom_depth)
+        != (capture.target, capture.well_id, capture.dataset_id, capture.axis_id, capture.axis_type,
+            geometry.depth_unit, geometry.top_depth, geometry.bottom_depth)
+    ):
+        raise ValueError("Presentation legacy alignment does not match the selected objects")
+
+    payload = {
+        "mode": "operator-confirmed-current-axis-without-conversion",
+        "historical_axis_known": False,
+        "target": alignment.target,
+        "well_id": alignment.well_id,
+        "dataset_id": alignment.dataset_id,
+        "axis_id": alignment.axis_id,
+        "axis_type": alignment.axis_type.value,
+        "depth_unit": alignment.depth_unit,
+        "depth_range": [alignment.depth_range.top_depth, alignment.depth_range.bottom_depth],
+        "rows": [
+            {
+                "object_id": row.object_id,
+                "source": row.source,
+                "record_id": row.record_id,
+                "interpretation_id": row.interpretation_id,
+                "original_top": row.original_top,
+                "original_bottom": row.original_bottom,
+                "report_top": bounds[row.object_id][0],
+                "report_bottom": bounds[row.object_id][1],
+            }
+            for row in alignment.rows
+        ],
+    }
+    return options + (("legacy_axis_alignment", dumps(
+        payload, ensure_ascii=False, sort_keys=True, allow_nan=False,
+    )),)
 
 
 def _validate_replacement(target: Path) -> None:
@@ -72,9 +143,10 @@ def publish_presentation_pdf(
     geometry = capture.geometry
     interval = passport.interval
     if (
-        passport.report_kind is not ReportKind.INTERPRETATION
+        capture.target != "interactive_pdf"
+        or passport.report_kind is not ReportKind.INTERPRETATION
         or passport.render.output_format != "pdf"
-        or PRESENTATION_LINK_NAVIGATION not in passport.render.options
+        or passport.render.options != presentation_pdf_render_options(capture)
         or (passport.well_id, passport.dataset_id, passport.language)
         != (capture.well_id, capture.dataset_id, capture.language)
         or interval is None

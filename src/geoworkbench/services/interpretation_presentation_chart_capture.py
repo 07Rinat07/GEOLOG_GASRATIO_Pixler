@@ -24,7 +24,10 @@ from geoworkbench.services.interpretation_presentation_content import (
     ConfirmedPresentationContent, PresentationAnnotationCard,
 )
 from geoworkbench.services.interpretation_presentation_intervals import PresentationReportInterval
-from geoworkbench.services.interpretation_presentation_legacy_alignment import ConfirmedPresentationLegacyAlignment
+from geoworkbench.services.interpretation_presentation_legacy_alignment import (
+    ConfirmedPresentationLegacyAlignment, PresentationLegacyAlignmentData,
+    verified_presentation_legacy_alignment,
+)
 from geoworkbench.services.localization import AppLanguage
 
 
@@ -39,6 +42,7 @@ class PresentationChartCapture:
     target: PresentationTarget
     language: str
     objects: tuple[PresentationReportInterval | PresentationAnnotationCard, ...]
+    legacy_alignment: PresentationLegacyAlignmentData | None = None
 
 
 def capture_presentation_chart(
@@ -75,6 +79,10 @@ def capture_presentation_chart(
     )
     # Revalidate the live content and source after rendering, not only before.
     verified_projection()
+    alignment = verified_presentation_legacy_alignment(
+        session, report, confirmation, active_content=active_confirmation, target=target,
+        confirmation=legacy_alignment, active_alignment=active_legacy_alignment,
+    )
     geometry = rendered.geometry
     if (
         geometry is None or not rendered.data_uri.startswith("data:image/png;base64,")
@@ -89,5 +97,5 @@ def capture_presentation_chart(
         raise ValueError("Presentation chart has no verified plot geometry")
     return PresentationChartCapture(
         rendered.data_uri, geometry, data.well_id, data.dataset_id, data.axis_id,
-        data.axis_type, target, data.language, data.objects,
+        data.axis_type, target, data.language, data.objects, alignment,
     )
