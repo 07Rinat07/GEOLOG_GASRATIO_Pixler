@@ -11,6 +11,7 @@ from geoworkbench.printing.interpretation_presentation_pdf_publication import (
     publish_presentation_pdf,
 )
 from geoworkbench.services.interpretation_presentation_page_map import PresentationCardPagination
+from geoworkbench.services.report_output_transaction import execute_report_output_transaction
 from geoworkbench.services.report_passport import (
     ReportKind,
     ReportPassportBuilder,
@@ -24,7 +25,7 @@ from test_interpretation_presentation_chart_selection import _context
 from test_interpretation_presentation_pdf_navigation import _RETURN, _ROW, _document
 
 
-def _prepared():
+def _prepared(*, interactive=True):
     session, _, source, approval = _context("interactive_pdf", ("candidate:1", "candidate:0"))
     layout = _build(session, source, approval, (
         PresentationCardPagination("candidate:1", 2), PresentationCardPagination("candidate:0", 1),
@@ -32,7 +33,10 @@ def _prepared():
     geo = layout.capture.geometry
     passport = ReportPassportBuilder().build(session, ReportPassportRequest(
         ReportKind.INTERPRETATION, "Interactive", layout.capture.language,
-        ReportRenderSettings("presentation-pdf:1", "pdf", options=(PRESENTATION_LINK_NAVIGATION,)),
+        ReportRenderSettings(
+            "presentation-pdf:1" if interactive else "interpretation-report:1", "pdf",
+            options=(PRESENTATION_LINK_NAVIGATION,) if interactive else (),
+        ),
         interval=(geo.top_depth, geo.bottom_depth),
     ))
     with _document(layout) as pdf:
@@ -88,3 +92,36 @@ def test_publication_rejects_a_passport_from_another_dataset(qapp, tmp_path):
     with pytest.raises(ValueError, match="passport does not match"):
         _publish(path, (data, layout, replace(passport, dataset_id="another-dataset")), lambda: None)
     assert not list(tmp_path.iterdir())
+
+
+def test_publication_preserves_an_ordinary_signed_pdf_on_overwrite(qapp, tmp_path):
+    path = tmp_path / "report.pdf"
+    data, _, ordinary_passport = _prepared(interactive=False)
+
+    def produce(staged):
+        staged.write_bytes(data)
+        return staged
+
+    result = execute_report_output_transaction(path, produce, ordinary_passport)
+    old_pair = path.read_bytes(), result.passport_path.read_bytes()
+    with pytest.raises(ValueError, match="not a verified interactive PDF"):
+        _publish(path, _prepared(), lambda: None, overwrite=True)
+    assert (path.read_bytes(), result.passport_path.read_bytes()) == old_pair
+
+
+def test_publication_allows_replacing_a_verified_interactive_pdf(qapp, tmp_path):
+    path = tmp_path / "report_interactive.pdf"
+    prepared = _prepared()
+    _publish(path, prepared, lambda: None)
+    result = _publish(path, prepared, lambda: None, overwrite=True)
+    assert load_report_passport(result.passport_path)["artifacts"][0]["file_name"] == path.name
+
+
+def test_publication_preserves_an_existing_pdf_without_a_passport(qapp, tmp_path):
+    path = tmp_path / "unrelated.pdf"
+    prepared = _prepared()
+    path.write_bytes(prepared[0])
+    with pytest.raises(ValueError, match="could not be verified"):
+        _publish(path, prepared, lambda: None, overwrite=True)
+    assert path.read_bytes() == prepared[0]
+    assert not passport_sidecar_path(path).exists()

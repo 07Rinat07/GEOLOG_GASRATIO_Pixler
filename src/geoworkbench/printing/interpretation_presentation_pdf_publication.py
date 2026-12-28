@@ -12,10 +12,41 @@ from geoworkbench.services.report_output_transaction import (
     ReportOutputTransactionResult,
     execute_report_output_transaction,
 )
-from geoworkbench.services.report_passport import ReportKind, ReportPassport
+from geoworkbench.services.report_passport import (
+    ReportKind,
+    ReportPassport,
+    ReportPassportError,
+    load_report_passport,
+    passport_sidecar_path,
+)
 
 
 PRESENTATION_LINK_NAVIGATION = ("presentation_mode", "link-navigation")
+
+
+def _validate_replacement(target: Path) -> None:
+    """Only replace a complete, verified interactive PDF output pair."""
+    sidecar = passport_sidecar_path(target)
+    if not target.exists() and not sidecar.exists():
+        return
+    try:
+        previous = load_report_passport(sidecar)
+    except ReportPassportError as exc:
+        raise ValueError("Choose a new name: the existing interactive PDF pair could not be verified") from exc
+    render = previous.get("render")
+    artifacts = previous.get("artifacts")
+    if (
+        previous.get("report_kind") != ReportKind.INTERPRETATION.value
+        or not isinstance(render, dict)
+        or render.get("output_format") != "pdf"
+        or not isinstance(render.get("options"), list)
+        or list(PRESENTATION_LINK_NAVIGATION) not in render["options"]
+        or not isinstance(artifacts, list)
+        or len(artifacts) != 1
+        or not isinstance(artifacts[0], dict)
+        or artifacts[0].get("file_name") != target.name
+    ):
+        raise ValueError("Choose a new name: the existing file is not a verified interactive PDF")
 
 
 def publish_presentation_pdf(
@@ -59,7 +90,12 @@ def publish_presentation_pdf(
         staged.write_bytes(result)
         return staged
 
+    def validate_publication() -> None:
+        if overwrite:
+            _validate_replacement(target)
+        validate_current_review()
+
     return execute_report_output_transaction(
         target, produce, passport, overwrite=overwrite,
-        validate_before_publish=validate_current_review,
+        validate_before_publish=validate_publication,
     )
