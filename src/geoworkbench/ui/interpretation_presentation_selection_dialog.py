@@ -3,19 +3,22 @@
 from PySide6.QtCore import QSize, Qt
 from shiboken6 import delete, isValid
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QLabel, QListWidget, QListWidgetItem,
+    QComboBox, QDialog, QDialogButtonBox, QLabel, QListWidget, QListWidgetItem,
     QPlainTextEdit, QVBoxLayout, QWidget,
 )
 
 from geoworkbench.domain.report_annotations import ReportAnnotationKind
 from geoworkbench.services.interpretation_presentation_annotations import PresentationAnnotation
 from geoworkbench.services.interpretation_presentation_content import (
-    PresentationAnnotationCard, PresentationContentData,
+    PresentationAnnotationCard, PresentationContentData, PresentationPointRequest,
 )
 from geoworkbench.services.interpretation_presentation_intervals import (
     PresentationIntervalCatalog, PresentationReportInterval,
 )
 from geoworkbench.services.interpretation_presentation_legacy_alignment import PresentationLegacyAlignmentData
+from geoworkbench.services.interpretation_presentation_points import (
+    PresentationPointCurveChoice, point_measurement_details,
+)
 from geoworkbench.services.localization import AppLanguage
 from geoworkbench.ui.window_geometry import fit_window_to_screen
 
@@ -100,6 +103,109 @@ class PresentationSelectionDialog(QDialog):
         return tuple(selected)
 
 
+class PresentationPointChannelsDialog(QDialog):
+    """Independent explicit curve requests for each selected depth point."""
+
+    def __init__(
+        self, parent: QWidget, points: tuple[PresentationAnnotation, ...],
+        choices: tuple[PresentationPointCurveChoice, ...], depth_unit: str, language: AppLanguage,
+    ) -> None:
+        super().__init__(parent)
+        title, help_text, point_label = {
+            AppLanguage.RU: (
+                "Каналы точечных карточек",
+                "Выберите каналы отдельно для каждой точки. Без выбора сохраняется только отметка.",
+                "Точка",
+            ),
+            AppLanguage.KK: (
+                "Нүктелік карточка арналары",
+                "Әр нүкте үшін арналарды бөлек таңдаңыз. Таңдау болмаса, тек белгі сақталады.",
+                "Нүкте",
+            ),
+            AppLanguage.EN: (
+                "Point card channels",
+                "Choose channels separately for each point. An empty selection keeps only the annotation.",
+                "Point",
+            ),
+        }[language]
+        self.setWindowTitle(title)
+        self._points = points
+        self._selected: dict[str, tuple[str, ...]] = {}
+        self._active_index = 0
+        layout = QVBoxLayout(self)
+        label = QLabel(help_text)
+        label.setWordWrap(True)
+        layout.addWidget(label)
+        layout.addWidget(QLabel(point_label))
+        self.point_selector = QComboBox(self)
+        self.point_selector.setObjectName("presentation-point-channel-target")
+        self.point_selector.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.point_selector.setMinimumContentsLength(12)
+        for point in points:
+            preview = " ".join(point.text.split())
+            if len(preview) > 80:
+                preview = preview[:80] + "…"
+            caption = f"{preview} ({point.annotation_id})" if preview else point.annotation_id
+            self.point_selector.addItem(
+                f"{point.top_depth} {depth_unit} · {_annotation_kind(point, language)} · {caption}",
+                point.annotation_id,
+            )
+        layout.addWidget(self.point_selector)
+        self.curves = QListWidget(self)
+        self.curves.setObjectName("presentation-point-channel-choices")
+        for choice in choices:
+            label_text = (
+                f"{choice.mnemonic} [{choice.curve_key}]" if choice.mnemonic != choice.curve_key
+                else choice.curve_key
+            )
+            entry = QListWidgetItem(f"{label_text} · {choice.unit}", self.curves)
+            entry.setData(Qt.ItemDataRole.UserRole, choice.curve_key)
+            entry.setCheckState(Qt.CheckState.Unchecked)
+        layout.addWidget(self.curves)
+        self.point_selector.currentIndexChanged.connect(self._switch_point)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        fit_window_to_screen(self, preferred=QSize(650, 420), minimum=QSize(400, 260))
+
+    def _remember_current(self) -> None:
+        if 0 <= self._active_index < len(self._points):
+            self._selected[self._points[self._active_index].annotation_id] = tuple(
+                str(self.curves.item(i).data(Qt.ItemDataRole.UserRole))
+                for i in range(self.curves.count())
+                if self.curves.item(i).checkState() == Qt.CheckState.Checked
+            )
+
+    def _switch_point(self, index: int) -> None:
+        self._remember_current()
+        self._active_index = index
+        if 0 <= index < len(self._points):
+            keys = set(self._selected.get(self._points[index].annotation_id, ()))
+            for i in range(self.curves.count()):
+                entry = self.curves.item(i)
+                entry.setCheckState(
+                    Qt.CheckState.Checked if entry.data(Qt.ItemDataRole.UserRole) in keys
+                    else Qt.CheckState.Unchecked
+                )
+
+    def selected_requests(self) -> tuple[PresentationPointRequest, ...]:
+        self._remember_current()
+        return tuple(
+            PresentationPointRequest(point.annotation_id, keys)
+            for point in self._points if (keys := self._selected.get(point.annotation_id, ()))
+        )
+
+    def exec_and_select(self) -> tuple[PresentationPointRequest, ...] | None:
+        try:
+            if self.exec() != QDialog.DialogCode.Accepted:
+                return None
+            return self.selected_requests()
+        finally:
+            if isValid(self):
+                delete(self)
+
+
 class PresentationLegacyAlignmentDialog(QDialog):
     """Show exact authored coordinates and require explicit current-axis consent."""
 
@@ -163,6 +269,10 @@ class PresentationLegacyAlignmentDialog(QDialog):
                         AppLanguage.KK: "Қисық мәндері сұралмаған.",
                         AppLanguage.EN: "No curve values requested.",
                     }[language])
+                else:
+                    lines.extend(point_measurement_details(
+                        item.measurements, item.requested_curve_keys, language.value,
+                    ))
                 lines.append("")
             else:
                 raise ValueError("Authored object review required")

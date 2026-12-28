@@ -15,7 +15,7 @@ from typing import Literal
 
 import numpy as np
 
-from geoworkbench.domain.models import CalculationState, IndexType
+from geoworkbench.domain.models import CalculationState, CurveData, IndexType
 from geoworkbench.project.session import ProjectSession
 from geoworkbench.services.hydrocarbon_interpretation_legacy import (
     HydrocarbonInterpretationReport,
@@ -25,6 +25,47 @@ from geoworkbench.services.interpretation_presentation_source import (
     PresentationSourceChanged,
     validate_presentation_measurement_source,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class PresentationPointCurveChoice:
+    curve_key: str
+    mnemonic: str
+    unit: str
+
+
+def _point_curve_choice(key: str, curve: CurveData, dataset_id: str) -> PresentationPointCurveChoice | None:
+    meta = curve.metadata
+    if (
+        curve.state is not CalculationState.CURRENT
+        or meta.source_dataset_id != dataset_id
+        or not isinstance(meta.unit, str) or not meta.unit.strip()
+        or not meta.curve_id.strip() or not meta.original_mnemonic.strip()
+    ):
+        return None
+    return PresentationPointCurveChoice(key, meta.original_mnemonic, meta.unit)
+
+
+def presentation_point_curve_choices(
+    session: ProjectSession,
+    report: HydrocarbonInterpretationReport,
+    source: PresentationMeasurementSource,
+) -> tuple[PresentationPointCurveChoice, ...]:
+    """List only current same-dataset channels with verified units and identity."""
+    validate_presentation_measurement_source(session, report, source)
+    dataset = session.current_dataset
+    if dataset is None:
+        raise PresentationSourceChanged("Current dataset is missing")
+    choices = []
+    for key in source.curve_keys:
+        curve = dataset.curves.get(key)
+        if curve is None:
+            raise PresentationSourceChanged("Point curve manifest changed")
+        choice = _point_curve_choice(key, curve, dataset.dataset_id)
+        if choice is not None:
+            choices.append(choice)
+    validate_presentation_measurement_source(session, report, source)
+    return tuple(choices)
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,13 +177,7 @@ def review_presentation_point_measurements(
         curve = dataset.curves.get(key)
         if curve is None:
             raise ValueError(f"Selected point curve is unavailable: {key}")
-        meta = curve.metadata
-        if (
-            curve.state is not CalculationState.CURRENT
-            or meta.source_dataset_id != dataset.dataset_id
-            or not isinstance(meta.unit, str) or not meta.unit.strip()
-            or not meta.curve_id.strip() or not meta.original_mnemonic.strip()
-        ):
+        if _point_curve_choice(key, curve, dataset.dataset_id) is None:
             raise ValueError(f"Selected point curve requires verified source, unit and current state: {key}")
     depths = dataset.active_index.values
     row, status = _exact_row(depths, depth)
@@ -167,3 +202,32 @@ def review_presentation_point_measurements(
     )
     validate_presentation_measurement_source(session, report, source)
     return result
+
+_POINT_LABELS = {
+    "ru": ("Точный отсчёт", "Нет точного отсчёта", "Неоднозначная глубина",
+           "Запрошенные каналы (ключи)"),
+    "kk": ("Нақты өлшем", "Нақты өлшем жоқ", "Тереңдік бірмәнді емес",
+           "Сұралған арналар (кілттер)"),
+    "en": ("Exact sample", "No exact sample", "Ambiguous depth", "Requested channels (keys)"),
+}
+
+
+def point_measurement_details(
+    measurements: PresentationPointReview | None,
+    requested_curve_keys: tuple[str, ...],
+    language: str,
+) -> tuple[str, ...]:
+    """Use identical exact-source wording in the review and exported card."""
+    if measurements is None:
+        return ()
+    exact, missing, ambiguous, requested = _POINT_LABELS[language]
+    if measurements.status != "exact_row":
+        status = missing if measurements.status == "no_exact_row" else ambiguous
+        return status, f"{requested}: {', '.join(requested_curve_keys)}"
+    lines = [f"{exact}: {measurements.actual_depth} {measurements.depth_unit}"]
+    for value in measurements.values:
+        label = value.mnemonic
+        if value.curve_key != value.mnemonic:
+            label += f" [{value.curve_key}]"
+        lines.append(f"{label}: {value.value if value.value is not None else '—'} {value.unit}")
+    return tuple(lines)
