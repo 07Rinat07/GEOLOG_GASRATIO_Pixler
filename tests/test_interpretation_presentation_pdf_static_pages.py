@@ -130,3 +130,86 @@ def test_candidate_card_displays_depth_axis_and_source(qapp, language, source_te
         card_text = pdf[2].get_text()
         assert source_text in card_text
         assert "(MD)" in card_text
+
+
+@pytest.mark.parametrize("duplicate", (False, True))
+@pytest.mark.parametrize(("language", "exact", "missing", "ambiguous", "requested"), (
+    ("ru", "Точный отсчёт: 101.0", "Нет точного отсчёта", "Неоднозначная глубина",
+     "Запрошенные каналы (ключи): TG"),
+    ("kk", "Нақты өлшем: 101.0", "Нақты өлшем жоқ", "Тереңдік бірмәнді емес",
+     "Сұралған арналар (кілттер): TG"),
+    ("en", "Exact sample: 101.0", "No exact sample", "Ambiguous depth",
+     "Requested channels (keys): TG"),
+))
+def test_point_cards_explain_missing_and_exact_measurements(
+    qapp, tmp_path, language, exact, missing, ambiguous, requested, duplicate,
+):
+    from geoworkbench.domain.depth_interval import DepthInterval
+    from geoworkbench.domain.report_annotations import (
+        ReportAnnotationAnchor, ReportAnnotationKind, ReportAnnotationRecord,
+        report_annotation_scope_id,
+    )
+    from geoworkbench.domain.report_composition import InterpretationReportComposition
+    from geoworkbench.services.interpretation_presentation_candidate_source import (
+        build_presentation_candidate_report,
+    )
+    from geoworkbench.services.interpretation_presentation_content import (
+        PresentationPointRequest, confirm_presentation_content, prepare_presentation_content_review,
+    )
+    from geoworkbench.services.interpretation_presentation_legacy_alignment import (
+        confirm_presentation_legacy_alignment, prepare_presentation_legacy_alignment,
+    )
+    from test_interpretation_presentation_points import _context as point_context
+
+    session, _ = point_context(depths=(101., 101., 102., 110.) if duplicate else (100., 101., 102., 110.))
+    scope_id = report_annotation_scope_id("well", "data", "composition")
+    points = tuple(
+        ReportAnnotationRecord(
+            name, scope_id, ReportAnnotationKind.CALLOUT, ReportAnnotationAnchor.DEPTH,
+            text=name, depth=depth,
+        )
+        for name, depth in (("ambiguous", 101.), ("null", 102.), ("gap", 105.), ("unrequested", 110.))
+    )
+    session.report_compositions["data"] = InterpretationReportComposition(
+        composition_id="composition", annotations=points,
+    )
+    depth_range = DepthInterval(101., 110.)
+    source = build_presentation_candidate_report(session, depth_interval=depth_range)
+    report = source.report
+    review = prepare_presentation_content_review(
+        session, report, target="interactive_pdf", depth_range=depth_range, language=language,
+        interval_ids=(), annotation_ids=tuple(p.annotation_id for p in points),
+        point_requests=tuple(PresentationPointRequest(p.annotation_id, ("TG",)) for p in points[:3]),
+        candidate_report=source,
+    )
+    approval = confirm_presentation_content(session, report, review)
+    alignment_review = prepare_presentation_legacy_alignment(
+        session, report, approval, active_content=approval, target="interactive_pdf",
+    )
+    alignment = confirm_presentation_legacy_alignment(
+        session, report, alignment_review, active_content=approval, target="interactive_pdf",
+        accepted_object_ids=tuple(row.object_id for row in alignment_review.data.rows),
+    )
+    path = tmp_path / "point_cards.pdf"
+    export_static_presentation_pdf(
+        path, session, report, approval,
+        get_active_confirmation=lambda: approval, report_source=source, report_name="Point cards",
+        legacy_alignment=alignment, get_active_legacy_alignment=lambda: alignment,
+    )
+    with fitz.open(path) as pdf:
+        links = sorted(pdf[1].get_links(), key=lambda link: link["from"].y0)
+        assert len(links) == 4
+        cards = [pdf[link["page"]].get_text() for link in links]
+        if duplicate:
+            assert ambiguous in cards[0] and requested in cards[0]
+            assert "TG:" not in cards[0]
+        else:
+            assert exact in cards[0]
+            assert "TG: 0.0 %" in cards[0]
+            assert ambiguous not in cards[0] and missing not in cards[0]
+        assert exact.replace("101.0", "102.0") in cards[1]
+        assert "TG: — %" in cards[1]
+        assert missing in cards[2] and requested in cards[2]
+        assert "TG:" not in cards[2]
+        assert all(label not in cards[3] for label in (exact.split(":")[0], missing, ambiguous, requested))
+        assert "TG:" not in cards[3]
