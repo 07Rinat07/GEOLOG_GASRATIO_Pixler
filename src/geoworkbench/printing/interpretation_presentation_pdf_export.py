@@ -4,11 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from json import dumps
 from pathlib import Path
 
 from geoworkbench.printing.interpretation_presentation_pdf_publication import (
-    PRESENTATION_LINK_NAVIGATION,
+    presentation_pdf_render_options,
     publish_presentation_pdf,
 )
 from geoworkbench.project.session import ProjectSession
@@ -88,10 +87,7 @@ def export_presentation_pdf(
         interval=(capture.geometry.top_depth, capture.geometry.bottom_depth),
         render=ReportRenderSettings(
             renderer="presentation-pdf:1", output_format="pdf",
-            options=(
-                PRESENTATION_LINK_NAVIGATION,
-                ("selected_object_ids", dumps([item.object_id for item in capture.objects], ensure_ascii=False)),
-            ),
+            options=presentation_pdf_render_options(capture),
         ),
     ))
     return publish_presentation_pdf(

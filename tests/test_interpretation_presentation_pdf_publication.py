@@ -25,17 +25,21 @@ from test_interpretation_presentation_chart_selection import _context
 from test_interpretation_presentation_pdf_navigation import _RETURN, _ROW, _document
 
 
-def _prepared(*, interactive=True):
+def _prepared(*, interactive=True, render_options=None):
     session, _, source, approval = _context("interactive_pdf", ("candidate:1", "candidate:0"))
     layout = _build(session, source, approval, (
         PresentationCardPagination("candidate:1", 2), PresentationCardPagination("candidate:0", 1),
     ))
     geo = layout.capture.geometry
+    options = render_options if render_options is not None else (
+        (PRESENTATION_LINK_NAVIGATION, ("selected_object_ids", '["candidate:1", "candidate:0"]'))
+        if interactive else ()
+    )
     passport = ReportPassportBuilder().build(session, ReportPassportRequest(
         ReportKind.INTERPRETATION, "Interactive", layout.capture.language,
         ReportRenderSettings(
             "presentation-pdf:1" if interactive else "interpretation-report:1", "pdf",
-            options=(PRESENTATION_LINK_NAVIGATION,) if interactive else (),
+            options=options,
         ),
         interval=(geo.top_depth, geo.bottom_depth),
     ))
@@ -125,3 +129,33 @@ def test_publication_preserves_an_existing_pdf_without_a_passport(qapp, tmp_path
         _publish(path, prepared, lambda: None, overwrite=True)
     assert path.read_bytes() == prepared[0]
     assert not passport_sidecar_path(path).exists()
+
+@pytest.mark.parametrize("options", (
+    (PRESENTATION_LINK_NAVIGATION,),
+    (PRESENTATION_LINK_NAVIGATION, ("selected_object_ids", '["candidate:0", "candidate:1"]')),
+    (PRESENTATION_LINK_NAVIGATION, ("selected_object_ids", '["candidate:1"]')),
+    (PRESENTATION_LINK_NAVIGATION, ("selected_object_ids", '["candidate:1", "candidate:0"]'),
+     ("selected_object_ids", '[]')),
+    (PRESENTATION_LINK_NAVIGATION, ("selected_object_ids", '["candidate:1", "candidate:0"]'),
+     ("legacy_axis_alignment", '{"historical_axis_known":true}')),
+))
+def test_publication_rejects_incorrect_or_ambiguous_selection_provenance(qapp, tmp_path, options):
+    prepared = _prepared(render_options=options)
+    assert prepared[2].verify()
+    with pytest.raises(ValueError, match="passport does not match"):
+        _publish(tmp_path / "report.pdf", prepared, lambda: None)
+    assert not list(tmp_path.iterdir())
+
+def test_publication_can_replace_previous_format_without_selection_manifest(qapp, tmp_path):
+    path = tmp_path / "report_interactive.pdf"
+    pdf_bytes, _, old_passport = _prepared(render_options=(PRESENTATION_LINK_NAVIGATION,))
+
+    def produce(staged):
+        staged.write_bytes(pdf_bytes)
+        return staged
+
+    previous = execute_report_output_transaction(path, produce, old_passport)
+    assert "selected_object_ids" not in dict(load_report_passport(previous.passport_path)["render"]["options"])
+    result = _publish(path, _prepared(), lambda: None, overwrite=True)
+    options = dict(load_report_passport(result.passport_path)["render"]["options"])
+    assert options["selected_object_ids"] == '["candidate:1", "candidate:0"]'

@@ -1,5 +1,7 @@
 """Exercise the PDF export service with an actual report and live approval."""
 
+from json import loads
+
 import pymupdf as fitz
 import pytest
 
@@ -45,6 +47,7 @@ def test_export_builds_passport_from_the_approved_report(qapp, tmp_path):
     options = dict(payload["render"]["options"])
     assert options["presentation_mode"] == "link-navigation"
     assert options["selected_object_ids"] == '["candidate:1", "candidate:0"]'
+    assert "legacy_axis_alignment" not in options
 
 
 def test_export_rejects_revoked_confirmation_after_page_render(qapp, tmp_path):
@@ -78,3 +81,77 @@ def test_export_checks_current_source_again_before_replacing_files(qapp, tmp_pat
     with pytest.raises(ValueError, match="changed"):
         _export(path, context, lambda: context[-1], overwrite=True)
     assert (path.read_bytes(), sidecar.read_bytes()) == original
+
+def test_legacy_consent_is_recorded_with_original_and_report_coordinates(qapp, tmp_path, monkeypatch):
+    from geoworkbench.domain.depth_interval import DepthInterval
+    from geoworkbench.printing.interpretation_presentation_pdf_static_pages import export_static_presentation_pdf
+    from geoworkbench.services.interpretation_presentation_candidate_source import build_presentation_candidate_report
+    from geoworkbench.services.interpretation_presentation_content import (
+        confirm_presentation_content, prepare_presentation_content_review,
+    )
+    from geoworkbench.services.interpretation_presentation_legacy_alignment import (
+        confirm_presentation_legacy_alignment, prepare_presentation_legacy_alignment,
+    )
+
+    session, dataset, _, _ = _context("interactive_pdf", ())
+    interpretation = next(iter(session.current_well.interpretations.values()))
+    record = interpretation.intervals[0]
+    record.top_depth = 1000.25
+    source = build_presentation_candidate_report(
+        session, threshold=3., depth_interval=DepthInterval(1010., 1090.),
+    )
+    report = source.report
+    review = prepare_presentation_content_review(
+        session, report, target="interactive_pdf", depth_range=DepthInterval(1030., 1080.),
+        language="en", interval_ids=("candidate:1", "manual:0"), annotation_ids=(),
+        candidate_report=source,
+    )
+    approval = confirm_presentation_content(session, report, review)
+    alignment_review = prepare_presentation_legacy_alignment(
+        session, report, approval, active_content=approval, target="interactive_pdf",
+    )
+    alignment = confirm_presentation_legacy_alignment(
+        session, report, alignment_review, active_content=approval, target="interactive_pdf",
+        accepted_object_ids=("manual:0",),
+    )
+    path = tmp_path / "report.pdf"
+    result = export_static_presentation_pdf(
+        path, session, report, approval,
+        get_active_confirmation=lambda: approval, report_source=source, report_name="Interactive",
+        legacy_alignment=alignment, get_active_legacy_alignment=lambda: alignment,
+    )
+    options = dict(load_report_passport(result.passport_path)["render"]["options"])
+    assert loads(options["selected_object_ids"]) == ["candidate:1", "manual:0"]
+    payload = loads(options["legacy_axis_alignment"])
+    assert payload["mode"] == "operator-confirmed-current-axis-without-conversion"
+    assert payload["historical_axis_known"] is False
+    assert payload["axis_id"] == dataset.active_index_id
+    assert payload["axis_type"] == dataset.active_index.index_type.value
+    assert payload["depth_unit"] == "m"
+    assert payload["depth_range"] == [1030., 1080.]
+    assert payload["rows"] == [{
+        "object_id": "manual:0", "source": "authored_interval",
+        "record_id": record.interval_id, "interpretation_id": interpretation.interpretation_id,
+        "original_top": 1000.25, "original_bottom": record.bottom_depth,
+        "report_top": 1010., "report_bottom": record.bottom_depth,
+    }]
+    assert record.top_depth == 1000.25
+
+    original = path.read_bytes(), result.passport_path.read_bytes()
+    active = alignment
+    finalize = publication.finalize_presentation_pdf
+
+    def revoke_after_finalizing(*args, **kwargs):
+        nonlocal active
+        pdf = finalize(*args, **kwargs)
+        active = None
+        return pdf
+
+    monkeypatch.setattr(publication, "finalize_presentation_pdf", revoke_after_finalizing)
+    with pytest.raises(ValueError, match="Active legacy alignment confirmation"):
+        export_static_presentation_pdf(
+            path, session, report, approval,
+            get_active_confirmation=lambda: approval, report_source=source, report_name="Interactive",
+            legacy_alignment=alignment, get_active_legacy_alignment=lambda: active, overwrite=True,
+        )
+    assert (path.read_bytes(), result.passport_path.read_bytes()) == original
