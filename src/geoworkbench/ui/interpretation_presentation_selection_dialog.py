@@ -1,11 +1,12 @@
 """Explicit candidate selection for the first interactive PDF export mode."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from shiboken6 import delete, isValid
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 
 from geoworkbench.services.interpretation_presentation_intervals import PresentationIntervalCatalog
 from geoworkbench.services.localization import AppLanguage
+from geoworkbench.ui.window_geometry import fit_window_to_screen
 
 
 class PresentationSelectionDialog(QDialog):
@@ -39,7 +40,7 @@ class PresentationSelectionDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
-        self.resize(620, 390)
+        fit_window_to_screen(self, preferred=QSize(620, 390), minimum=QSize(380, 240))
 
     def exec_and_select(self) -> tuple[str, ...] | None:
         """Read the selection before releasing the finished native dialog."""

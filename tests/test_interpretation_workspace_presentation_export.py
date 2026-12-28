@@ -1,11 +1,14 @@
 """Exercise the interactive PDF action on the real interpretation workspace."""
 
 import pymupdf as fitz
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
+import pytest
+from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFileDialog, QMessageBox, QWidget
+from shiboken6 import delete
 
 from geoworkbench.domain.depth_interval import DepthInterval
 from geoworkbench.project.interpretation_calculation_controller import InterpretationCalculationController
+from geoworkbench.services.interpretation_presentation_intervals import build_presentation_interval_catalog
 from geoworkbench.services.localization import AppLanguage
 from geoworkbench.services.report_passport import load_report_passport, passport_sidecar_path
 from geoworkbench.ui.interpretation_presentation_selection_dialog import PresentationSelectionDialog
@@ -82,3 +85,41 @@ def test_interactive_pdf_action_cancellation_never_opens_save_dialog(qapp, monke
         workspace.close()
     monkeypatch.undo()
     assert "_show_export_error" not in vars(workspace)
+
+
+@pytest.mark.parametrize("language", tuple(AppLanguage))
+@pytest.mark.parametrize("available", (QRect(0, 0, 520, 350), QRect(-840, 40, 460, 300)))
+def test_presentation_selection_fits_parent_work_area(qapp, language, available):
+    class SmallScreen:
+        def availableGeometry(self):
+            return QRect(available)
+
+    class SmallScreenParent(QWidget):
+        def screen(self):
+            return SmallScreen()
+
+    _, _, source, _ = _context("interactive_pdf")
+    catalog = build_presentation_interval_catalog(source.report, DepthInterval(1010., 1090.))
+    parent = SmallScreenParent()
+    dialog = PresentationSelectionDialog(parent, catalog, language)
+    try:
+        assert available.contains(dialog.geometry())
+        assert dialog.minimumWidth() <= dialog.width()
+        assert dialog.minimumHeight() <= dialog.height()
+        layout = dialog.layout()
+        assert layout is not None
+        layout.activate()
+        assert available.contains(dialog.geometry())
+        buttons = dialog.findChild(QDialogButtonBox)
+        assert buttons is not None
+        buttons.layout().activate()
+        for role in (QDialogButtonBox.StandardButton.Ok, QDialogButtonBox.StandardButton.Cancel):
+            button = buttons.button(role)
+            assert button is not None and button.isEnabled()
+            assert dialog.rect().contains(QRect(button.mapTo(dialog, QPoint()), button.size()))
+        assert dialog.intervals.count() == 2
+        dialog.intervals.item(0).setCheckState(Qt.CheckState.Checked)
+        assert dialog.selected_ids() == ("candidate:0",)
+    finally:
+        delete(dialog)
+        delete(parent)
