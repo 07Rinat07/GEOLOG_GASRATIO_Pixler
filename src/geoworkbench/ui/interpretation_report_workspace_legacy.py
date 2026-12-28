@@ -31,6 +31,9 @@ from geoworkbench.domain.depth_interval import DepthInterval
 from geoworkbench.printing.hydrocarbon_interpretation_report_range import resolve_report_depth_range
 from geoworkbench.printing.interpretation_presentation_pdf_static_pages import export_static_presentation_pdf
 from geoworkbench.services.interpretation_presentation_candidate_source import build_presentation_candidate_report
+from geoworkbench.services.interpretation_presentation_annotation_handoff import (
+    prepare_presentation_annotation_catalog_review, validate_presentation_annotation_catalog_review,
+)
 from geoworkbench.services.interpretation_presentation_content import (
     ConfirmedPresentationContent, confirm_presentation_content, prepare_presentation_content_review,
 )
@@ -1898,15 +1901,32 @@ class InterpretationReportWorkspace(QWidget):
             full_range = resolve_report_depth_range("", dataset, language=language)
             depth_range = analysis or DepthInterval(full_range.top_depth, full_range.bottom_depth)
             catalog = build_presentation_interval_catalog(report, depth_range)
-            dialog = PresentationSelectionDialog(self, catalog, self.language)
+            composition = session.report_compositions.get(dataset.dataset_id)
+            annotation_review = (
+                prepare_presentation_annotation_catalog_review(
+                    session, report, target="interactive_pdf", depth_range=depth_range,
+                    language=language.value,
+                ) if composition is not None and composition.annotations else None
+            )
+            annotations = annotation_review.selection.objects if annotation_review is not None else ()
+            dialog = PresentationSelectionDialog(self, catalog, self.language, annotations)
             selected = dialog.exec_and_select()
             if selected is None:
                 return
             if not current():
                 raise ValueError("The active report changed during presentation selection")
+            annotation_ids = tuple(
+                item.removeprefix("annotation:") for item in selected if item.startswith("annotation:")
+            )
+            interval_ids = tuple(item for item in selected if not item.startswith("annotation:"))
+            if annotation_ids:
+                offered_ids = {annotation.annotation_id for annotation in annotations}
+                if annotation_review is None or not set(annotation_ids) <= offered_ids:
+                    raise ValueError("Selected annotation was not offered for review")
+                validate_presentation_annotation_catalog_review(session, report, annotation_review)
             review = prepare_presentation_content_review(
                 session, report, target="interactive_pdf", depth_range=depth_range,
-                language=language.value, interval_ids=selected, annotation_ids=(),
+                language=language.value, interval_ids=interval_ids, annotation_ids=annotation_ids,
                 candidate_report=source,
             )
             approved = confirm_presentation_content(session, report, review)

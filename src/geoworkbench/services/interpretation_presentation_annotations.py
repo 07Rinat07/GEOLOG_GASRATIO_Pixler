@@ -73,6 +73,58 @@ def select_presentation_annotations(
     A later export adapter must independently bind the context to the live
     report/axis and recheck the operator's permission before publication.
     """
+    if (
+        not isinstance(selected_annotation_ids, tuple)
+        or any(not isinstance(item, str) or not item.strip() for item in selected_annotation_ids)
+        or len(set(selected_annotation_ids)) != len(selected_annotation_ids)
+    ):
+        raise ValueError("Unique explicit annotation IDs required")
+    return _project_presentation_annotations(
+        composition, well_id=well_id, dataset_id=dataset_id, depth_axis_id=depth_axis_id,
+        depth_unit=depth_unit, depth_range=depth_range, language=language,
+        selected_annotation_ids=selected_annotation_ids,
+    )
+
+
+def build_presentation_annotation_catalog(
+    composition: InterpretationReportComposition,
+    *,
+    well_id: str,
+    dataset_id: str,
+    depth_axis_id: str,
+    depth_unit: str,
+    depth_range: DepthInterval,
+    language: str,
+) -> PresentationAnnotationSelection:
+    """List eligible unchecked choices in composition order, never grant consent."""
+    return _project_presentation_annotations(
+        composition, well_id=well_id, dataset_id=dataset_id, depth_axis_id=depth_axis_id,
+        depth_unit=depth_unit, depth_range=depth_range, language=language,
+        selected_annotation_ids=None,
+    )
+
+
+def _annotation_bounds(item: ReportAnnotationRecord) -> tuple[float, float] | None:
+    if item.anchor is ReportAnnotationAnchor.DEPTH:
+        assert item.depth is not None
+        return item.depth, item.depth
+    if item.anchor is ReportAnnotationAnchor.INTERVAL:
+        assert item.top_depth is not None and item.bottom_depth is not None
+        return item.top_depth, item.bottom_depth
+    return None
+
+
+def _project_presentation_annotations(
+    composition: InterpretationReportComposition,
+    *,
+    well_id: str,
+    dataset_id: str,
+    depth_axis_id: str,
+    depth_unit: str,
+    depth_range: DepthInterval,
+    language: str,
+    selected_annotation_ids: tuple[str, ...] | None,
+) -> PresentationAnnotationSelection:
     if not isinstance(composition, InterpretationReportComposition):
         raise ValueError("Report composition required")
     if any(not isinstance(value, str) or not value.strip()
@@ -85,13 +137,6 @@ def select_presentation_annotations(
     ):
         raise ValueError("Nonempty report depth range required")
     code = normalize_content_language(language)
-    if (
-        not isinstance(selected_annotation_ids, tuple)
-        or any(not isinstance(item, str) or not item.strip()
-               for item in selected_annotation_ids)
-        or len(set(selected_annotation_ids)) != len(selected_annotation_ids)
-    ):
-        raise ValueError("Unique explicit annotation IDs required")
     resolved = ensure_report_composition_id(composition, dataset_id)
     scope = report_annotation_scope_id(well_id, dataset_id, resolved.composition_id)
     records: dict[str, ReportAnnotationRecord] = {}
@@ -105,19 +150,24 @@ def select_presentation_annotations(
             raise ValueError("Ambiguous report annotation ID")
         records[record.annotation_id] = record
 
+    if selected_annotation_ids is None:
+        eligible: list[str] = []
+        for record in records.values():
+            bounds = _annotation_bounds(record)
+            if (record.visible and record.print_enabled and bounds is not None
+                    and bounds[1] >= depth_range.top_depth and bounds[0] <= depth_range.bottom_depth):
+                eligible.append(record.annotation_id)
+        selected_annotation_ids = tuple(eligible)
+
     objects: list[PresentationAnnotation] = []
     for identifier in selected_annotation_ids:
         item = records.get(identifier)
         if item is None or not item.visible or not item.print_enabled:
             raise ValueError("Selected annotation is not available for export")
-        if item.anchor is ReportAnnotationAnchor.DEPTH:
-            assert item.depth is not None
-            top = bottom = item.depth
-        elif item.anchor is ReportAnnotationAnchor.INTERVAL:
-            assert item.top_depth is not None and item.bottom_depth is not None
-            top, bottom = item.top_depth, item.bottom_depth
-        else:
+        bounds = _annotation_bounds(item)
+        if bounds is None:
             raise ValueError("Selected annotation has no depth anchor")
+        top, bottom = bounds
         if bottom < depth_range.top_depth or top > depth_range.bottom_depth:
             raise ValueError("Selected annotation is outside report depth range")
         objects.append(PresentationAnnotation(
