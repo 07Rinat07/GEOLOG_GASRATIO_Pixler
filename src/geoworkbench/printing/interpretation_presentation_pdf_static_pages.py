@@ -18,6 +18,7 @@ from geoworkbench.printing.interpretation_presentation_text_layout import (
     PresentationTextPage,
     paginate_presentation_text,
 )
+from geoworkbench.printing.unicode_support import print_font
 from geoworkbench.project.session import ProjectSession
 from geoworkbench.services.hydrocarbon_interpretation_legacy import HydrocarbonInterpretationReport
 from geoworkbench.services.interpretation_presentation_candidate_source import PresentationCandidateReport
@@ -109,7 +110,7 @@ def _configure_writer(writer: QPdfWriter) -> None:
 
 
 def _body_font() -> QFont:
-    return QFont("Sans Serif", 11)
+    return print_font(11)
 
 
 def _measure_overview(
@@ -241,7 +242,7 @@ def render_presentation_pdf_static_pages(
     if not painter.begin(writer):
         raise RuntimeError("Cannot start presentation PDF painter")
     body_font = _body_font()
-    heading_font = QFont("Sans Serif", 18)
+    heading_font = print_font(18)
 
     def text(value: str, font: QFont, area: PlacementRect) -> None:
         pages = paginate_presentation_text(
