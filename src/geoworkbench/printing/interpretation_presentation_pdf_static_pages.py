@@ -61,6 +61,32 @@ _SOURCE_LABELS = {
 }
 
 
+_POINT_LABELS = {
+    "ru": ("Точный отсчёт", "Нет точного отсчёта", "Неоднозначная глубина",
+           "Запрошенные каналы (ключи)"),
+    "kk": ("Нақты өлшем", "Нақты өлшем жоқ", "Тереңдік бірмәнді емес",
+           "Сұралған арналар (кілттер)"),
+    "en": ("Exact sample", "No exact sample", "Ambiguous depth", "Requested channels (keys)"),
+}
+
+
+def _point_details(item: PresentationAnnotationCard, language: str) -> tuple[str, ...]:
+    measurements = item.measurements
+    if measurements is None:
+        return ()
+    exact, missing, ambiguous, requested = _POINT_LABELS[language]
+    if measurements.status == "exact_row":
+        return (
+            f"{exact}: {measurements.actual_depth} {measurements.depth_unit}",
+            *(f"{value.mnemonic}: {value.value if value.value is not None else '—'} {value.unit}"
+              for value in measurements.values),
+        )
+    # No exact/unique row means no readings. Show the reason and the original
+    # channel keys rather than silently making the request look unselected.
+    status = missing if measurements.status == "no_exact_row" else ambiguous
+    return status, f"{requested}: {', '.join(item.requested_curve_keys)}"
+
+
 def _object_text(
     item: PresentationReportInterval | PresentationAnnotationCard,
     unit: str,
@@ -82,12 +108,7 @@ def _object_text(
         depth = f"{annotation.top_depth} {unit}"
         if annotation.top_depth != annotation.bottom_depth:
             depth = f"{annotation.top_depth} – {annotation.bottom_depth} {unit}"
-        measurements = item.measurements
-        values = () if measurements is None else tuple(
-            f"{value.mnemonic}: {value.value if value.value is not None else '—'} {value.unit}"
-            for value in measurements.values
-        )
-        details = (annotation.text, *values)
+        details = (annotation.text, *_point_details(item, language))
     card_lines = (title, f"{depth} ({axis.value.upper()})", f"{source_label}: {source}")
     return f"{title}\n{depth}", "\n".join((*card_lines, *(detail for detail in details if detail)))
 
