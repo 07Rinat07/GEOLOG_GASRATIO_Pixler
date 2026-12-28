@@ -7,7 +7,7 @@ from math import isfinite
 from pathlib import Path
 from typing import Iterator, Literal
 
-from PySide6.QtCore import QUrl, Qt, Signal
+from PySide6.QtCore import QMetaObject, QObject, QUrl, Qt, Signal
 from PySide6.QtGui import QDesktopServices, QPageLayout, QTextDocument
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 from PySide6.QtWidgets import (
@@ -120,6 +120,7 @@ class InterpretationReportWorkspace(QWidget):
         self._comparison_source_key: tuple[object, ...] | None = None
         self._comparison_dialog: QDialog | None = None
         self._geology_evidence_dialog: QDialog | None = None
+        self._geology_evidence_connections: list[QMetaObject.Connection] = []
         self._geology_html_field_selection: ConfirmedGeologyFieldSelection | None = None
         self._geology_pdf_field_selection: ConfirmedGeologyFieldSelection | None = None
         self._geology_print_field_selection: ConfirmedGeologyFieldSelection | None = None
@@ -634,6 +635,13 @@ class InterpretationReportWorkspace(QWidget):
         self._geology_print_source_key = None
         dialog = self._geology_evidence_dialog
         self._geology_evidence_dialog = None
+        connections, self._geology_evidence_connections = self._geology_evidence_connections, []
+        # The dialog can be retired from one of its own child signals. Keep
+        # deferred native deletion, but first release every callback that
+        # captured the old dialog, its controls and this workspace. A signal
+        # delivered before deletion must not change the next dialog's approval.
+        for connection in connections:
+            QObject.disconnect(connection)
         if dialog is not None:
             dialog.close()
             dialog.deleteLater()
@@ -1047,7 +1055,6 @@ class InterpretationReportWorkspace(QWidget):
             review.fields["base"].setText(f"{bounds[1]:.17g}")
             review.exec()
 
-        gis_button.clicked.connect(review_gis)
         combined_button = QPushButton(self._text(
             "Газ, геология и ГИС: совместный просмотр…",
             "Газ, геология және ГИС: бірлескен қарау…",
@@ -1256,7 +1263,6 @@ class InterpretationReportWorkspace(QWidget):
             finally:
                 preview.deleteLater()
 
-        combined_button.clicked.connect(review_combined)
         # Field-by-field MD detail is an explicitly chosen read-only preview.
         # Export approvals still refer to the complete verified evidence snapshot.
         field_choice = QComboBox(dialog)
@@ -1359,6 +1365,8 @@ class InterpretationReportWorkspace(QWidget):
         self._geology_evidence_dialog = dialog
 
         def update_candidate(index: int) -> None:
+            if self._geology_evidence_dialog is not dialog:
+                return
             # Each output requires its own approval of this exact interval.
             self._geology_html_field_selection = None
             self._geology_pdf_field_selection = None
@@ -1755,19 +1763,23 @@ class InterpretationReportWorkspace(QWidget):
                 "Field confirmed for next print",
             ))
 
-        confirm_field.clicked.connect(confirm_field_html)
-        confirm_pdf_field.clicked.connect(confirm_field_pdf)
-        confirm_word_field.clicked.connect(confirm_field_word)
-        confirm_excel_field.clicked.connect(confirm_field_excel)
-        confirm_print_field.clicked.connect(confirm_field_print)
-        include_pdf.clicked.connect(lambda: approve_observations())
-        include_word.clicked.connect(lambda: approve_observations("word"))
-        include_excel.clicked.connect(lambda: approve_observations("excel"))
-        include_print.clicked.connect(lambda: approve_observations("print"))
-        selector.currentIndexChanged.connect(update_candidate)
-        field_choice.currentIndexChanged.connect(
-            lambda _index: update_candidate(selector.currentIndex())
-        )
+        self._geology_evidence_connections = [
+            gis_button.clicked.connect(review_gis),
+            combined_button.clicked.connect(review_combined),
+            confirm_field.clicked.connect(confirm_field_html),
+            confirm_pdf_field.clicked.connect(confirm_field_pdf),
+            confirm_word_field.clicked.connect(confirm_field_word),
+            confirm_excel_field.clicked.connect(confirm_field_excel),
+            confirm_print_field.clicked.connect(confirm_field_print),
+            include_pdf.clicked.connect(lambda: approve_observations()),
+            include_word.clicked.connect(lambda: approve_observations("word")),
+            include_excel.clicked.connect(lambda: approve_observations("excel")),
+            include_print.clicked.connect(lambda: approve_observations("print")),
+            selector.currentIndexChanged.connect(update_candidate),
+            field_choice.currentIndexChanged.connect(
+                lambda _index: update_candidate(selector.currentIndex())
+            ),
+        ]
         update_candidate(0)
         if self._geology_evidence_dialog is dialog:
             dialog.resize(960, 580)
