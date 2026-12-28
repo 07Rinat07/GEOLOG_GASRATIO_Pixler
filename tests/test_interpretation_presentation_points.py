@@ -14,7 +14,7 @@ from geoworkbench.services.hydrocarbon_interpretation import (
     build_hydrocarbon_interpretation_report,
 )
 from geoworkbench.services.interpretation_presentation_points import (
-    review_presentation_point_measurements,
+    point_measurement_details, presentation_point_curve_choices, review_presentation_point_measurements,
 )
 from geoworkbench.services.interpretation_presentation_source import (
     PresentationSourceChanged, capture_presentation_measurement_source,
@@ -154,6 +154,7 @@ def test_unverified_source_is_rejected_before_reading(change):
     else:
         curve.metadata = replace(curve.metadata, source_dataset_id="other")
     report, source = _capture(session)
+    assert [choice.curve_key for choice in presentation_point_curve_choices(session, report, source)] == ["TG"]
     with pytest.raises(ValueError, match="verified source"):
         _review(session, report, source)
 
@@ -192,3 +193,21 @@ def test_empty_curve_selection_does_not_read_other_channels():
     result = _review(session, report, source, curve_keys=())
     assert result.status == "exact_row"
     assert result.values == ()
+
+@pytest.mark.parametrize("domain", (DepthDomain.MD, DepthDomain.TVD, DepthDomain.TVDSS))
+def test_point_choice_catalog_preserves_keys_and_reports_ambiguity_without_values(domain):
+    session, dataset = _context(depths=(100., 101., 101., 110.), domain=domain)
+    old = dataset.curves["GR"]
+    dataset.curves["GR-second"] = CurveData(replace(old.metadata, curve_id="second"), old.values.copy())
+    report, source = _capture(session)
+    choices = presentation_point_curve_choices(session, report, source)
+    assert [(choice.curve_key, choice.mnemonic, choice.unit) for choice in choices] == [
+        ("TG", "TG", "%"), ("GR", "GR", "API"), ("GR-second", "GR", "API"),
+    ]
+    result = _review(session, report, source, curve_keys=("GR-second",))
+    assert point_measurement_details(result, ("GR-second",), "en") == (
+        "Ambiguous depth", "Requested channels (keys): GR-second",
+    )
+    dataset.curves["GR-second"].values[0] = 100.
+    with pytest.raises(PresentationSourceChanged):
+        presentation_point_curve_choices(session, report, source)

@@ -12,7 +12,7 @@ from geoworkbench.services.interpretation_presentation_intervals import build_pr
 from geoworkbench.services.localization import AppLanguage
 from geoworkbench.services.report_passport import load_report_passport, passport_sidecar_path
 from geoworkbench.ui.interpretation_presentation_selection_dialog import (
-    PresentationLegacyAlignmentDialog, PresentationSelectionDialog,
+    PresentationLegacyAlignmentDialog, PresentationPointChannelsDialog, PresentationSelectionDialog,
 )
 from geoworkbench.ui.interpretation_report_workspace import InterpretationReportWorkspace
 from test_interpretation_presentation_chart_selection import _context
@@ -330,6 +330,7 @@ def test_annotation_selection_requires_review_of_exact_original_depth(qapp, tmp_
         return str(path), "PDF (*.pdf)"
 
     monkeypatch.setattr(PresentationSelectionDialog, "exec", select)
+    monkeypatch.setattr(PresentationPointChannelsDialog, "exec", lambda _dialog: QDialog.DialogCode.Accepted)
     monkeypatch.setattr(PresentationLegacyAlignmentDialog, "exec", review)
     monkeypatch.setattr(QFileDialog, "getSaveFileName", save)
     monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.No)
@@ -349,6 +350,7 @@ def test_annotation_selection_requires_review_of_exact_original_depth(qapp, tmp_
                     [text] = [card for card in cards if "Author point observation" in card]
                     assert "1040.0" in text and "Exact sample" not in text and "TG:" not in text
             options = dict(load_report_passport(passport_sidecar_path(path))["render"]["options"])
+            assert "point_measurement_requests" not in options
             assert options["selected_object_ids"] == {
                 "accept": '["annotation:mark"]',
                 "mixed": '["candidate:0", "manual:0", "annotation:mark"]',
@@ -361,3 +363,164 @@ def test_annotation_selection_requires_review_of_exact_original_depth(qapp, tmp_
     finally:
         workspace.close()
         delete(workspace)
+
+
+@pytest.mark.parametrize("decision", ("accept", "cancel", "change_channels", "change_review", "change_save"))
+def test_point_channels_are_explicit_per_point_and_reviewed_before_publication(
+    qapp, tmp_path, monkeypatch, decision,
+):
+    from dataclasses import replace
+    from json import loads
+
+    from geoworkbench.domain.models import CurveData
+    from geoworkbench.domain.report_annotations import (
+        ReportAnnotationAnchor, ReportAnnotationKind, ReportAnnotationRecord, report_annotation_scope_id,
+    )
+    from geoworkbench.domain.report_composition import InterpretationReportComposition
+    from test_interpretation_presentation_points import _context as point_context
+
+    session, dataset = point_context()
+    alias = dataset.curves["GR"]
+    values = alias.values.copy()
+    values[2] = float("nan")
+    dataset.curves["GR_alias"] = CurveData(replace(alias.metadata, curve_id="GR_alias"), values)
+    scope = report_annotation_scope_id("well", "data", "composition")
+    points = tuple(
+        ReportAnnotationRecord(
+            label, scope, ReportAnnotationKind.CALLOUT, ReportAnnotationAnchor.DEPTH,
+            text=label, depth=depth,
+        )
+        for label, depth in (("Zero point", 101.), ("Null point", 102.), ("Gap point", 105.), ("Note only", 110.))
+    )
+    session.report_compositions["data"] = InterpretationReportComposition(
+        composition_id="composition", annotations=points,
+    )
+    workspace = InterpretationReportWorkspace(InterpretationCalculationController(session), language=AppLanguage.EN)
+    workspace.refresh()
+    path = tmp_path / "points.pdf"
+    errors, saves, reviews = [], [], []
+    monkeypatch.setattr(InterpretationReportWorkspace, "_show_export_error", lambda _self, error: errors.append(error))
+
+    def select(dialog):
+        for index in range(dialog.intervals.count()):
+            item = dialog.intervals.item(index)
+            if str(item.data(Qt.ItemDataRole.UserRole)).startswith("annotation:"):
+                item.setCheckState(Qt.CheckState.Checked)
+        return QDialog.DialogCode.Accepted
+
+    def channels(dialog):
+        assert dialog.point_selector.count() == 4
+        rows = {
+            dialog.curves.item(i).data(Qt.ItemDataRole.UserRole): dialog.curves.item(i)
+            for i in range(dialog.curves.count())
+        }
+        assert set(rows) == {"TG", "GR", "GR_alias"}
+        assert all(item.checkState() == Qt.CheckState.Unchecked for item in rows.values())
+        rows["TG"].setCheckState(Qt.CheckState.Checked)
+        dialog.point_selector.setCurrentIndex(1)
+        assert all(item.checkState() == Qt.CheckState.Unchecked for item in rows.values())
+        rows["GR_alias"].setCheckState(Qt.CheckState.Checked)
+        dialog.point_selector.setCurrentIndex(2)
+        rows["GR"].setCheckState(Qt.CheckState.Checked)
+        dialog.point_selector.setCurrentIndex(3)
+        assert all(item.checkState() == Qt.CheckState.Unchecked for item in rows.values())
+        dialog.point_selector.setCurrentIndex(0)
+        assert rows["TG"].checkState() == Qt.CheckState.Checked
+        assert rows["GR"].checkState() == Qt.CheckState.Unchecked
+        if decision == "change_channels":
+            dataset.curves["TG"].values[1] = 99.
+        return QDialog.DialogCode.Rejected if decision == "cancel" else QDialog.DialogCode.Accepted
+
+    def review(dialog):
+        reviews.append(True)
+        text = dialog.details.toPlainText()
+        assert "TG: 0.0 %" in text and "GR [GR_alias]: — API" in text
+        assert "No exact sample" in text and "Requested channels (keys): GR" in text
+        assert "No curve values requested." in text
+        if decision == "change_review":
+            dataset.curves["TG"].values[1] = 99.
+        return QDialog.DialogCode.Accepted
+
+    def save(*_args):
+        saves.append(True)
+        if decision == "change_save":
+            dataset.curves["TG"].values[1] = 99.
+        return str(path), "PDF (*.pdf)"
+
+    monkeypatch.setattr(PresentationSelectionDialog, "exec", select)
+    monkeypatch.setattr(PresentationPointChannelsDialog, "exec", channels)
+    monkeypatch.setattr(PresentationLegacyAlignmentDialog, "exec", review)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", save)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.No)
+    try:
+        workspace.presentation_pdf_button.click()
+        assert not workspace.findChildren(PresentationPointChannelsDialog)
+        assert reviews == ([] if decision in ("cancel", "change_channels") else [True])
+        if decision == "accept":
+            assert not errors and saves == [True]
+            with fitz.open(path) as pdf:
+                cards = [page.get_text() for page in pdf]
+                [zero] = [card for card in cards if "Zero point" in card]
+                [null] = [card for card in cards if "Null point" in card]
+                [gap] = [card for card in cards if "Gap point" in card]
+                [note] = [card for card in cards if "Note only" in card]
+                assert "TG: 0.0 %" in zero and "GR:" not in zero
+                assert "GR [GR_alias]: — API" in null and "TG:" not in null
+                assert "No exact sample" in gap and "Requested channels (keys): GR" in gap
+                assert "Exact sample" not in note and "TG:" not in note
+            options = dict(load_report_passport(passport_sidecar_path(path))["render"]["options"])
+            requests = loads(options["point_measurement_requests"])
+            assert [(row["curve_keys"], row["status"], row["actual_depth"]) for row in requests] == [
+                (["TG"], "exact_row", 101.), (["GR_alias"], "exact_row", 102.), (["GR"], "no_exact_row", None),
+            ]
+            assert [row["object_id"] for row in requests] == [
+                "annotation:Zero point", "annotation:Null point", "annotation:Gap point",
+            ]
+        else:
+            assert saves == ([True] if decision == "change_save" else [])
+            assert not path.exists() and not passport_sidecar_path(path).exists()
+            assert bool(errors) == (decision != "cancel")
+    finally:
+        workspace.close()
+        delete(workspace)
+
+@pytest.mark.parametrize("language", tuple(AppLanguage))
+def test_point_channel_dialog_fits_small_screen_with_long_identifiers(qapp, language):
+    from geoworkbench.domain.report_annotations import ReportAnnotationAnchor, ReportAnnotationKind
+    from geoworkbench.services.interpretation_presentation_annotations import PresentationAnnotation
+    from geoworkbench.services.interpretation_presentation_points import PresentationPointCurveChoice
+
+    available = QRect(-840, 40, 460, 300)
+
+    class SmallScreen:
+        def availableGeometry(self):
+            return QRect(available)
+
+    class SmallScreenParent(QWidget):
+        def screen(self):
+            return SmallScreen()
+
+    identifier = "point-" + "x" * 115
+    point = PresentationAnnotation(
+        f"annotation:{identifier}", identifier, ReportAnnotationKind.CALLOUT, ReportAnnotationAnchor.DEPTH,
+        101., 101., "Note", None,
+    )
+    parent = SmallScreenParent()
+    dialog = PresentationPointChannelsDialog(
+        parent, (point,), (PresentationPointCurveChoice("curve-" + "y" * 120, "TG", "%"),), "m", language,
+    )
+    try:
+        assert dialog.layout() is not None
+        dialog.layout().activate()
+        assert available.contains(dialog.geometry())
+        buttons = dialog.findChild(QDialogButtonBox)
+        assert buttons is not None
+        buttons.layout().activate()
+        for role in (QDialogButtonBox.StandardButton.Ok, QDialogButtonBox.StandardButton.Cancel):
+            button = buttons.button(role)
+            assert button is not None and button.isEnabled()
+            assert dialog.rect().contains(QRect(button.mapTo(dialog, QPoint()), button.size()))
+        assert dialog.selected_requests() == ()
+    finally:
+        delete(dialog)
+        delete(parent)

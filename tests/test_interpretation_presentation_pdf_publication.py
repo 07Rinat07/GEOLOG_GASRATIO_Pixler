@@ -138,6 +138,8 @@ def test_publication_preserves_an_existing_pdf_without_a_passport(qapp, tmp_path
      ("selected_object_ids", '[]')),
     (PRESENTATION_LINK_NAVIGATION, ("selected_object_ids", '["candidate:1", "candidate:0"]'),
      ("legacy_axis_alignment", '{"historical_axis_known":true}')),
+    (PRESENTATION_LINK_NAVIGATION, ("selected_object_ids", '["candidate:1", "candidate:0"]'),
+     ("point_measurement_requests", '[{"object_id":"annotation:unexpected","curve_keys":["TG"]}]')),
 ))
 def test_publication_rejects_incorrect_or_ambiguous_selection_provenance(qapp, tmp_path, options):
     prepared = _prepared(render_options=options)

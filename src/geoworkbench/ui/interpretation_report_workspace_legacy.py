@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from geoworkbench.domain.depth_interval import DepthInterval
+from geoworkbench.domain.report_annotations import ReportAnnotationAnchor
 from geoworkbench.printing.hydrocarbon_interpretation_report_range import resolve_report_depth_range
 from geoworkbench.printing.interpretation_presentation_pdf_static_pages import export_static_presentation_pdf
 from geoworkbench.services.interpretation_presentation_candidate_source import build_presentation_candidate_report
@@ -35,15 +36,19 @@ from geoworkbench.services.interpretation_presentation_annotation_handoff import
     prepare_presentation_annotation_catalog_review, validate_presentation_annotation_catalog_review,
 )
 from geoworkbench.services.interpretation_presentation_content import (
-    ConfirmedPresentationContent, confirm_presentation_content, prepare_presentation_content_review,
+    ConfirmedPresentationContent, PresentationPointRequest, confirm_presentation_content, prepare_presentation_content_review,
 )
 from geoworkbench.services.interpretation_presentation_intervals import build_presentation_interval_catalog
 from geoworkbench.services.interpretation_presentation_legacy_alignment import (
     ConfirmedPresentationLegacyAlignment, confirm_presentation_legacy_alignment,
     prepare_presentation_legacy_alignment,
 )
+from geoworkbench.services.interpretation_presentation_points import presentation_point_curve_choices
+from geoworkbench.services.interpretation_presentation_source import (
+    capture_presentation_measurement_source, validate_presentation_measurement_source,
+)
 from geoworkbench.ui.interpretation_presentation_selection_dialog import (
-    PresentationLegacyAlignmentDialog, PresentationSelectionDialog,
+    PresentationLegacyAlignmentDialog, PresentationPointChannelsDialog, PresentationSelectionDialog,
 )
 
 from geoworkbench.data.hydrocarbon_interpretation_export import (
@@ -1924,10 +1929,32 @@ class InterpretationReportWorkspace(QWidget):
                 if annotation_review is None or not set(annotation_ids) <= offered_ids:
                     raise ValueError("Selected annotation was not offered for review")
                 validate_presentation_annotation_catalog_review(session, report, annotation_review)
+            point_requests: tuple[PresentationPointRequest, ...] = ()
+            points = tuple(
+                item for item in annotations
+                if item.annotation_id in annotation_ids and item.anchor is ReportAnnotationAnchor.DEPTH
+            )
+            if points:
+                measurement_source = capture_presentation_measurement_source(session, report)
+                choices = presentation_point_curve_choices(session, report, measurement_source)
+                if choices:
+                    channel_dialog = PresentationPointChannelsDialog(
+                        self, points, choices, catalog.depth_unit, self.language,
+                    )
+                    requests = channel_dialog.exec_and_select()
+                    if requests is None:
+                        return
+                    point_requests = requests
+                    if not current():
+                        raise ValueError("The active report changed during point channel selection")
+                    validate_presentation_measurement_source(session, report, measurement_source)
+                    if annotation_review is None:
+                        raise ValueError("Point annotation review is missing")
+                    validate_presentation_annotation_catalog_review(session, report, annotation_review)
             review = prepare_presentation_content_review(
                 session, report, target="interactive_pdf", depth_range=depth_range,
                 language=language.value, interval_ids=interval_ids, annotation_ids=annotation_ids,
-                candidate_report=source,
+                point_requests=point_requests, candidate_report=source,
             )
             approved = confirm_presentation_content(session, report, review)
 

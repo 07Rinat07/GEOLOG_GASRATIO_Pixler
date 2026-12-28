@@ -10,6 +10,7 @@ from geoworkbench.printing.interpretation_presentation_pdf_writer import finaliz
 from geoworkbench.services.interpretation_presentation_chart_capture import PresentationChartCapture
 from geoworkbench.services.interpretation_presentation_chart_pages import PresentationChartPages
 from geoworkbench.services.interpretation_presentation_chart_placement import PlacementRect
+from geoworkbench.services.interpretation_presentation_content import PresentationAnnotationCard
 from geoworkbench.services.interpretation_presentation_intervals import PresentationReportInterval
 from geoworkbench.services.interpretation_presentation_legacy_alignment import (
     presentation_legacy_alignment_rows,
@@ -31,15 +32,34 @@ PRESENTATION_LINK_NAVIGATION = ("presentation_mode", "link-navigation")
 
 
 def presentation_pdf_render_options(capture: PresentationChartCapture) -> tuple[tuple[str, str], ...]:
-    """Record the ordered selected objects and verified legacy-axis consent.
+    """Record selected objects, explicit point requests and verified legacy-axis consent.
 
     This is current-axis operator acceptance, not proof of historical alignment
     or a persistent authorization. Old passports remain readable.
     """
-    options = (
+    options: tuple[tuple[str, str], ...] = (
         PRESENTATION_LINK_NAVIGATION,
         ("selected_object_ids", dumps([item.object_id for item in capture.objects], ensure_ascii=False)),
     )
+    point_requests = []
+    for item in capture.objects:
+        if not isinstance(item, PresentationAnnotationCard) or not item.requested_curve_keys:
+            continue
+        measurement = item.measurements
+        if measurement is None:
+            raise ValueError("Selected point channels have no reviewed measurement status")
+        point_requests.append({
+            "object_id": item.object_id,
+            "curve_keys": item.requested_curve_keys,
+            "status": measurement.status,
+            "requested_depth": measurement.requested_depth,
+            "actual_depth": measurement.actual_depth,
+            "row_index": measurement.row_index,
+        })
+    if point_requests:
+        options += (("point_measurement_requests", dumps(
+            point_requests, ensure_ascii=False, sort_keys=True, allow_nan=False,
+        )),)
     expected_rows = presentation_legacy_alignment_rows(capture.objects)
     bounds = {
         item.object_id: (
