@@ -6,10 +6,12 @@ No geology correlation runs in background refresh/print/export.
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from dataclasses import replace
 
 import pytest
 from PySide6.QtWidgets import QComboBox, QMessageBox, QPushButton, QTextBrowser
+from shiboken6 import delete, isValid
 
 from geoworkbench.domain.models import DatasetIndex, IndexRole, IndexType
 from geoworkbench.project.interpretation_calculation_controller import (
@@ -47,7 +49,35 @@ def _candidate(top: float, bottom: float) -> HydrocarbonCandidateInterval:
     )
 
 
+# The helper creates standalone test-owned widgets, not MainWindow-owned
+# tabs. A close() merely hides them; release the native root while the
+# test still owns it, even when an assertion failed.
+_workspace_ownership: ExitStack | None = None
+
+
+def _release_workspace(workspace: InterpretationReportWorkspace) -> None:
+    if isValid(workspace):
+        try:
+            workspace._clear_geology_evidence()
+            workspace.close()
+        finally:
+            delete(workspace)
+
+
+@pytest.fixture(autouse=True)
+def _owned_geology_workspaces(monkeypatch):
+    global _workspace_ownership
+    assert _workspace_ownership is None
+    try:
+        with ExitStack() as ownership:
+            _workspace_ownership = ownership
+            yield
+    finally:
+        _workspace_ownership = None
+
+
 def _workspace(monkeypatch, language=AppLanguage.EN, *, with_candidates=True):
+    assert _workspace_ownership is not None, "Import the geology workspace ownership fixture"
     session = _session()
     builder = legacy.build_hydrocarbon_interpretation_report
 
@@ -65,6 +95,7 @@ def _workspace(monkeypatch, language=AppLanguage.EN, *, with_candidates=True):
     workspace = InterpretationReportWorkspace(
         InterpretationCalculationController(session), language=language,
     )
+    _workspace_ownership.callback(_release_workspace, workspace)
     return workspace, session
 
 
@@ -351,3 +382,30 @@ def test_operator_confirms_source_bound_field_html_without_other_exports(
     assert workspace._geology_html_field_selection is None
     assert workspace._geology_evidence_dialog is None
     workspace.close()
+
+
+def test_retired_geology_dialog_cannot_revoke_new_dialog_approval(qapp, monkeypatch):
+    workspace, _ = _workspace(monkeypatch)
+    try:
+        workspace.geology_evidence_button.click()
+        retired = workspace._geology_evidence_dialog
+        assert retired is not None
+        old_selector = retired.findChild(QComboBox, "interpretation-geology-evidence-select")
+        assert old_selector is not None
+
+        workspace.refresh()
+        assert workspace._geology_evidence_dialog is None
+        workspace.geology_evidence_button.click()
+        current = workspace._geology_evidence_dialog
+        assert current is not None and current is not retired
+        current.findChild(QPushButton, "interpretation-geology-include-in-pdf").click()
+        approval = workspace._geology_pdf_evidence
+        assert approval
+
+        # A retired dialog awaiting DeferredDelete must not affect the live
+        # report if one of its connected controls emits before destruction.
+        old_selector.setCurrentIndex(1)
+        assert workspace._geology_evidence_dialog is current
+        assert workspace._geology_pdf_evidence == approval
+    finally:
+        workspace.close()

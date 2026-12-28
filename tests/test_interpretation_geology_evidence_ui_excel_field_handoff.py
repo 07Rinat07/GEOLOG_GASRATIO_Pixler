@@ -12,6 +12,9 @@ from geoworkbench.services.localization import AppLanguage
 from geoworkbench.services.interpretation_geology_interval_evidence_html import (
     geology_interval_evidence_table,
 )
+from test_interpretation_geology_evidence_operator_ui import (
+    _owned_geology_workspaces as _owned_geology_workspaces,
+)
 from test_interpretation_geology_evidence_operator_ui import _workspace
 from test_interpretation_geology_evidence_ui_pdf_handoff import (
     _bounded_native_qt as _bounded_native_qt,

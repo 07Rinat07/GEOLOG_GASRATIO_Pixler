@@ -10,6 +10,9 @@ from geoworkbench.domain.models import CurveData, CurveMetadata, LithologyInterv
 from geoworkbench.services.localization import AppLanguage
 from geoworkbench.ui import interpretation_report_workspace_legacy as legacy
 from geoworkbench.ui.gis_reference_dialog import GisReferenceDialog
+from test_interpretation_geology_evidence_operator_ui import (
+    _owned_geology_workspaces as _owned_geology_workspaces,
+)
 from test_gis_external_exact_review import _copy
 from test_interpretation_geology_evidence_operator_ui import _candidate, _workspace
 

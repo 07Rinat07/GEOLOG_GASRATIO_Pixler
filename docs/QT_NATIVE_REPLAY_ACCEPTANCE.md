@@ -4,6 +4,45 @@
 и ранее `0xC0000374`). Зелёный повтор CI **не доказывает устранение причины**.
 Ручной workflow не входит в три обязательных Windows Release Gate.
 
+## Отложенное уничтожение диалога «Газ и геология», 28 декабря 2026
+
+На `d4f599fa` локальный Linux offscreen, Python 3.12.16 и PySide6 6.11.1:
+полный pytest (14406 собранных тестов) аварийно завершился при
+`test_las3_modal_reopen_geolog_json_ru`. Перехват `__cxa_pure_virtual` и
+журнал `DeferredDelete` установили последнее доставленное событие:
+`QDialog / interpretation-geology-evidence-dialog / InterpretationReportWorkspace`.
+Нативный стек: `QWidget::destroy + 0x27d → QWidget::~QWidget → QObject::event →
+sendPostedEvents → QEventLoop::exec`. Цикл ожидания LAS доставляет старые события;
+ошибка алгоритма чтения LAS не установлена.
+
+Сокращённый исходный порядок (139 тестов, exit 134 на LAS 3) воспроизвёл тот же стек:
+
+```sh
+python -m pytest -v tests/test_gas_interval_combined_evidence_ui.py \
+  tests/test_gis_geology_confirmed_html_ui.py tests/test_gis_print_workspace_pdf.py \
+  tests/test_interpretation_geology_evidence_operator_ui.py \
+  tests/test_interpretation_geology_evidence_ui_pdf_handoff.py \
+  tests/test_interpretation_geology_print_workflow.py \
+  tests/test_las3_modal_reopen_acceptance.py::test_las3_modal_reopen_geolog_json_ru
+```
+
+Независимая регрессия: после refresh и повторного открытия изменение старого
+selector отозвало действующее подтверждение PDF и закрыло новое окно.
+Отсоединение только собственных сигналов старого диалога и проверка его
+идентичности устранили эту регрессию. Один такой патч, однако, не устранил
+нативный сбой: сокращённый прогон завершился exit 139 при создании QDialog.
+Помимо исправления приложения явно завершена собственность standalone
+workspace в тестах: `close()` только скрывает Qt-виджет, fixture освобождает
+свои корневые виджеты после окончания проверок, включая исключения. Общая
+очистка Qt, разбиение, условия тестов и Release Gate не изменены.
+С обеими правками сравнительный локальный прогон прошёл 140/140 (с новой
+регрессией), в том числе при прежнем журналировании native stack/DeferredDelete.
+
+Нужно проверить полный Windows Release Gate и post-merge main.
+Нативный механизм повреждения Qt и его связь с Windows #544 ещё не доказаны;
+задача #544 остаётся открытой. Одноразовые диагностические инструменты в main
+не включены.
+
 ## Полный предпросмотр PDF, 21 декабря 2026
 
 На `3fef0ee9` [Windows Quality Gate для #1051](https://github.com/07Rinat07/GEOLOG_GASRATIO_Pixler/actions/runs/50767328863/job/156661174086)
