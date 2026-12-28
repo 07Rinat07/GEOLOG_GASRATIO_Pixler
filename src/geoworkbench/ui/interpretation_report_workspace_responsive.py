@@ -214,6 +214,7 @@ class InterpretationReportWorkspace(_CompatibleInterpretationReportWorkspace):
             self.xlsx_button,
             self.docx_button,
             self.pdf_button,
+            self.presentation_pdf_button,
             self.print_button,
         ):
             button.setMinimumWidth(0)
@@ -441,6 +442,7 @@ class InterpretationReportWorkspace(_CompatibleInterpretationReportWorkspace):
             self.xlsx_button,
             self.docx_button,
             self.pdf_button,
+            self.presentation_pdf_button,
             self.print_button,
         )
         self.export_label.setVisible(not compact)
@@ -454,6 +456,7 @@ class InterpretationReportWorkspace(_CompatibleInterpretationReportWorkspace):
             self._export_grid.addWidget(self.word_orientation, 1, 1)
             self._export_grid.addWidget(self.pdf_button, 2, 0)
             self._export_grid.addWidget(self.print_button, 2, 1)
+            self._export_grid.addWidget(self.presentation_pdf_button, 3, 0, 1, 2)
             self._export_grid.setColumnStretch(0, 1)
             self._export_grid.setColumnStretch(1, 1)
         else:

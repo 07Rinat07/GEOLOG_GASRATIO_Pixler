@@ -27,6 +27,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from geoworkbench.domain.depth_interval import DepthInterval
+from geoworkbench.printing.hydrocarbon_interpretation_report_range import resolve_report_depth_range
+from geoworkbench.printing.interpretation_presentation_pdf_static_pages import export_static_presentation_pdf
+from geoworkbench.services.interpretation_presentation_candidate_source import build_presentation_candidate_report
+from geoworkbench.services.interpretation_presentation_content import (
+    ConfirmedPresentationContent, confirm_presentation_content, prepare_presentation_content_review,
+)
+from geoworkbench.services.interpretation_presentation_intervals import build_presentation_interval_catalog
+from geoworkbench.ui.interpretation_presentation_selection_dialog import PresentationSelectionDialog
+
 from geoworkbench.data.hydrocarbon_interpretation_export import (
     HydrocarbonInterpretationExportError,
     export_hydrocarbon_interpretation_docx,
@@ -401,6 +411,10 @@ class InterpretationReportWorkspace(QWidget):
         self.pdf_button = QPushButton("PDF")
         self.pdf_button.clicked.connect(self._export_pdf)
         export_row.addWidget(self.pdf_button)
+        self.presentation_pdf_button = QPushButton()
+        self.presentation_pdf_button.setObjectName("interpretation-interactive-pdf-action")
+        self.presentation_pdf_button.clicked.connect(self._export_presentation_pdf)
+        export_row.addWidget(self.presentation_pdf_button)
         self.print_button = QPushButton(self._text("Печать…", "Басып шығару…", "Print…"))
         self.print_button.clicked.connect(self._print_report)
         export_row.addWidget(self.print_button)
@@ -1828,6 +1842,75 @@ class InterpretationReportWorkspace(QWidget):
             return
         self._show_export_success(exported)
 
+    def _export_presentation_pdf(self) -> None:
+        original = self.report
+        if (
+            self._export_in_progress or original is None
+            or self._is_mixture_mode() or original.report_profile != "standard"
+        ):
+            return
+        session = self.controller.session
+        dataset = session.current_dataset
+        if dataset is None:
+            return
+        language = self._report_output_language()
+        mode = self._report_mode()
+        threshold = self.threshold.value()
+        analysis = self.controller.depth_interval
+
+        def current() -> bool:
+            return (
+                self.report is original and self.controller.session is session
+                and self._report_mode() == mode and self.threshold.value() == threshold
+                and self.controller.depth_interval == analysis
+                and self._report_output_language() == language
+            )
+
+        try:
+            source = build_presentation_candidate_report(session, threshold=threshold, depth_interval=analysis)
+            report = source.report
+            if (
+                report.candidates != original.candidates or report.dataset_id != original.dataset_id
+                or report.analysis_depth_interval != original.analysis_depth_interval
+                or report.threshold != original.threshold
+                or report.depth_axis_id != original.depth_axis_id
+            ):
+                raise ValueError("Refresh the interpretation report before exporting")
+            full_range = resolve_report_depth_range("", dataset, language=language)
+            depth_range = analysis or DepthInterval(full_range.top_depth, full_range.bottom_depth)
+            catalog = build_presentation_interval_catalog(report, depth_range)
+            dialog = PresentationSelectionDialog(self, catalog, self.language)
+            selected = dialog.exec_and_select()
+            if selected is None:
+                return
+            if not current():
+                raise ValueError("The active report changed during presentation selection")
+            review = prepare_presentation_content_review(
+                session, report, target="interactive_pdf", depth_range=depth_range,
+                language=language.value, interval_ids=selected, annotation_ids=(),
+                candidate_report=source,
+            )
+            approved = confirm_presentation_content(session, report, review)
+
+            def active_approval() -> ConfirmedPresentationContent | None:
+                return approved if current() else None
+
+            target = self._choose_target(".pdf", "PDF (*.pdf)", report_stem="interpretation_interactive")
+            if target is None:
+                return
+            overwrite = target.exists()
+            title = self.presentation_pdf_button.text().rstrip("…")
+            with self._report_export_progress(title):
+                result = export_static_presentation_pdf(
+                    target, session, report, approved, get_active_confirmation=active_approval,
+                    report_source=source, report_name=f"{title} — {report.well_name}",
+                    overwrite=overwrite,
+                )
+        except (OSError, RuntimeError, ValueError) as exc:
+            self._show_export_error(exc)
+            return
+        self._show_export_success(result.output_paths[0])
+
     def _export_pdf(self) -> None:
         report = self._require_any_report()
         if report is None:
@@ -1925,7 +2008,9 @@ class InterpretationReportWorkspace(QWidget):
         document.setHtml(self._hydrocarbon_print_html(report))
         document.print_(printer)
 
-    def _choose_target(self, suffix: str, file_filter: str) -> Path | None:
+    def _choose_target(
+        self, suffix: str, file_filter: str, *, report_stem: str | None = None,
+    ) -> Path | None:
         report = self._require_any_report()
         if report is None:
             return None
@@ -1933,7 +2018,7 @@ class InterpretationReportWorkspace(QWidget):
             character if character.isalnum() or character in "-_" else "_"
             for character in report.well_name
         ).strip("_")
-        report_stem = (
+        report_stem = report_stem or (
             "gas-mixture-ramp"
             if isinstance(report, GasMixtureRampReport)
             else "mud-gas-interpretation"
@@ -2040,6 +2125,10 @@ class InterpretationReportWorkspace(QWidget):
         self.xlsx_button.setEnabled(tabular)
         self.docx_button.setEnabled(tabular)
         self.pdf_button.setEnabled(enabled)
+        self.presentation_pdf_button.setEnabled(
+            enabled and not self._is_mixture_mode()
+            and self.report is not None and self.report.report_profile == "standard"
+        )
         self.print_button.setEnabled(enabled)
 
     def _show_export_error(self, error: Exception) -> None:
@@ -2102,6 +2191,12 @@ class InterpretationReportWorkspace(QWidget):
         self.refresh()
 
     def _retranslate(self) -> None:
+        self.presentation_pdf_button.setText(self._text("Интерактивный PDF…", "Интерактивті PDF…", "Interactive PDF…"))
+        self.presentation_pdf_button.setToolTip(self._text(
+            "Выбрать кандидатные интервалы стандартного отчёта для PDF с переходами.",
+            "Сілтемелері бар PDF үшін стандартты есептің кандидат аралықтарын таңдау.",
+            "Select candidate intervals from the standard report for a PDF with navigation.",
+        ))
         self.geology_evidence_button.setText(self._text(
             "Сопоставить газ с геологией…",
             "Газды геологиямен салыстыру…",
