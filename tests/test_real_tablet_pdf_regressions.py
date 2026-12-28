@@ -829,3 +829,67 @@ def test_dense_a4_landscape_manual_interval_after_tall_passport(qapp, tmp_path, 
     finally:
         tablet.close()
         qapp.processEvents()
+
+
+@pytest.mark.parametrize("scale_mode", [PrintScaleMode.FIT, PrintScaleMode.ACTUAL_SIZE])
+def test_filled_dense_a4_passport_preserves_usable_first_graph(qapp, tmp_path, scale_mode):
+    from geoworkbench.printing import masterlog_renderer
+    from geoworkbench.printing.document_renderer import _MIN_FIRST_PAGE_GRAPH_HEIGHT_PX
+    from geoworkbench.printing.print_job import PrintHeaderPlacement
+    from geoworkbench.project.session import ProjectSession
+    from tools.capture_a4_masterlog_control import build_header_template
+
+    tablet = _complex_tablet(domain=DepthDomain.MD, start=0.0, end=150.0)
+    tablet.show()
+    qapp.processEvents()
+    previous_range = tablet.visible_depth_range
+    template = build_header_template()
+    template.header_height_mm = 100.0
+    context = PrintDocumentContext("Masterlog", header_template=template, session=ProjectSession())
+    target = tmp_path / f"filled-dense-a4-{scale_mode.value}.pdf"
+    job = PrintJobSettings(
+        output_format=PrintOutputFormat.PDF, target=target, dpi=150,
+        page=PrintPageSettings(
+            page_format=PrintPageFormat.A4, orientation=PrintOrientation.LANDSCAPE,
+            scale_mode=scale_mode,
+        ),
+        pagination=PrintPaginationSettings(
+            range_mode=PrintRangeMode.CUSTOM, custom_start=14.0, custom_end=117.0,
+            units_per_page=35.0,
+        ),
+        header_placement=PrintHeaderPlacement.FIRST_PAGE,
+        repeat_column_header_at_bottom=True,
+        strict_unicode=False,
+    )
+    try:
+        plan = build_document_plan(tablet, job, context=context)
+        assert plan.first_page_target_content_height_px is not None
+        assert plan.tablet_header_height_px is not None
+        assert (
+            plan.first_page_target_content_height_px - plan.tablet_header_height_px
+            >= _MIN_FIRST_PAGE_GRAPH_HEIGHT_PX
+        )
+        assert plan.pages[0].is_passport_page
+        assert not plan.pages[0].has_vertical_range
+        graphs = [p for p in plan.pages if p.has_vertical_range]
+        groups = [p for p in graphs if p.continuation.index == 1]
+        assert groups[0].start == pytest.approx(14.0)
+        assert groups[-1].end == pytest.approx(117.0)
+        assert all(a.end == pytest.approx(b.start) for a, b in zip(groups, groups[1:]))
+        result = export_document_pdf(tablet, target, job, context=context, overwrite=True)
+        assert tablet.visible_depth_range == previous_range
+        assert result.page_count == plan.page_count
+        with fitz.open(target) as document:
+            assert len(document) == plan.page_count
+            text = " ".join(document[0].get_text().split())
+            language = context.language
+            for style in masterlog_renderer.LBA_TYPE_STYLES:
+                assert f"{style.code} - {style.localized_name(language)}" in text
+            for intensity in range(1, 6):
+                assert f"{intensity} - {masterlog_renderer.lba_intensity_name(intensity, language)}" in text
+            for planned, page in zip(plan.pages, document, strict=True):
+                if planned.has_vertical_range:
+                    assert len(page.get_image_info()) >= 1
+    finally:
+        tablet.close()
+        qapp.processEvents()
