@@ -289,7 +289,12 @@ def build_document_plan(
                 canonical_body_height * first_physical_ratio
             )
             if (
-                first_logical_capacity <= header_height < canonical_body_height
+                (
+                    first_logical_capacity <= header_height < canonical_body_height
+                    or first_logical_capacity - header_height
+                    < _MIN_FIRST_PAGE_GRAPH_HEIGHT_PX
+                    <= canonical_body_height - header_height
+                )
                 and full_header_band_mm is not None
                 and full_header_band_mm > PRINT_SIMPLE_HEADER_MM
                 and job.header_placement is PrintHeaderPlacement.FIRST_PAGE
