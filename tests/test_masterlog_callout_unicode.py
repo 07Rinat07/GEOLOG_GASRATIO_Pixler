@@ -58,7 +58,6 @@ def test_callout_unicode_pdf_preserves_anchor_geometry_and_dpi_baseline(
     session, template, callout, _ = _fixture(tmp_path, language, anchor)
     before = deepcopy((template, session.current_well.canvas_objects, session.image_assets))
     source_values = session.current_dataset.curve_by_mnemonic("C1").values.copy()
-    old_ui_font = QFont(qapp.font())
     calls = []
     original_print_font = renderer.print_font
 
@@ -70,30 +69,29 @@ def test_callout_unicode_pdf_preserves_anchor_geometry_and_dpi_baseline(
     monkeypatch.setattr(renderer, "print_font", capture)
     snapshots = []
     expected = callout.properties["text"] if kind == "inspection" else LABELS[language.value]
-    try:
-        qapp.setFont(QFont("Courier New", 19))
-        for index, resolution in enumerate((72, dpi)):
-            target = tmp_path / f"callout-{index}.pdf"
-            writer = QPdfWriter(str(target))
-            writer.setResolution(resolution)
-            painter = QPainter(writer)
-            painter.scale(resolution / 25.4, resolution / 25.4)
-            try:
-                _paint(painter, session, template, kind)
-            finally:
-                painter.end()
-            with fitz.open(target) as document:
-                text = document[0].get_text()
-                for line in expected.splitlines():
-                    assert line in text
-                spans = [span for block in document[0].get_text("dict")["blocks"]
-                         if "lines" in block for line in block["lines"] for span in line["spans"]]
-                drawings = [(draw["type"], draw["color"], draw["fill"], tuple(draw["rect"]))
-                            for draw in document[0].get_drawings()]
-                assert drawings
-                snapshots.append((spans, drawings))
-    finally:
-        qapp.setFont(old_ui_font)
+    for index, resolution in enumerate((72, dpi)):
+        target = tmp_path / f"callout-{index}.pdf"
+        writer = QPdfWriter(str(target))
+        writer.setResolution(resolution)
+        painter = QPainter(writer)
+        painter.scale(resolution / 25.4, resolution / 25.4)
+        try:
+            # Exercise replacement of an inherited paint font without broadcasting
+            # ApplicationFontChange to every widget in the shared QApplication.
+            painter.setFont(QFont("Courier New", 19))
+            _paint(painter, session, template, kind)
+        finally:
+            painter.end()
+        with fitz.open(target) as document:
+            text = document[0].get_text()
+            for line in expected.splitlines():
+                assert line in text
+            spans = [span for block in document[0].get_text("dict")["blocks"]
+                     if "lines" in block for line in block["lines"] for span in line["spans"]]
+            drawings = [(draw["type"], draw["color"], draw["fill"], tuple(draw["rect"]))
+                        for draw in document[0].get_drawings()]
+            assert drawings
+            snapshots.append((spans, drawings))
     assert (template, session.current_well.canvas_objects, session.image_assets) == before
     np.testing.assert_array_equal(session.current_dataset.curve_by_mnemonic("C1").values, source_values)
     assert len(calls) == 2
