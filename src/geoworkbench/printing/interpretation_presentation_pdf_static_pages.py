@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from math import ceil
 from pathlib import Path
 
 from PySide6.QtCore import QBuffer, QIODevice, QMarginsF, QPointF, QRectF, QSizeF
@@ -40,9 +41,11 @@ from geoworkbench.services.report_output_transaction import ReportOutputTransact
 
 _PAGE_WIDTH, _PAGE_HEIGHT = 960, 540
 _PANEL_LEFT, _PANEL_RIGHT = 520, 934
-_ROW_TOP, _ROW_HEIGHT = 82, 48
+_ROW_TOP, _ROW_MIN_HEIGHT = 82, 48
+_ROW_BOTTOM, _ROW_GAP = _PAGE_HEIGHT - 24, 3
+_ROW_HORIZONTAL_PADDING, _ROW_VERTICAL_PADDING = 8, 4
+_ROW_PAGE_NUMBER_LEFT = _PANEL_RIGHT - 72
 _CARD_TEXT_HEIGHT = 350
-_OVERVIEW_CAPACITY = (_PAGE_HEIGHT - 24 - _ROW_TOP + 3) // _ROW_HEIGHT
 _CHART_VIEWPORT = PlacementRect(24, 24, _PANEL_LEFT - 20, _PAGE_HEIGHT - 24)
 _LABELS = {
     "ru": ("Обзор", "Карточка", "К обзору", "стр.", "Нет выбранных объектов"),
@@ -96,6 +99,27 @@ def _body_font() -> QFont:
     return QFont("Sans Serif", 11)
 
 
+def _measure_overview(
+    objects: Iterable[PresentationReportInterval | PresentationAnnotationCard],
+    unit: str,
+    writer: QPdfWriter,
+) -> tuple[int, dict[str, PresentationTextPage]]:
+    font = _body_font()
+    width = _ROW_PAGE_NUMBER_LEFT - _PANEL_LEFT - 2 * _ROW_HORIZONTAL_PADDING
+    height = _ROW_BOTTOM - _ROW_TOP - 2 * _ROW_VERTICAL_PADDING
+    summaries = {}
+    row_height = _ROW_MIN_HEIGHT
+    for item in objects:
+        summary, _ = _object_text(item, unit)
+        page, = paginate_presentation_text(
+            summary, font, writer, width=width, first_page_height=height,
+            continuation_height=height, max_pages=1,
+        )
+        summaries[item.object_id] = page
+        row_height = max(row_height, ceil(page.used_height) + 2 * _ROW_VERTICAL_PADDING + _ROW_GAP)
+    return row_height, summaries
+
+
 def _measure_card(
     detail: str, writer: QPdfWriter, max_pages: int,
 ) -> tuple[PresentationTextPage, ...]:
@@ -108,11 +132,16 @@ def _measure_card(
 
 def plan_presentation_pdf_cards(data: PresentationContentData) -> tuple[PresentationCardPagination, ...]:
     """Measure all continuations with the same PDF device as the renderer."""
+    _, plans = _plan_presentation_pdf(data)
+    return plans
+
+
+def _plan_presentation_pdf(
+    data: PresentationContentData,
+) -> tuple[int, tuple[PresentationCardPagination, ...]]:
     if data.target != "interactive_pdf":
         raise ValueError("Interactive PDF layout required")
-    overviews = max(1, (len(data.objects) + _OVERVIEW_CAPACITY - 1) // _OVERVIEW_CAPACITY)
-    remaining = MAX_PRESENTATION_PAGES - 1 - overviews
-    if len(data.objects) > remaining:
+    if len(data.objects) > MAX_PRESENTATION_PAGES - 2:
         raise ValueError("Presentation PDF page limit exceeded")
     buffer = QBuffer()
     if not buffer.open(QIODevice.OpenModeFlag.WriteOnly):
@@ -121,6 +150,12 @@ def plan_presentation_pdf_cards(data: PresentationContentData) -> tuple[Presenta
     _configure_writer(writer)
     plans = []
     try:
+        row_height, _ = _measure_overview(data.objects, data.depth_unit, writer)
+        capacity = (_ROW_BOTTOM - _ROW_TOP + _ROW_GAP) // row_height
+        overviews = max(1, (len(data.objects) + capacity - 1) // capacity)
+        remaining = MAX_PRESENTATION_PAGES - 1 - overviews
+        if len(data.objects) > remaining:
+            raise ValueError("Presentation PDF page limit exceeded")
         for item in data.objects:
             if remaining < 1:
                 raise ValueError("Presentation PDF page limit exceeded")
@@ -128,7 +163,7 @@ def plan_presentation_pdf_cards(data: PresentationContentData) -> tuple[Presenta
             pages = _measure_card(detail, writer, remaining)
             plans.append(PresentationCardPagination(item.object_id, len(pages)))
             remaining -= len(pages)
-        return tuple(plans)
+        return capacity, tuple(plans)
     finally:
         del writer
         buffer.close()
@@ -150,10 +185,10 @@ def export_static_presentation_pdf(
     """Measure, render and publish the link-navigation presentation PDF."""
     if confirmation is not get_active_confirmation():
         raise ValueError("Combined presentation confirmation is not active")
-    pagination = plan_presentation_pdf_cards(confirmation.review.data)
+    overview_capacity, pagination = _plan_presentation_pdf(confirmation.review.data)
     return export_presentation_pdf(
         output, session, report, confirmation, get_active_confirmation=get_active_confirmation,
-        report_source=report_source, report_name=report_name, overview_rows_per_page=_OVERVIEW_CAPACITY,
+        report_source=report_source, report_name=report_name, overview_rows_per_page=overview_capacity,
         card_paginations=pagination, overview_viewport=_CHART_VIEWPORT, card_viewport=_CHART_VIEWPORT,
         render_pages=lambda layout: render_presentation_pdf_static_pages(layout, report_name),
         legacy_alignment=legacy_alignment, get_active_legacy_alignment=get_active_legacy_alignment,
@@ -199,6 +234,7 @@ def render_presentation_pdf_static_pages(
             _draw_lines(painter, pages[0], font, area.left, area.top)
 
     try:
+        row_height, summaries = _measure_overview(objects.values(), layout.capture.geometry.depth_unit, writer)
         for index, item in enumerate(layout.pages):
             if item.page.index != index or (index and not writer.newPage()):
                 raise ValueError("Cannot render presentation page in planned order")
@@ -213,15 +249,20 @@ def render_presentation_pdf_static_pages(
                 if not page.object_ids:
                     text(empty_label, body_font, PlacementRect(_PANEL_LEFT, _ROW_TOP, _PANEL_RIGHT, 129))
                 for row, object_id in enumerate(page.object_ids):
-                    top = _ROW_TOP + row * _ROW_HEIGHT
-                    area = PlacementRect(_PANEL_LEFT, top, _PANEL_RIGHT, top + _ROW_HEIGHT - 3)
-                    if area.bottom > _PAGE_HEIGHT - 24:
+                    top = _ROW_TOP + row * row_height
+                    area = PlacementRect(_PANEL_LEFT, top, _PANEL_RIGHT, top + row_height - _ROW_GAP)
+                    if area.bottom > _ROW_BOTTOM:
                         raise ValueError("Too many overview rows for the presentation page")
-                    summary, _ = _object_text(objects[object_id], layout.capture.geometry.depth_unit)
                     painter.fillRect(QRectF(area.left, area.top, area.width, area.height), QColor("#eaf1f8"))
+                    _draw_lines(
+                        painter, summaries[object_id], body_font,
+                        area.left + _ROW_HORIZONTAL_PADDING, area.top + _ROW_VERTICAL_PADDING,
+                    )
                     page_number = links[object_id].first_card_index + 1
-                    text(f"{summary}  ·  {page_label} {page_number}", body_font,
-                         PlacementRect(area.left + 8, area.top + 4, area.right - 8, area.bottom - 4))
+                    text(f"{page_label} {page_number}", body_font, PlacementRect(
+                        _ROW_PAGE_NUMBER_LEFT, area.top + _ROW_VERTICAL_PADDING,
+                        area.right - _ROW_HORIZONTAL_PADDING, area.bottom - _ROW_VERTICAL_PADDING,
+                    ))
                     rows[object_id] = area
             elif page.kind == "card":
                 object_id, = page.object_ids

@@ -85,3 +85,31 @@ def test_planned_continuations_preserve_long_text_and_return_links(qapp):
             found.extend(line for line in pdf[index].get_text().splitlines() if line.startswith("Remark-"))
             assert pdf[index].get_links()[0]["page"] == 1
         assert found == lines
+
+
+def test_overview_wraps_long_label_inside_its_own_link(qapp):
+    session, _, source, approval = _context("interactive_pdf", ("candidate:1", "candidate:0"))
+    data = approval.review.data
+    title_words = [f"Интервал-{index:02d}" for index in range(16)]
+    long_item = replace(data.objects[0], label=" ".join(title_words))
+    short_item = replace(data.objects[1], label="Короткий интервал")
+    objects = (long_item, short_item)
+    plans = plan_presentation_pdf_cards(replace(data, objects=objects))
+    layout = _build(session, source, approval, plans, overview_rows_per_page=2)
+    layout = replace(layout, capture=replace(layout.capture, objects=objects))
+    rendered = render_presentation_pdf_static_pages(layout, "Interpretation")
+    output = finalize_presentation_pdf(
+        rendered.pdf, layout,
+        overview_rows=rendered.overview_rows, card_return_areas=rendered.card_return_areas,
+    )
+    with fitz.open(stream=output, filetype="pdf") as pdf:
+        overview = pdf[1]
+        first, second = sorted(overview.get_links(), key=lambda link: link["from"].y0)
+        first_text = overview.get_textbox(first["from"])
+        assert [word for word in first_text.split() if word.startswith("Интервал-")] == title_words
+        assert first["from"].y1 < second["from"].y0
+        assert "Короткий интервал" in overview.get_textbox(second["from"])
+        for link, entry in zip((first, second), layout.navigation, strict=True):
+            assert link["page"] == entry.first_card_index
+            assert f"p. {entry.first_card_index + 1}" in overview.get_textbox(link["from"])
+            assert pdf[entry.first_card_index].get_links()[0]["page"] == 1
