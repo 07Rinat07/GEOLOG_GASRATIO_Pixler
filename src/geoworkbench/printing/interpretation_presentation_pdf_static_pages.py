@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QBuffer, QIODevice, QMarginsF, QPointF, QRectF, QSizeF
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPageLayout, QPageSize, QPainter, QPdfWriter
 
+from geoworkbench.domain.models import IndexType
 from geoworkbench.printing.interpretation_presentation_pdf_export import (
     RenderedPresentationPdfPages,
     export_presentation_pdf,
@@ -17,6 +18,7 @@ from geoworkbench.printing.interpretation_presentation_text_layout import (
     PresentationTextPage,
     paginate_presentation_text,
 )
+from geoworkbench.printing.unicode_support import print_font
 from geoworkbench.project.session import ProjectSession
 from geoworkbench.services.hydrocarbon_interpretation_legacy import HydrocarbonInterpretationReport
 from geoworkbench.services.interpretation_presentation_candidate_source import PresentationCandidateReport
@@ -52,18 +54,29 @@ _LABELS = {
     "kk": ("Шолу", "Карточка", "Шолуға", "б.", "Таңдалған нысандар жоқ"),
     "en": ("Overview", "Card", "Back to overview", "p.", "No selected objects"),
 }
+_SOURCE_LABELS = {
+    "ru": ("Источник", "кандидат по методике", "авторский интервал", "авторская отметка"),
+    "kk": ("Дереккөз", "әдістеме бойынша үміткер", "авторлық аралық", "авторлық белгі"),
+    "en": ("Source", "Method candidate", "Authored interval", "Authored annotation"),
+}
 
 
 def _object_text(
-    item: PresentationReportInterval | PresentationAnnotationCard, unit: str,
+    item: PresentationReportInterval | PresentationAnnotationCard,
+    unit: str,
+    axis: IndexType,
+    language: str,
 ) -> tuple[str, str]:
+    source_label, candidate_label, interval_label, annotation_label = _SOURCE_LABELS[language]
     details: tuple[str | None, ...]
     if isinstance(item, PresentationReportInterval):
+        source = candidate_label if item.source == "method_candidate" else interval_label
         title = item.label or item.object_id
         depth = f"{item.top_depth} – {item.bottom_depth} {unit}"
         details = (item.interpretation_name, item.interval_type, item.primary_mnemonic,
                    item.fluid_hypothesis, item.comment)
     else:
+        source = annotation_label
         annotation = item.annotation
         title = annotation.kind.value
         depth = f"{annotation.top_depth} {unit}"
@@ -75,7 +88,8 @@ def _object_text(
             for value in measurements.values
         )
         details = (annotation.text, *values)
-    return f"{title}\n{depth}", "\n".join((title, depth, *(detail for detail in details if detail)))
+    card_lines = (title, f"{depth} ({axis.value.upper()})", f"{source_label}: {source}")
+    return f"{title}\n{depth}", "\n".join((*card_lines, *(detail for detail in details if detail)))
 
 
 def _draw_lines(
@@ -96,12 +110,14 @@ def _configure_writer(writer: QPdfWriter) -> None:
 
 
 def _body_font() -> QFont:
-    return QFont("Sans Serif", 11)
+    return print_font(11)
 
 
 def _measure_overview(
     objects: Iterable[PresentationReportInterval | PresentationAnnotationCard],
     unit: str,
+    axis: IndexType,
+    language: str,
     writer: QPdfWriter,
 ) -> tuple[int, dict[str, PresentationTextPage]]:
     font = _body_font()
@@ -110,7 +126,7 @@ def _measure_overview(
     summaries = {}
     row_height = _ROW_MIN_HEIGHT
     for item in objects:
-        summary, _ = _object_text(item, unit)
+        summary, _ = _object_text(item, unit, axis, language)
         page, = paginate_presentation_text(
             summary, font, writer, width=width, first_page_height=height,
             continuation_height=height, max_pages=1,
@@ -150,7 +166,9 @@ def _plan_presentation_pdf(
     _configure_writer(writer)
     plans = []
     try:
-        row_height, _ = _measure_overview(data.objects, data.depth_unit, writer)
+        row_height, _ = _measure_overview(
+            data.objects, data.depth_unit, data.axis_type, data.language, writer,
+        )
         capacity = (_ROW_BOTTOM - _ROW_TOP + _ROW_GAP) // row_height
         overviews = max(1, (len(data.objects) + capacity - 1) // capacity)
         remaining = MAX_PRESENTATION_PAGES - 1 - overviews
@@ -159,7 +177,7 @@ def _plan_presentation_pdf(
         for item in data.objects:
             if remaining < 1:
                 raise ValueError("Presentation PDF page limit exceeded")
-            _, detail = _object_text(item, data.depth_unit)
+            _, detail = _object_text(item, data.depth_unit, data.axis_type, data.language)
             pages = _measure_card(detail, writer, remaining)
             plans.append(PresentationCardPagination(item.object_id, len(pages)))
             remaining -= len(pages)
@@ -206,7 +224,8 @@ def render_presentation_pdf_static_pages(
     """
     if layout.capture.target != "interactive_pdf":
         raise ValueError("Interactive PDF layout required")
-    overview_label, card_label, return_label, page_label, empty_label = _LABELS[layout.capture.language]
+    capture = layout.capture
+    overview_label, card_label, return_label, page_label, empty_label = _LABELS[capture.language]
     objects = {item.object_id: item for item in layout.capture.objects}
     links = {entry.object_id: entry for entry in layout.navigation}
     rows: dict[str, PlacementRect] = {}
@@ -223,7 +242,7 @@ def render_presentation_pdf_static_pages(
     if not painter.begin(writer):
         raise RuntimeError("Cannot start presentation PDF painter")
     body_font = _body_font()
-    heading_font = QFont("Sans Serif", 18)
+    heading_font = print_font(18)
 
     def text(value: str, font: QFont, area: PlacementRect) -> None:
         pages = paginate_presentation_text(
@@ -234,7 +253,9 @@ def render_presentation_pdf_static_pages(
             _draw_lines(painter, pages[0], font, area.left, area.top)
 
     try:
-        row_height, summaries = _measure_overview(objects.values(), layout.capture.geometry.depth_unit, writer)
+        row_height, summaries = _measure_overview(
+            objects.values(), capture.geometry.depth_unit, capture.axis_type, capture.language, writer,
+        )
         for index, item in enumerate(layout.pages):
             if item.page.index != index or (index and not writer.newPage()):
                 raise ValueError("Cannot render presentation page in planned order")
@@ -266,7 +287,9 @@ def render_presentation_pdf_static_pages(
                     rows[object_id] = area
             elif page.kind == "card":
                 object_id, = page.object_ids
-                _, detail = _object_text(objects[object_id], layout.capture.geometry.depth_unit)
+                _, detail = _object_text(
+                    objects[object_id], capture.geometry.depth_unit, capture.axis_type, capture.language,
+                )
                 if page.card_part is None or page.card_parts is None:
                     raise ValueError("Presentation card continuation is incomplete")
                 if object_id not in card_content:

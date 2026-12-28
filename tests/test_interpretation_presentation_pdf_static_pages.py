@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 import pymupdf as fitz
+import pytest
 
 from geoworkbench.printing.interpretation_presentation_pdf_static_pages import (
     export_static_presentation_pdf,
@@ -113,3 +114,19 @@ def test_overview_wraps_long_label_inside_its_own_link(qapp):
             assert link["page"] == entry.first_card_index
             assert f"p. {entry.first_card_index + 1}" in overview.get_textbox(link["from"])
             assert pdf[entry.first_card_index].get_links()[0]["page"] == 1
+
+
+@pytest.mark.parametrize(("language", "source_text"), (
+    ("ru", "Источник: кандидат по методике"),
+    ("kk", "Дереккөз: әдістеме бойынша үміткер"),
+    ("en", "Source: Method candidate"),
+))
+def test_candidate_card_displays_depth_axis_and_source(qapp, language, source_text):
+    session, _, source, approval = _context("interactive_pdf", ("candidate:1",))
+    layout = _build(session, source, approval, (PresentationCardPagination("candidate:1", 1),))
+    layout = replace(layout, capture=replace(layout.capture, language=language))
+    rendered = render_presentation_pdf_static_pages(layout, "Interpretation")
+    with fitz.open(stream=rendered.pdf, filetype="pdf") as pdf:
+        card_text = pdf[2].get_text()
+        assert source_text in card_text
+        assert "(MD)" in card_text
