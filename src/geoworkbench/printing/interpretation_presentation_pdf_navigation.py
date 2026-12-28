@@ -82,6 +82,50 @@ def _plan_presentation_pdf_navigation(
     return links
 
 
+
+def _reject_pdf_keys(document: fitz.Document, xref: int, keys: tuple[str, ...]) -> None:
+    for key in keys:
+        if document.xref_get_key(xref, key)[0] != "null":
+            raise ValueError(f"Unexpected PDF feature: {key}")
+
+
+def _verify_static_catalog(document: fitz.Document) -> None:
+    """The link-only renderer has no forms, actions, layers or attachments.
+
+    This is a contract check of our own generated PDF, not a sanitizer for
+    arbitrary input PDFs. Qt emits an empty Names dictionary even for
+    documents with no named objects.
+    """
+    catalog = document.pdf_catalog()
+    _reject_pdf_keys(document, catalog, (
+        "OpenAction", "AA", "AF", "AcroForm", "OCProperties", "Outlines",
+        "Collection", "Dests",
+    ))
+    kind, value = document.xref_get_key(catalog, "Names")
+    if kind == "xref":
+        names = int(value.split()[0])
+        if document.xref_get_keys(names):
+            raise ValueError("Unexpected PDF name tree")
+    elif kind != "null" and not (kind == "dict" and "".join(value.split()) == "<<>>"):
+        raise ValueError("Unexpected PDF name tree")
+    if document.embfile_count():
+        raise ValueError("Unexpected PDF attachment")
+
+
+def _verify_static_page(document: fitz.Document, page: fitz.Page, link_xrefs: set[int]) -> None:
+    _reject_pdf_keys(document, page.xref, ("AA", "AF", "PresSteps"))
+    if page.rotation:
+        raise ValueError("Unexpected PDF page rotation")
+    annotations = page.annot_xrefs()
+    if len(annotations) != len(link_xrefs) or {entry[0] for entry in annotations} != link_xrefs:
+        raise ValueError(f"Unexpected PDF annotation on page {page.number + 1}")
+    for xref in link_xrefs:
+        # get_links() reports the primary action only, not chained actions
+        # or annotation-level event actions.
+        if document.xref_get_key(xref, "A/S") != ("name", "/GoTo"):
+            raise ValueError("Unexpected PDF link action")
+        _reject_pdf_keys(document, xref, ("A/Next", "AA", "AF", "Dest"))
+
 def verify_presentation_pdf_navigation(
     document: fitz.Document,
     layout: PresentationChartPages,
@@ -92,16 +136,20 @@ def verify_presentation_pdf_navigation(
     """Check the exact internal destinations and hit areas after reopening."""
     if not document.is_pdf or document.page_count != len(layout.pages):
         raise ValueError("PDF pages do not match the presentation layout")
+    _verify_static_catalog(document)
     expected = _plan_presentation_pdf_navigation(layout, overview_rows, card_return_areas)
     for index in range(document.page_count):
         planned_links = expected.get(index, [])
-        actual_links = document[index].get_links()
+        page = document[index]
+        actual_links = page.get_links()
         if len(actual_links) != len(planned_links):
             raise ValueError(f"Unexpected PDF link count on page {index + 1}")
+        _verify_static_page(document, page, {link["xref"] for link in actual_links})
         for (area, target), link in zip(planned_links, actual_links, strict=True):
             expected_rect = (area.left, area.top, area.right, area.bottom)
             if (
                 link["kind"] != fitz.LINK_GOTO or link["page"] != target
+                or link.get("to") != fitz.Point(0, 0) or link.get("zoom") != 0
                 or not all(
                     isclose(actual, planned, rel_tol=0, abs_tol=0.002)
                     for actual, planned in zip(link["from"], expected_rect, strict=True)
