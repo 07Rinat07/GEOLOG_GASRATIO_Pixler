@@ -14,7 +14,7 @@ from typing import TypedDict, cast
 from weakref import ref
 
 import numpy as np
-from shiboken6 import isValid
+from shiboken6 import delete, isValid
 from PySide6.QtCore import QEvent, QEventLoop, QTimer, QUrl, QSize, QStandardPaths, Qt, Signal
 from PySide6.QtGui import (
     QAction,
@@ -3326,7 +3326,9 @@ class MainWindow(QMainWindow):
                 if not pending.done():
                     loop.exec()
             finally:
-                timer.stop()
+                # Destroy the timer and its callback so the completed future
+                # and its imported data do not outlive this invocation.
+                delete(loop)
             return pending.result()
 
     def _open_las_files(

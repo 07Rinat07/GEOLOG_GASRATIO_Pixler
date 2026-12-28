@@ -5,7 +5,8 @@ import threading
 import time
 
 import numpy as np
-from PySide6.QtCore import Qt, QTimer
+import pytest
+from PySide6.QtCore import QEventLoop, Qt, QTimer
 from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QLabel, QMessageBox
 
 from geoworkbench.data.las_import_policy import LasImportMode
@@ -36,7 +37,8 @@ from geoworkbench.tablet.models import CurveLineStyle
 from geoworkbench.ui.main_window import MainWindow
 
 
-def test_las_parsing_keeps_gui_event_loop_responsive(qapp, monkeypatch) -> None:
+@pytest.mark.parametrize("parse_fails", (False, True))
+def test_las_parsing_keeps_gui_event_loop_responsive(qapp, monkeypatch, parse_fails) -> None:
     from geoworkbench.ui import main_window
 
     gui_thread = threading.get_ident()
@@ -46,15 +48,24 @@ def test_las_parsing_keeps_gui_event_loop_responsive(qapp, monkeypatch) -> None:
     def parse(_source):
         assert threading.get_ident() != gui_thread
         time.sleep(0.08)
+        if parse_fails:
+            raise ValueError("parse failed")
         return expected
 
     monkeypatch.setattr(main_window, "import_las_with_report", parse)
     window = MainWindow()
-    QTimer.singleShot(10, lambda: observed.append("gui-tick"))
-
-    assert window._load_las_responsive("large.las") is expected
-    assert observed == ["gui-tick"]
-    window.close()
+    try:
+        initial_loop_count = len(window.findChildren(QEventLoop))
+        QTimer.singleShot(10, window, lambda: observed.append("gui-tick"))
+        if parse_fails:
+            with pytest.raises(ValueError, match="parse failed"):
+                window._load_las_responsive("large.las")
+        else:
+            assert window._load_las_responsive("large.las") is expected
+        assert observed == ["gui-tick"]
+        assert len(window.findChildren(QEventLoop)) == initial_loop_count
+    finally:
+        window.close()
 
 
 def make_session() -> tuple[ProjectSession, TabletLayout]:
