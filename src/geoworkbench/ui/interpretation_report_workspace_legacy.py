@@ -35,7 +35,13 @@ from geoworkbench.services.interpretation_presentation_content import (
     ConfirmedPresentationContent, confirm_presentation_content, prepare_presentation_content_review,
 )
 from geoworkbench.services.interpretation_presentation_intervals import build_presentation_interval_catalog
-from geoworkbench.ui.interpretation_presentation_selection_dialog import PresentationSelectionDialog
+from geoworkbench.services.interpretation_presentation_legacy_alignment import (
+    ConfirmedPresentationLegacyAlignment, confirm_presentation_legacy_alignment,
+    prepare_presentation_legacy_alignment,
+)
+from geoworkbench.ui.interpretation_presentation_selection_dialog import (
+    PresentationLegacyAlignmentDialog, PresentationSelectionDialog,
+)
 
 from geoworkbench.data.hydrocarbon_interpretation_export import (
     HydrocarbonInterpretationExportError,
@@ -1883,6 +1889,7 @@ class InterpretationReportWorkspace(QWidget):
             report = source.report
             if (
                 report.candidates != original.candidates or report.dataset_id != original.dataset_id
+                or report.manual_intervals != original.manual_intervals
                 or report.analysis_depth_interval != original.analysis_depth_interval
                 or report.threshold != original.threshold
                 or report.depth_axis_id != original.depth_axis_id
@@ -1907,6 +1914,25 @@ class InterpretationReportWorkspace(QWidget):
             def active_approval() -> ConfirmedPresentationContent | None:
                 return approved if current() else None
 
+            alignment: ConfirmedPresentationLegacyAlignment | None = None
+            alignment_review = prepare_presentation_legacy_alignment(
+                session, report, approved, active_content=active_approval(), target="interactive_pdf",
+            )
+            if alignment_review.data.rows:
+                alignment_dialog = PresentationLegacyAlignmentDialog(
+                    self, alignment_review.data, review.data, self.language,
+                )
+                if not alignment_dialog.exec_and_confirm():
+                    return
+                alignment = confirm_presentation_legacy_alignment(
+                    session, report, alignment_review, active_content=active_approval(),
+                    target="interactive_pdf",
+                    accepted_object_ids=tuple(row.object_id for row in alignment_review.data.rows),
+                )
+
+            def active_alignment() -> ConfirmedPresentationLegacyAlignment | None:
+                return alignment if current() else None
+
             target = self._choose_target(".pdf", "PDF (*.pdf)", report_stem="interpretation_interactive")
             if target is None:
                 return
@@ -1916,6 +1942,7 @@ class InterpretationReportWorkspace(QWidget):
                 result = export_static_presentation_pdf(
                     target, session, report, approved, get_active_confirmation=active_approval,
                     report_source=source, report_name=f"{title} — {report.well_name}",
+                    legacy_alignment=alignment, get_active_legacy_alignment=active_alignment,
                     overwrite=overwrite,
                 )
         except (OSError, RuntimeError, ValueError) as exc:
