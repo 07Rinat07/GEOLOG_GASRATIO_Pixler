@@ -23,6 +23,9 @@ from geoworkbench.services.localization import AppLanguage
 from geoworkbench.services.report_passport import passport_sidecar_path
 from geoworkbench.ui import interpretation_report_workspace_final as final
 from geoworkbench.ui.gis_geology_evidence_dialog import GisGeologyEvidenceDialog
+from test_interpretation_geology_evidence_operator_ui import (
+    _owned_geology_workspaces as _owned_geology_workspaces,
+)
 from test_gas_interval_gis_review_ui import _with_inserted_gis
 from test_gis_interval_compare_ui import _wait_review
 from test_interpretation_geology_evidence_operator_ui import _workspace

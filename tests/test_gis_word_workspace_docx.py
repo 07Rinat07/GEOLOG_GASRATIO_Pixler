@@ -11,6 +11,9 @@ from geoworkbench.domain.models import LithologyInterval
 from geoworkbench.services.interpretation_gis_interval_evidence_html import gis_interval_evidence_table
 from geoworkbench.services.localization import AppLanguage
 from geoworkbench.ui.gis_geology_evidence_dialog import GisGeologyEvidenceDialog
+from test_interpretation_geology_evidence_operator_ui import (
+    _owned_geology_workspaces as _owned_geology_workspaces,
+)
 from test_gas_interval_gis_review_ui import _with_inserted_gis
 from test_gis_interval_compare_ui import _wait_review
 from test_interpretation_method_comparison_ui_docx_handoff import _mock_report_details_dialog

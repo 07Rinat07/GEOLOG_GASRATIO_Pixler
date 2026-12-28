@@ -7,6 +7,9 @@ from geoworkbench.services.external_las_insert import ExternalLasCurveSelection
 from geoworkbench.services.localization import AppLanguage
 from geoworkbench.services.semantic_channels import SemanticChannelDictionary
 from geoworkbench.ui.gis_reference_dialog import GisReferenceDialog
+from test_interpretation_geology_evidence_operator_ui import (
+    _owned_geology_workspaces as _owned_geology_workspaces,
+)
 from test_external_las_insert_controller import dataset, imported
 from test_gas_interval_gis_review_ui import _with_inserted_gis
 

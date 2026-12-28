@@ -10,6 +10,9 @@ from PySide6.QtWidgets import QComboBox, QPushButton
 from geoworkbench.services.localization import AppLanguage
 from geoworkbench.services.interpretation_geology_interval_evidence_html import geology_interval_evidence_table
 from geoworkbench.ui import interpretation_report_workspace_drilling as drilling
+from test_interpretation_geology_evidence_operator_ui import (
+    _owned_geology_workspaces as _owned_geology_workspaces,
+)
 from test_interpretation_geology_evidence_operator_ui import _workspace
 from test_interpretation_method_comparison_ui_docx_handoff import _mock_report_details_dialog
 from test_interpretation_geology_evidence_ui_pdf_handoff import (
