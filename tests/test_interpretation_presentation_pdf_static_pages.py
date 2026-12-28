@@ -230,3 +230,75 @@ def test_point_cards_explain_missing_and_exact_measurements(
         assert "TG:" not in cards[2]
         assert all(label not in cards[3] for label in (exact.split(":")[0], missing, ambiguous, requested))
         assert "TG:" not in cards[3]
+
+
+@pytest.mark.parametrize(("language", "names"), (
+    ("ru", ("Круг", "Квадрат", "Ромб", "Треугольник", "Крест")),
+    ("kk", ("Шеңбер", "Шаршы", "Ромб", "Үшбұрыш", "Айқыш")),
+    ("en", ("Circle", "Square", "Diamond", "Triangle", "Cross")),
+))
+def test_textless_author_symbols_retain_visible_identity_in_final_pdf(qapp, tmp_path, language, names):
+    from geoworkbench.domain.depth_interval import DepthInterval
+    from geoworkbench.domain.report_annotations import (
+        ReportAnnotationAnchor, ReportAnnotationKind, ReportAnnotationRecord,
+        report_annotation_scope_id,
+    )
+    from geoworkbench.domain.report_author_symbols import AuthorSymbolId
+    from geoworkbench.domain.report_composition import InterpretationReportComposition
+    from geoworkbench.services.interpretation_presentation_candidate_source import (
+        build_presentation_candidate_report,
+    )
+    from geoworkbench.services.interpretation_presentation_content import (
+        confirm_presentation_content, prepare_presentation_content_review,
+    )
+    from geoworkbench.services.interpretation_presentation_legacy_alignment import (
+        confirm_presentation_legacy_alignment, prepare_presentation_legacy_alignment,
+    )
+    from test_interpretation_presentation_points import _context as point_context
+
+    session, _ = point_context(depths=(100., 101., 102., 110.))
+    scope_id = report_annotation_scope_id("well", "data", "composition")
+    symbols = tuple(
+        ReportAnnotationRecord(
+            symbol.value, scope_id, ReportAnnotationKind.SYMBOL, ReportAnnotationAnchor.DEPTH,
+            depth=101., symbol_id=symbol,
+        )
+        for symbol in AuthorSymbolId
+    )
+    session.report_compositions["data"] = InterpretationReportComposition(
+        composition_id="composition", annotations=symbols,
+    )
+    depth_range = DepthInterval(101., 110.)
+    source = build_presentation_candidate_report(session, depth_interval=depth_range)
+    report = source.report
+    review = prepare_presentation_content_review(
+        session, report, target="interactive_pdf", depth_range=depth_range, language=language,
+        interval_ids=(), annotation_ids=tuple(s.annotation_id for s in symbols),
+        candidate_report=source,
+    )
+    approval = confirm_presentation_content(session, report, review)
+    alignment_review = prepare_presentation_legacy_alignment(
+        session, report, approval, active_content=approval, target="interactive_pdf",
+    )
+    alignment = confirm_presentation_legacy_alignment(
+        session, report, alignment_review, active_content=approval, target="interactive_pdf",
+        accepted_object_ids=tuple(row.object_id for row in alignment_review.data.rows),
+    )
+    path = tmp_path / "author_symbols.pdf"
+    export_static_presentation_pdf(
+        path, session, report, approval,
+        get_active_confirmation=lambda: approval, report_source=source, report_name="Symbols",
+        legacy_alignment=alignment, get_active_legacy_alignment=lambda: alignment,
+    )
+    with fitz.open(path) as pdf:
+        overview = pdf[1]
+        links = sorted(overview.get_links(), key=lambda link: link["from"].y0)
+        assert len(links) == len(names)
+        for link, name in zip(links, names, strict=True):
+            label = f"symbol ({name})"
+            assert label in overview.get_textbox(link["from"])
+            card = pdf[link["page"]]
+            assert label in card.get_text()
+            assert all(f"symbol ({other})" not in card.get_text() for other in names if other != name)
+            assert "101.0" in card.get_text()
+            assert card.get_links()[0]["page"] == 1

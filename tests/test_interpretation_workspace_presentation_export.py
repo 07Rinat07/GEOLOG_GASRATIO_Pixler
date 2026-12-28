@@ -251,3 +251,113 @@ def test_alignment_review_fits_parent_screen_and_defaults_to_cancel(qapp, langua
     finally:
         delete(dialog)
         delete(parent)
+
+@pytest.mark.parametrize("decision", (
+    "accept", "mixed", "overview", "cancel", "change_in_selection", "change_in_review", "change_at_save",
+))
+def test_annotation_selection_requires_review_of_exact_original_depth(qapp, tmp_path, monkeypatch, decision):
+    from dataclasses import replace
+
+    from geoworkbench.domain.report_annotations import (
+        ReportAnnotationAnchor, ReportAnnotationKind, ReportAnnotationRecord, report_annotation_scope_id,
+    )
+    from geoworkbench.domain.report_composition import InterpretationReportComposition
+
+    session, dataset, _, _ = _context("interactive_pdf")
+    scope = report_annotation_scope_id(session.current_well.well_id, dataset.dataset_id, "composition")
+    point = ReportAnnotationRecord(
+        "mark", scope, ReportAnnotationKind.CALLOUT, ReportAnnotationAnchor.DEPTH,
+        text="Author point observation", depth=1040.,
+    )
+    excluded = (
+        replace(point, annotation_id="hidden", visible=False),
+        replace(point, annotation_id="nonprinting", print_enabled=False),
+        replace(point, annotation_id="outside", depth=1095.),
+        replace(point, annotation_id="track", anchor=ReportAnnotationAnchor.TRACK,
+                depth=None, track_key="curve:TG"),
+    )
+    composition = InterpretationReportComposition(composition_id="composition", annotations=(point, *excluded))
+    session.report_compositions[dataset.dataset_id] = composition
+    workspace = InterpretationReportWorkspace(
+        InterpretationCalculationController(session, depth_interval=DepthInterval(1010., 1090.)),
+        language=AppLanguage.EN,
+    )
+    workspace.threshold.setValue(3.)
+    workspace.depth_interval_mode.setCurrentIndex(1)
+    workspace.depth_interval_top.setValue(1010.)
+    workspace.depth_interval_bottom.setValue(1090.)
+    workspace.depth_interval_apply.click()
+    assert workspace.report is not None
+    assert workspace.report.analysis_depth_interval == DepthInterval(1010., 1090.)
+    path = tmp_path / "point.pdf"
+    errors, saves, reviews = [], [], []
+    monkeypatch.setattr(InterpretationReportWorkspace, "_show_export_error", lambda _self, error: errors.append(error))
+
+    def change():
+        session.report_compositions[dataset.dataset_id] = replace(
+            composition, annotations=(replace(point, depth=1041.), *excluded),
+        )
+
+    def select(dialog):
+        items = [dialog.intervals.item(i) for i in range(dialog.intervals.count())]
+        assert [item.data(Qt.ItemDataRole.UserRole) for item in items] == [
+            "candidate:0", "candidate:1", "manual:0", "annotation:mark",
+        ]
+        assert all(item.checkState() == Qt.CheckState.Unchecked for item in items)
+        assert "Author point observation" in items[-1].text()
+        if decision != "overview":
+            items[-1].setCheckState(Qt.CheckState.Checked)
+        if decision == "mixed":
+            items[0].setCheckState(Qt.CheckState.Checked)
+            items[2].setCheckState(Qt.CheckState.Checked)
+        if decision == "change_in_selection":
+            change()
+        return QDialog.DialogCode.Accepted
+
+    def review(dialog):
+        reviews.append(True)
+        text = dialog.details.toPlainText()
+        assert "1040.0" in text and "MD" in text and "Author point observation" in text
+        assert "historical" in text.lower()
+        if decision == "change_in_review":
+            change()
+        return QDialog.DialogCode.Rejected if decision == "cancel" else QDialog.DialogCode.Accepted
+
+    def save(*_args):
+        saves.append(True)
+        if decision == "change_at_save":
+            change()
+        return str(path), "PDF (*.pdf)"
+
+    monkeypatch.setattr(PresentationSelectionDialog, "exec", select)
+    monkeypatch.setattr(PresentationLegacyAlignmentDialog, "exec", review)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", save)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.No)
+    try:
+        workspace.presentation_pdf_button.click()
+        assert not workspace.findChildren(PresentationSelectionDialog)
+        assert not workspace.findChildren(PresentationLegacyAlignmentDialog)
+        assert reviews == ([] if decision in ("change_in_selection", "overview") else [True])
+        if decision in ("accept", "mixed", "overview"):
+            assert not errors and saves == [True]
+            with fitz.open(path) as pdf:
+                if decision == "overview":
+                    assert pdf.page_count == 2
+                    assert "Author point observation" not in pdf[1].get_text()
+                else:
+                    cards = [page.get_text() for page in pdf]
+                    [text] = [card for card in cards if "Author point observation" in card]
+                    assert "1040.0" in text and "Exact sample" not in text and "TG:" not in text
+            options = dict(load_report_passport(passport_sidecar_path(path))["render"]["options"])
+            assert options["selected_object_ids"] == {
+                "accept": '["annotation:mark"]',
+                "mixed": '["candidate:0", "manual:0", "annotation:mark"]',
+                "overview": '[]',
+            }[decision]
+        else:
+            assert saves == ([True] if decision == "change_at_save" else [])
+            assert not path.exists() and not passport_sidecar_path(path).exists()
+            assert bool(errors) == (decision != "cancel")
+    finally:
+        workspace.close()
+        delete(workspace)

@@ -18,6 +18,7 @@ from geoworkbench.printing.interpretation_presentation_text_layout import (
     PresentationTextPage,
     paginate_presentation_text,
 )
+from geoworkbench.printing.report_author_symbols import AUTHOR_SYMBOLS
 from geoworkbench.printing.unicode_support import print_font
 from geoworkbench.project.session import ProjectSession
 from geoworkbench.services.hydrocarbon_interpretation_legacy import HydrocarbonInterpretationReport
@@ -38,6 +39,7 @@ from geoworkbench.services.interpretation_presentation_page_map import (
     MAX_PRESENTATION_PAGES,
     PresentationCardPagination,
 )
+from geoworkbench.services.localization import AppLanguage
 from geoworkbench.services.report_output_transaction import ReportOutputTransactionResult
 
 
@@ -105,6 +107,11 @@ def _object_text(
         source = annotation_label
         annotation = item.annotation
         title = annotation.kind.value
+        if annotation.symbol_id is not None:
+            # The catalogue name distinguishes textless marks at the same depth
+            # without inventing geological significance or altering coordinates.
+            symbol = next(spec for spec in AUTHOR_SYMBOLS if spec.symbol_id == annotation.symbol_id)
+            title = f"{title} ({symbol.label(AppLanguage(language))})"
         depth = f"{annotation.top_depth} {unit}"
         if annotation.top_depth != annotation.bottom_depth:
             depth = f"{annotation.top_depth} – {annotation.bottom_depth} {unit}"

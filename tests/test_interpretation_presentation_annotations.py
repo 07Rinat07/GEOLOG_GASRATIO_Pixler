@@ -11,7 +11,7 @@ from geoworkbench.domain.report_annotations import (
 from geoworkbench.domain.report_author_symbols import AuthorSymbolId
 from geoworkbench.domain.report_composition import InterpretationReportComposition
 from geoworkbench.services.interpretation_presentation_annotations import (
-    select_presentation_annotations,
+    build_presentation_annotation_catalog, select_presentation_annotations,
 )
 
 
@@ -187,3 +187,41 @@ def test_interval_anchored_symbol_retains_original_bounds():
     assert result.anchor is ReportAnnotationAnchor.INTERVAL
     assert result.symbol_id is AuthorSymbolId.SQUARE
     assert (result.top_depth, result.bottom_depth) == (99.75, 101.125)
+
+@pytest.mark.parametrize("language, text", (("ru", "Описание"), ("kk", "Сипаттама"), ("en", "Description")))
+def test_catalog_lists_only_eligible_depth_objects_without_selecting_them(language, text):
+    records = (
+        _point("hidden", visible=False),
+        _interval("span"),
+        _point(),
+        _point("outside", depth=104.),
+        _point("no-print", print_enabled=False),
+        _point("track", anchor=ReportAnnotationAnchor.TRACK, track_key="curve:C1", depth=None),
+        _point("symbol", kind=ReportAnnotationKind.SYMBOL, symbol_id=AuthorSymbolId.DIAMOND,
+               text="", text_i18n={}),
+    )
+    composition = InterpretationReportComposition(composition_id="composition-a", annotations=records)
+    catalog = build_presentation_annotation_catalog(
+        composition, well_id="well-a", dataset_id="dataset-a", depth_axis_id="lag-md",
+        depth_unit="m", depth_range=DepthInterval(100., 103.), language=language,
+    )
+    assert [item.annotation_id for item in catalog.objects] == ["span", "point", "symbol"]
+    assert catalog.objects[0].top_depth == 99.75
+    assert catalog.objects[1].text == text
+    assert catalog.objects[2].symbol_id is AuthorSymbolId.DIAMOND
+    assert _select(records, ids=()).objects == ()
+    with pytest.raises(ValueError, match="Unique explicit annotation IDs"):
+        _select(records, ids=None)
+
+
+@pytest.mark.parametrize("records", (
+    (_point(), _point()),
+    (_point(scope_id="wrong-well"),),
+))
+def test_catalog_does_not_hide_invalid_scope_or_duplicate_ids(records):
+    with pytest.raises(ValueError):
+        build_presentation_annotation_catalog(
+            InterpretationReportComposition(composition_id="composition-a", annotations=records),
+            well_id="well-a", dataset_id="dataset-a", depth_axis_id="lag-md",
+            depth_unit="m", depth_range=DepthInterval(100., 103.), language="en",
+        )

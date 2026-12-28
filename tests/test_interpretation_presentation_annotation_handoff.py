@@ -19,7 +19,8 @@ from geoworkbench.services.hydrocarbon_interpretation import (
 )
 from geoworkbench.services.interpretation_presentation_annotation_handoff import (
     confirm_presentation_annotations,
-    prepare_presentation_annotation_review,
+    prepare_presentation_annotation_catalog_review, prepare_presentation_annotation_review,
+    validate_presentation_annotation_catalog_review,
     verified_presentation_annotation_handoff,
 )
 
@@ -165,3 +166,20 @@ def test_presentation_cannot_expand_report_analysis_interval():
     review = _review(session, report, depth_range=DepthInterval(101., 103.))
     approval = confirm_presentation_annotations(session, report, review)
     assert _handoff(session, report, approval).depth_range == DepthInterval(101., 103.)
+
+def test_catalog_is_not_an_approval_and_detects_changes_to_displayed_records():
+    session, report = _context()
+    catalog = prepare_presentation_annotation_catalog_review(
+        session, report, target="interactive_pdf", depth_range=DepthInterval(100., 103.), language="en",
+    )
+    assert [row.annotation_id for row in catalog.selection.objects] == ["point", "interval"]
+    with pytest.raises(ValueError, match="Prepared presentation annotation review"):
+        confirm_presentation_annotations(session, report, catalog)
+    validate_presentation_annotation_catalog_review(session, report, catalog)
+    composition = session.report_compositions["data"]
+    note, interval = composition.annotations
+    session.report_compositions["data"] = replace(
+        composition, annotations=(replace(note, text_i18n={"en": "Reviewed", "ru": "New translation"}), interval),
+    )
+    with pytest.raises(ValueError, match="annotations changed"):
+        validate_presentation_annotation_catalog_review(session, report, catalog)

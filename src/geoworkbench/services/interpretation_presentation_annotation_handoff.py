@@ -23,7 +23,7 @@ from geoworkbench.services.hydrocarbon_interpretation_legacy import (
     HydrocarbonInterpretationReport,
 )
 from geoworkbench.services.interpretation_presentation_annotations import (
-    PresentationAnnotationSelection,
+    PresentationAnnotationSelection, build_presentation_annotation_catalog,
     select_presentation_annotations,
 )
 from geoworkbench.services.interpretation_presentation_source import (
@@ -43,6 +43,17 @@ class PresentationAnnotationReview:
     selection: PresentationAnnotationSelection
     _source: PresentationMeasurementSource = field(repr=False)
     _annotation_sha256: str = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class PresentationAnnotationCatalogReview:
+    """Unchecked choices only; cannot be passed to a confirmation handoff."""
+
+    _review: PresentationAnnotationReview = field(repr=False)
+
+    @property
+    def selection(self) -> PresentationAnnotationSelection:
+        return self._review.selection
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -80,7 +91,7 @@ def _project_selection(
     source: PresentationMeasurementSource,
     depth_range: DepthInterval,
     language: str,
-    annotation_ids: tuple[str, ...],
+    annotation_ids: tuple[str, ...] | None,
 ) -> tuple[PresentationAnnotationSelection, str]:
     dataset = session.current_dataset
     if dataset is None:
@@ -97,16 +108,18 @@ def _project_selection(
     composition = session.report_compositions.get(
         source.depth.dataset_id, DEFAULT_INTERPRETATION_REPORT_COMPOSITION,
     )
-    selection = select_presentation_annotations(
-        composition,
-        well_id=source.depth.well_id,
-        dataset_id=source.depth.dataset_id,
-        depth_axis_id=source.depth.axis_id,
-        depth_unit=source.depth.depth_unit,
-        depth_range=depth_range,
-        language=language,
-        selected_annotation_ids=annotation_ids,
-    )
+    if annotation_ids is None:
+        selection = build_presentation_annotation_catalog(
+            composition, well_id=source.depth.well_id, dataset_id=source.depth.dataset_id,
+            depth_axis_id=source.depth.axis_id, depth_unit=source.depth.depth_unit,
+            depth_range=depth_range, language=language,
+        )
+    else:
+        selection = select_presentation_annotations(
+            composition, well_id=source.depth.well_id, dataset_id=source.depth.dataset_id,
+            depth_axis_id=source.depth.axis_id, depth_unit=source.depth.depth_unit,
+            depth_range=depth_range, language=language, selected_annotation_ids=annotation_ids,
+        )
     # Include complete selected annotation records, not merely their currently
     # displayed text. This catches style, symbol and alternate-language changes.
     records = {
@@ -131,13 +144,56 @@ def prepare_presentation_annotation_review(
     source: PresentationMeasurementSource | None = None,
 ) -> PresentationAnnotationReview:
     """Prepare exact data for operator review; no permission is granted here."""
+    if not isinstance(selected_annotation_ids, tuple):
+        raise ValueError("Unique explicit annotation IDs required")
+    return _prepare_annotation_review(
+        session, report, target=target, depth_range=depth_range, language=language,
+        annotation_ids=selected_annotation_ids, source=source,
+    )
+
+
+def prepare_presentation_annotation_catalog_review(
+    session: ProjectSession,
+    report: HydrocarbonInterpretationReport,
+    *,
+    target: PresentationTarget,
+    depth_range: DepthInterval,
+    language: str,
+) -> PresentationAnnotationCatalogReview:
+    """Capture displayed catalog rows and their records for later freshness checks."""
+    return PresentationAnnotationCatalogReview(_prepare_annotation_review(
+        session, report, target=target, depth_range=depth_range, language=language,
+        annotation_ids=None, source=None,
+    ))
+
+
+def validate_presentation_annotation_catalog_review(
+    session: ProjectSession,
+    report: HydrocarbonInterpretationReport,
+    review: PresentationAnnotationCatalogReview,
+) -> None:
+    if not isinstance(review, PresentationAnnotationCatalogReview):
+        raise ValueError("Prepared presentation annotation catalog required")
+    validate_presentation_annotation_review(session, report, review._review)
+
+
+def _prepare_annotation_review(
+    session: ProjectSession,
+    report: HydrocarbonInterpretationReport,
+    *,
+    target: PresentationTarget,
+    depth_range: DepthInterval,
+    language: str,
+    annotation_ids: tuple[str, ...] | None,
+    source: PresentationMeasurementSource | None,
+) -> PresentationAnnotationReview:
     _validate_target(target)
     if source is None:
         source = capture_presentation_measurement_source(session, report)
     else:
         validate_presentation_measurement_source(session, report, source)
     selection, digest = _project_selection(
-        session, report, source, depth_range, language, selected_annotation_ids,
+        session, report, source, depth_range, language, annotation_ids,
     )
     review = PresentationAnnotationReview(target, selection, source, digest)
     validate_presentation_annotation_review(session, report, review)
