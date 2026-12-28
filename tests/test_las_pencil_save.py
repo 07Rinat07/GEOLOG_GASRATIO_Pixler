@@ -5,6 +5,7 @@ import pytest
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QInputDialog, QMessageBox
+from shiboken6 import delete
 
 from geoworkbench.data.las_adapter import import_las
 from geoworkbench.data.las_import_policy import LasImportMode
@@ -17,17 +18,24 @@ from geoworkbench.ui.main_window import MainWindow
 @pytest.fixture
 def imported_window(qapp, tmp_path, monkeypatch):
     window = MainWindow()
-    window.resize(1250, 850)
-    window.show()
-    monkeypatch.setattr(window, "_review_imported_dataset", lambda dataset, *args: dataset)
-    monkeypatch.setattr(window, "_automatic_project_target", lambda: tmp_path / "edited.geologpkg")
-    source = Path(__file__).parent / "fixtures/las_sync/01_initial.las"
-    original = source.read_bytes()
-    window._open_las_files((source,), LasImportMode.COMPATIBLE)
-    qapp.processEvents()
-    yield window
-    assert source.read_bytes() == original
-    window.close()
+    try:
+        window.resize(1250, 850)
+        window.show()
+        source = Path(__file__).parent / "fixtures/las_sync/01_initial.las"
+        original = source.read_bytes()
+        with monkeypatch.context() as patch:
+            patch.setattr(window, "_review_imported_dataset", lambda dataset, *args: dataset)
+            patch.setattr(window, "_automatic_project_target", lambda: tmp_path / "edited.geologpkg")
+            window._open_las_files((source,), LasImportMode.COMPATIBLE)
+            qapp.processEvents()
+            yield window
+            assert source.read_bytes() == original
+    finally:
+        try:
+            assert window.close()
+        finally:
+            # pytest can still retain the yielded wrapper after this teardown.
+            delete(window)
 
 
 def test_short_mouse_stroke_survives_project_and_las_reopen(imported_window, qapp, tmp_path):
