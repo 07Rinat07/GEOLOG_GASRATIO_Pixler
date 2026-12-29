@@ -3378,7 +3378,14 @@ class MainWindow(QMainWindow):
                     review_dataset=self._review_imported_dataset,
                 )
         finally:
-            progress.close()
+            # Closing a parent-owned progress dialog only hides it. Release
+            # the native dialog after this import, including error/cancel paths.
+            try:
+                if isValid(progress):
+                    progress.close()
+            finally:
+                if isValid(progress):
+                    delete(progress)
             QApplication.processEvents()
         self._log(
             f"Загрузка LAS завершена: успешно {len(outcome.successful)}, "

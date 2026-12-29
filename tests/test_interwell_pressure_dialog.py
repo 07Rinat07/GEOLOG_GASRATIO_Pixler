@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFileDialog, QPushButton
+from shiboken6 import delete
 
 from geoworkbench.data.las_adapter import import_las
 from geoworkbench.domain.models import DatasetKind
@@ -12,6 +13,21 @@ from geoworkbench.ui.main_window import MainWindow
 
 
 _SAMPLES = Path(__file__).resolve().parents[1] / "resources/samples/geomechanics"
+
+
+@pytest.fixture
+def pressure_dialog(qapp):
+    dialogs = []
+
+    def create(*args, **kwargs):
+        dialog = InterwellPressureDialog(*args, **kwargs)
+        dialogs.append(dialog)
+        return dialog
+
+    yield create
+    for dialog in reversed(dialogs):
+        dialog.close()
+        delete(dialog)
 
 
 def _fill(dialog, *, monitor=True, uncertainty=True):
@@ -39,8 +55,8 @@ def _assert_cleared(dialog):
 
 
 @pytest.mark.parametrize("language", list(AppLanguage))
-def test_dated_comparison_and_uncertainty_use_the_selected_language(qapp, language):
-    dialog = InterwellPressureDialog(language=language)
+def test_dated_comparison_and_uncertainty_use_the_selected_language(qapp, pressure_dialog, language):
+    dialog = pressure_dialog(language=language)
     _fill(dialog)
     dialog.compare_button.click()
     assert not dialog.error_label.text()
@@ -74,8 +90,8 @@ def test_dated_comparison_and_uncertainty_use_the_selected_language(qapp, langua
     assert not dialog.uncertainty.text()
 
 
-def test_each_input_invalidates_the_chart_and_result_before_recalculation(qapp):
-    dialog = InterwellPressureDialog()
+def test_each_input_invalidates_the_chart_and_result_before_recalculation(qapp, pressure_dialog):
+    dialog = pressure_dialog()
     _fill(dialog)
     for field in (dialog.density, *dialog.files.values(), *dialog.std_fields.values()):
         dialog.compare_button.click()
@@ -98,8 +114,8 @@ def test_each_input_invalidates_the_chart_and_result_before_recalculation(qapp):
         name.setEditText(saved)
 
 
-def test_bad_history_never_falls_back_to_an_uncorrected_result(qapp, tmp_path):
-    dialog = InterwellPressureDialog()
+def test_bad_history_never_falls_back_to_an_uncorrected_result(qapp, pressure_dialog, tmp_path):
+    dialog = pressure_dialog()
     _fill(dialog)
     history = tmp_path / "history.csv"
     original = Path(dialog.files["monitor"].text()).read_text(encoding="utf-8")
@@ -114,8 +130,8 @@ def test_bad_history_never_falls_back_to_an_uncorrected_result(qapp, tmp_path):
     assert str(tmp_path) not in dialog.error_label.text()
 
 
-def test_unreadable_csv_identifies_the_station_without_disclosing_the_path(qapp, tmp_path):
-    dialog = InterwellPressureDialog()
+def test_unreadable_csv_identifies_the_station_without_disclosing_the_path(qapp, pressure_dialog, tmp_path):
+    dialog = pressure_dialog()
     _fill(dialog)
     dialog.files["control"].setText(str(tmp_path / "missing.csv"))
     dialog.compare_button.click()
@@ -124,8 +140,8 @@ def test_unreadable_csv_identifies_the_station_without_disclosing_the_path(qapp,
     assert str(tmp_path) not in dialog.error_label.text()
 
 
-def test_mixed_control_has_an_explicit_warning_and_plain_text_state(qapp, tmp_path):
-    dialog = InterwellPressureDialog()
+def test_mixed_control_has_an_explicit_warning_and_plain_text_state(qapp, pressure_dialog, tmp_path):
+    dialog = pressure_dialog()
     _fill(dialog, monitor=False, uncertainty=False)
     control = tmp_path / "mixed.csv"
     original = Path(dialog.files["control"].text()).read_text(encoding="utf-8")
@@ -142,8 +158,8 @@ def test_mixed_control_has_an_explicit_warning_and_plain_text_state(qapp, tmp_pa
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "NaN", "inf", "1e999", "0,5.2"])
-def test_invalid_density_cannot_produce_a_result(qapp, value):
-    dialog = InterwellPressureDialog()
+def test_invalid_density_cannot_produce_a_result(qapp, pressure_dialog, value):
+    dialog = pressure_dialog()
     _fill(dialog)
     dialog.density.setText(value)
     dialog.compare_button.click()
@@ -151,8 +167,8 @@ def test_invalid_density_cannot_produce_a_result(qapp, value):
     assert dialog.density.accessibleName() in dialog.error_label.text()
 
 
-def test_optional_uncertainty_requires_explicit_valid_values(qapp):
-    dialog = InterwellPressureDialog()
+def test_optional_uncertainty_requires_explicit_valid_values(qapp, pressure_dialog):
+    dialog = pressure_dialog()
     _fill(dialog)
     for value in ("", "-1", "NaN", "inf", "0", "1e308"):
         for field in dialog.std_fields.values():
@@ -166,8 +182,8 @@ def test_optional_uncertainty_requires_explicit_valid_values(qapp):
     assert dialog.chart.accessibleDescription()
 
 
-def test_separate_gauges_and_monitor_correlation_clear_and_recalculate(qapp):
-    dialog = InterwellPressureDialog(language=AppLanguage.EN)
+def test_separate_gauges_and_monitor_correlation_clear_and_recalculate(qapp, pressure_dialog):
+    dialog = pressure_dialog(language=AppLanguage.EN)
     _fill(dialog)
     for key, value in zip(dialog.std_fields, ("3", "0", "0"), strict=True):
         dialog.std_fields[key].setText(value)
@@ -202,8 +218,8 @@ def test_separate_gauges_and_monitor_correlation_clear_and_recalculate(qapp):
     assert dialog.error_label.text()
 
 
-def test_choose_csv_targets_correct_station_and_preserves_choice_on_cancel(qapp, monkeypatch):
-    dialog = InterwellPressureDialog()
+def test_choose_csv_targets_correct_station_and_preserves_choice_on_cancel(qapp, pressure_dialog, monkeypatch):
+    dialog = pressure_dialog()
     buttons = [
         button for button in dialog.findChildren(QPushButton)
         if button.text() == dialog.localizer.text("geomechanics.choose_csv")
@@ -249,3 +265,4 @@ def test_main_menu_works_with_or_without_project_data_and_keeps_session_intact(q
         assert not window.session.dirty
     finally:
         window.close()
+        delete(window)

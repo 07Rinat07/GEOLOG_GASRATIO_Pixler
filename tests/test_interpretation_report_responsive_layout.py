@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import QLayout, QWidgetItem
-from shiboken6 import isValid
+from shiboken6 import delete, isValid
 
 from geoworkbench.project.interpretation_calculation_controller import (
     InterpretationCalculationController,
@@ -49,7 +49,7 @@ def test_rebuilding_report_releases_items_from_discarded_nested_layouts(qapp) ->
         assert workspace.isAncestorOf(workspace.report_mode)
         assert workspace.isAncestorOf(workspace.show_normalized_gas_button)
     finally:
-        workspace.deleteLater()
+        delete(workspace)
 
 
 def test_interpretation_workspace_uses_collapsible_left_preview_sidebar(qapp) -> None:
@@ -99,6 +99,7 @@ def test_interpretation_workspace_uses_collapsible_left_preview_sidebar(qapp) ->
     assert workspace.methodology_panel.isVisible()
     assert workspace.methodology_toggle.arrowType() == Qt.ArrowType.DownArrow
     workspace.close()
+    delete(workspace)
 
 
 def test_interpretation_workspace_replaces_controls_with_preview_on_narrow_window(qapp) -> None:
@@ -131,6 +132,7 @@ def test_interpretation_workspace_replaces_controls_with_preview_on_narrow_windo
     assert not workspace.report_panel.isVisible()
     assert workspace.configuration_scroll.isVisible()
     workspace.close()
+    delete(workspace)
 
 
 
@@ -182,6 +184,7 @@ def test_interpretation_workspace_has_no_horizontal_control_clipping_at_900x650(
         )
 
     workspace.close()
+    delete(workspace)
 
 
 def test_interpretation_workspace_keeps_export_actions_visible_at_laptop_height(qapp) -> None:
@@ -223,6 +226,7 @@ def test_interpretation_workspace_keeps_export_actions_visible_at_laptop_height(
         assert top_left.y() + button.height() <= workspace.height()
 
     workspace.close()
+    delete(workspace)
 
 def test_interpretation_workspace_back_button_is_visible_localized_and_emits(qapp) -> None:
     workspace = InterpretationReportWorkspace(
@@ -251,6 +255,7 @@ def test_interpretation_workspace_back_button_is_visible_localized_and_emits(qap
     assert "another report" in workspace.back_button.toolTip()
     assert workspace.back_button.accessibleName() == "Back to report selection"
     workspace.close()
+    delete(workspace)
 
 
 def test_main_window_connects_report_back_button_to_detached_dialog_safe_home() -> None:
@@ -261,3 +266,20 @@ def test_main_window_connects_report_back_button_to_detached_dialog_safe_home() 
     assert "report_dialog.hide()" in source
     assert "self._show_home()" in source
 
+
+
+def test_compact_export_label_is_owned_even_when_not_laid_out(qapp):
+    workspace = InterpretationReportWorkspace(InterpretationCalculationController(ProjectSession()))
+    label = workspace.export_label
+    try:
+        workspace.resize(900, 430)
+        workspace.show()
+        workspace.preview_toggle.setChecked(True)
+        qapp.processEvents()
+        assert label.isHidden()
+        assert label.parent() is workspace.export_footer
+        assert workspace.export_footer.isAncestorOf(label)
+    finally:
+        workspace.close()
+        delete(workspace)
+    assert not isValid(label)
