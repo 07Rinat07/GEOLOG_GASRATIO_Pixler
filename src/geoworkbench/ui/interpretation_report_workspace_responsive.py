@@ -208,7 +208,7 @@ class InterpretationReportWorkspace(_CompatibleInterpretationReportWorkspace):
         self._export_grid.setContentsMargins(0, 4, 0, 4)
         self._export_grid.setHorizontalSpacing(8)
         self._export_grid.setVerticalSpacing(6)
-        self.export_label = QLabel()
+        self.export_label = QLabel(self.export_footer)
         self.export_label.setObjectName("interpretation-export-label")
         for button in (
             self.xlsx_button,

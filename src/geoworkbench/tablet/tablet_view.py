@@ -2488,9 +2488,11 @@ class TabletView(QWidget):
         self._curve_pencil_button.setToolTip(self._localizer.text("tablet.curve_pencil_tooltip"))
         self._curve_pencil_button.toggled.connect(self._tablet_pencil_button_toggled)
         pencil_layout.addWidget(self._curve_pencil_button)
-        self._curve_pencil_mode_label = QLabel(self._localizer.text("tablet.curve_pencil_mode"))
+        self._curve_pencil_mode_label = QLabel(
+            self._localizer.text("tablet.curve_pencil_mode"), self._curve_pencil_bar,
+        )
         self._curve_pencil_mode_label.hide()
-        self._curve_pencil_mode_selector = QComboBox()
+        self._curve_pencil_mode_selector = QComboBox(self._curve_pencil_bar)
         self._curve_pencil_mode_selector.addItem(
             self._localizer.text("tablet.curve_pencil_mode_freehand"),
             CurvePencilMode.FREEHAND.value,

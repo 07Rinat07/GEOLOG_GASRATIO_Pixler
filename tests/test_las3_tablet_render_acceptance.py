@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from shiboken6 import delete
 
 from geoworkbench.data.las3_dataset_adapter import import_las3_scalar_dataset
 from geoworkbench.project.controller import ProjectController
@@ -111,3 +112,4 @@ def test_las3_scalar_tablet_displays_true_data_after_project_reopen(
         assert _SOURCE.read_bytes() == original
     finally:
         view.close()
+        delete(view)

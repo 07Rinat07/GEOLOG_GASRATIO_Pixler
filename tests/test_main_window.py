@@ -7,7 +7,8 @@ import time
 import numpy as np
 import pytest
 from PySide6.QtCore import QEventLoop, Qt, QTimer
-from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QLabel, QMessageBox
+from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QLabel, QMessageBox, QProgressDialog
+from shiboken6 import delete, isValid
 
 from geoworkbench.data.las_import_policy import LasImportMode
 from geoworkbench.domain.models import (
@@ -294,37 +295,17 @@ def test_las_loading_message_passes_files_to_localizer(qapp, monkeypatch) -> Non
     window = MainWindow(language=AppLanguage.RU)
     captured: list[str] = []
 
-    class FakeProgressDialog:
-        def __init__(self, label_text, *_args, **_kwargs) -> None:
+    created = []
+
+    class ObservedProgressDialog(QProgressDialog):
+        def __init__(self, label_text, *args, **kwargs) -> None:
+            super().__init__(label_text, *args, **kwargs)
             captured.append(label_text)
-
-        def setWindowTitle(self, *_args) -> None:
-            return
-
-        def setWindowModality(self, *_args) -> None:
-            return
-
-        def setCancelButton(self, *_args) -> None:
-            return
-
-        def setMinimumDuration(self, *_args) -> None:
-            return
-
-        def setAutoClose(self, *_args) -> None:
-            return
-
-        def setAutoReset(self, *_args) -> None:
-            return
-
-        def show(self) -> None:
-            return
-
-        def close(self) -> None:
-            return
+            created.append(self)
 
     monkeypatch.setattr(
         "geoworkbench.ui.main_window.QProgressDialog",
-        FakeProgressDialog,
+        ObservedProgressDialog,
     )
     monkeypatch.setattr(
         window._dataset_import_jobs,
@@ -338,17 +319,22 @@ def test_las_loading_message_passes_files_to_localizer(qapp, monkeypatch) -> Non
     status_messages: list[str] = []
     monkeypatch.setattr(window.statusBar(), "showMessage", status_messages.append)
 
-    window._open_las_files(
-        (Path("geology of Maksat M1 from to 5549m.las"),),
-        LasImportMode.COMPATIBLE,
-    )
+    try:
+        window._open_las_files(
+            (Path("geology of Maksat M1 from to 5549m.las"),),
+            LasImportMode.COMPATIBLE,
+        )
 
-    expected = (
-        "Загрузка и анализ LAS: geology of Maksat M1 from to 5549m.las…"
-    )
-    assert captured == [expected]
-    assert status_messages == [expected]
-    window.close()
+        expected = (
+            "Загрузка и анализ LAS: geology of Maksat M1 from to 5549m.las…"
+        )
+        assert captured == [expected]
+        assert status_messages == [expected]
+        assert len(created) == 1 and not isValid(created[0])
+    finally:
+        monkeypatch.undo()
+        window.close()
+        delete(window)
 
 
 def test_regular_las_action_uses_compatible_mode_without_mode_prompt(

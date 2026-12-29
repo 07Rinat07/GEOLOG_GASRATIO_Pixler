@@ -4,6 +4,7 @@ import inspect
 
 import numpy as np
 from PySide6.QtWidgets import QLabel, QPushButton
+from shiboken6 import delete
 
 from geoworkbench.domain.models import Dataset, DatasetKind, DepthDomain
 from geoworkbench.ui.las_editor_dialog import LasEditorDialog, LasEditorOperation
@@ -18,6 +19,8 @@ def test_las_editor_disables_dataset_operations_without_dataset(qapp) -> None:
     assert not buttons["Редактировать таблицу"].isEnabled()
     assert not buttons["Вставить данные из LAS"].isEnabled()
     assert dialog.operation is None
+    dialog.close()
+    delete(dialog)
 
 
 def test_las_editor_uses_shared_palette_aware_presentation(qapp) -> None:
@@ -38,6 +41,7 @@ def test_las_editor_uses_shared_palette_aware_presentation(qapp) -> None:
         assert note.styleSheet() == ""
     finally:
         dialog.close()
+        delete(dialog)
 
 
 def test_las_editor_records_selected_operation(qapp) -> None:
@@ -53,6 +57,8 @@ def test_las_editor_records_selected_operation(qapp) -> None:
 
     assert dialog.operation is LasEditorOperation.INSERT_CURVES
     assert dialog.result() == dialog.DialogCode.Accepted
+    dialog.close()
+    delete(dialog)
 
 
 def test_las_editor_source_has_no_local_presentation_qss() -> None:

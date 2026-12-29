@@ -11,6 +11,7 @@ from openpyxl import load_workbook
 import pytest
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import QDialog
+from shiboken6 import delete
 
 from geoworkbench.domain.report_composition import (
     DEFAULT_INTERPRETATION_REPORT_COMPOSITION,
@@ -113,10 +114,10 @@ def test_ui_language_switch_controls_default_pdf_and_passport_language(
             lambda self: QDialog.DialogCode.Accepted,
         )
         target = tmp_path / f"mud-gas-{output_language.value}.pdf"
-        monkeypatch.setattr(workspace, "_choose_target", lambda *_args: target)
-        monkeypatch.setattr(workspace, "_show_export_success", lambda *_args: None)
+        monkeypatch.setattr(InterpretationReportWorkspace, "_choose_target", lambda *_args: target)
+        monkeypatch.setattr(InterpretationReportWorkspace, "_show_export_success", lambda *_args: None)
         monkeypatch.setattr(
-            workspace, "_show_export_error", lambda error: pytest.fail(str(error))
+            InterpretationReportWorkspace, "_show_export_error", lambda _self, error: pytest.fail(str(error))
         )
         workspace._export_pdf()
 
@@ -137,9 +138,9 @@ def test_ui_language_switch_controls_default_pdf_and_passport_language(
         assert _normalized("Автоматически отмечаются только кандидаты") not in pdf_text
         assert _normalized("Перед принятием интервалов проверьте") not in pdf_text
     finally:
+        monkeypatch.undo()
         workspace.close()
-        workspace.deleteLater()
-        qapp.processEvents()
+        delete(workspace)
 
 
 @pytest.mark.parametrize("manual_language", list(AppLanguage))
@@ -165,8 +166,7 @@ def test_manual_report_language_selection_is_preserved_across_ui_changes(
         assert workspace.report_output_language.currentData() == manual_language
     finally:
         workspace.close()
-        workspace.deleteLater()
-        qapp.processEvents()
+        delete(workspace)
 
 
 @pytest.mark.parametrize("ui_language", list(AppLanguage))
@@ -230,15 +230,15 @@ def test_production_output_language_routes_all_formats_and_saved_headers(
         monkeypatch.setattr(
             final.InterpretationPrintLayoutDialog, "exec", lambda self: QDialog.DialogCode.Accepted
         )
-        monkeypatch.setattr(workspace, "_show_export_success", lambda *args: None)
-        monkeypatch.setattr(workspace, "_show_export_error", lambda error: pytest.fail(str(error)))
+        monkeypatch.setattr(InterpretationReportWorkspace, "_show_export_success", lambda *args: None)
+        monkeypatch.setattr(InterpretationReportWorkspace, "_show_export_error", lambda _self, error: pytest.fail(str(error)))
         for suffix, method in (
             (".pdf", "_export_pdf"),
             (".docx", "_export_docx"),
             (".xlsx", "_export_xlsx"),
         ):
             target = tmp_path / ("report" + suffix)
-            monkeypatch.setattr(workspace, "_choose_target", lambda *args, target=target: target)
+            monkeypatch.setattr(InterpretationReportWorkspace, "_choose_target", lambda *args, target=target: target)
             getattr(workspace, method)()
             text = _normalized(_file_text(target))
             for value in (
@@ -299,6 +299,6 @@ def test_production_output_language_routes_all_formats_and_saved_headers(
             assert curve.metadata == before_dataset.curves[key].metadata
             np.testing.assert_array_equal(curve.values, before_dataset.curves[key].values)
     finally:
+        monkeypatch.undo()
         workspace.close()
-        workspace.deleteLater()
-        qapp.processEvents()
+        delete(workspace)
