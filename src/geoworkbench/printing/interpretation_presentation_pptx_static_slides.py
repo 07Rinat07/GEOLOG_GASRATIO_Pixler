@@ -8,7 +8,7 @@ from pathlib import Path
 from PySide6.QtGui import QFont, QImage
 
 from geoworkbench.domain.models import IndexType
-from geoworkbench.printing.interpretation_presentation_object_text import presentation_object_text
+from geoworkbench.printing.interpretation_presentation_object_text import PRESENTATION_LABELS, presentation_object_text
 from geoworkbench.printing.interpretation_presentation_pptx_chart import prepare_presentation_pptx_charts
 from geoworkbench.printing.interpretation_presentation_pptx_export import export_linked_presentation_pptx
 from geoworkbench.printing.interpretation_presentation_pptx_package import PptxShape, PptxSlide, PptxText
@@ -40,11 +40,7 @@ _HEADING_FONT, _HEADING_SPACING = 20, 30
 _GAP = 6
 _FILL = "EAF1F8"
 _LANG = {"ru": "ru-RU", "kk": "kk-KZ", "en": "en-US"}
-_LABELS = {
-    "ru": ("Обзор", "Карточка", "К обзору", "стр.", "Нет выбранных объектов"),
-    "kk": ("Шолу", "Карточка", "Шолуға", "б.", "Таңдалған нысандар жоқ"),
-    "en": ("Overview", "Card", "Back to overview", "p.", "No selected objects"),
-}
+
 
 
 def _lines(value: str, width: float, font_pt: float, spacing: float) -> tuple[str, ...]:
@@ -91,7 +87,7 @@ def _measure(
     summaries: dict[str, str] = {}
     cards: dict[str, tuple[tuple[str, ...], ...]] = {}
     row_height = 3 * _BODY_SPACING + _GAP
-    label = _LABELS[language][3]
+    label = PRESENTATION_LABELS[language][3]
     card_capacity = int(_CARD.height // _BODY_SPACING) - 1
     card_count = 0
     for obj in objects:
@@ -129,7 +125,7 @@ def render_presentation_pptx_static_slides(layout: PresentationChartPages, repor
     charts = prepare_presentation_pptx_charts(layout)
     capture = layout.capture
     language = capture.language
-    overview, card, back, page_label, empty = _LABELS[language]
+    overview, card, back, page_label, empty = PRESENTATION_LABELS[language]
     measured = _measure(capture.objects, capture.geometry.depth_unit, capture.axis_type, language)
     links = {entry.object_id: entry for entry in layout.navigation}
     slides = []

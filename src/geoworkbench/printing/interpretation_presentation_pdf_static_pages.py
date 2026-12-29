@@ -18,7 +18,7 @@ from geoworkbench.printing.interpretation_presentation_text_layout import (
     PresentationTextPage,
     paginate_presentation_text,
 )
-from geoworkbench.printing.interpretation_presentation_object_text import presentation_object_text
+from geoworkbench.printing.interpretation_presentation_object_text import PRESENTATION_LABELS, presentation_object_text
 from geoworkbench.printing.unicode_support import print_font
 from geoworkbench.project.session import ProjectSession
 from geoworkbench.services.hydrocarbon_interpretation_legacy import HydrocarbonInterpretationReport
@@ -51,11 +51,7 @@ _ROW_HORIZONTAL_PADDING, _ROW_VERTICAL_PADDING = 8, 4
 _ROW_PAGE_NUMBER_LEFT = _PANEL_RIGHT - 72
 _CARD_TEXT_HEIGHT = 350
 _CHART_VIEWPORT = PlacementRect(24, 24, _PANEL_LEFT - 20, _PAGE_HEIGHT - 24)
-_LABELS = {
-    "ru": ("Обзор", "Карточка", "К обзору", "стр.", "Нет выбранных объектов"),
-    "kk": ("Шолу", "Карточка", "Шолуға", "б.", "Таңдалған нысандар жоқ"),
-    "en": ("Overview", "Card", "Back to overview", "p.", "No selected objects"),
-}
+
 
 def _draw_lines(
     painter: QPainter, page: PresentationTextPage, font: QFont, left: float, top: float,
@@ -190,7 +186,7 @@ def render_presentation_pdf_static_pages(
     if layout.capture.target != "interactive_pdf":
         raise ValueError("Interactive PDF layout required")
     capture = layout.capture
-    overview_label, card_label, return_label, page_label, empty_label = _LABELS[capture.language]
+    overview_label, card_label, return_label, page_label, empty_label = PRESENTATION_LABELS[capture.language]
     objects = {item.object_id: item for item in layout.capture.objects}
     links = {entry.object_id: entry for entry in layout.navigation}
     rows: dict[str, PlacementRect] = {}

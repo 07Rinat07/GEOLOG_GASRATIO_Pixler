@@ -8,6 +8,11 @@ from geoworkbench.services.interpretation_presentation_intervals import Presenta
 from geoworkbench.services.interpretation_presentation_points import point_measurement_details
 from geoworkbench.services.localization import AppLanguage
 
+PRESENTATION_LABELS = {
+    "ru": ("Обзор", "Карточка", "К обзору", "стр.", "Нет выбранных объектов"),
+    "kk": ("Шолу", "Карточка", "Шолуға", "б.", "Таңдалған нысандар жоқ"),
+    "en": ("Overview", "Card", "Back to overview", "p.", "No selected objects"),
+}
 _SOURCE_LABELS = {
     "ru": ("Источник", "кандидат по методике", "авторский интервал", "авторская отметка"),
     "kk": ("Дереккөз", "әдістеме бойынша үміткер", "авторлық аралық", "авторлық белгі"),

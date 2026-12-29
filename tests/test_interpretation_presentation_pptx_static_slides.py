@@ -1,5 +1,6 @@
 """Real native static slide export: editable multilingual content and links."""
 from dataclasses import replace
+from io import BytesIO
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
@@ -11,6 +12,8 @@ from geoworkbench.printing.interpretation_presentation_pptx_static_slides import
     export_static_presentation_pptx, plan_presentation_pptx_cards, render_presentation_pptx_static_slides,
 )
 from geoworkbench.printing.interpretation_presentation_pptx_package import PptxText
+from geoworkbench.printing.interpretation_presentation_pptx_chart import prepare_presentation_pptx_charts
+from geoworkbench.printing.interpretation_presentation_pptx_verify import render_verified_linked_pptx
 from geoworkbench.services.interpretation_presentation_content import (
     confirm_presentation_content, prepare_presentation_content_review,
 )
@@ -107,6 +110,24 @@ def test_measured_long_card_continuations_preserve_content_and_returns(qapp):
         back = next(s for s in slides[i].shapes if isinstance(s, PptxText) and s.name == "return")
         assert back.jump_to == first.overview_index
     assert found == lines
+    # Preserve Codex's independent final-package continuation and row-link
+    # checks: the actual package, not just the planned native shape list.
+    raw = render_verified_linked_pptx(slides, prepare_presentation_pptx_charts(layout).png)
+    with ZipFile(BytesIO(raw)) as archive:
+        found = []
+        for entry in layout.navigation:
+            slide = slides[entry.overview_index]
+            controls = [s for s in slide.shapes if isinstance(s, PptxText) and s.jump_to is not None]
+            linked, = [s for s in controls if s.name == f"row:{entry.object_id}"]
+            assert linked.jump_to == entry.first_card_index
+            assert all(linked.rect.intersection(other.rect) is None for other in controls if other != linked)
+            native = _slide(archive, entry.overview_index + 1)
+            assert native[linked.name][1] == f"slide{entry.first_card_index + 1}.xml"
+            for i in range(entry.first_card_index, entry.first_card_index + entry.card_page_count):
+                card = _slide(archive, i + 1)
+                assert card["return"][1] == f"slide{entry.overview_index + 1}.xml"
+                found.extend(line for line in card["card-text"][0] if line.startswith("Remark-"))
+        assert found == lines
 
 
 @pytest.mark.parametrize("duplicate", (False, True))
@@ -228,3 +249,78 @@ def test_final_package_rejects_changed_native_control_style(qapp, tmp_path, monk
             report_source=source, report_name="Presentation",
         )
     assert not list(tmp_path.iterdir())
+
+
+def test_pdf_approval_cannot_be_used_for_pptx(qapp, tmp_path):
+    session, _, source, approval = _context("interactive_pdf")
+    with pytest.raises(ValueError, match="PPTX"):
+        plan_presentation_pptx_cards(approval.review.data)
+    with pytest.raises(ValueError, match="PPTX"):
+        export_static_presentation_pptx(
+            tmp_path / "wrong.pptx", session, source.report, approval,
+            get_active_confirmation=lambda: approval, report_source=source, report_name="Presentation",
+        )
+    assert not list(tmp_path.iterdir())
+
+
+def test_multiple_overviews_and_overlapping_points_preserve_every_return(qapp, tmp_path):
+    from geoworkbench.domain.report_annotations import (
+        ReportAnnotationAnchor, ReportAnnotationKind, ReportAnnotationRecord, report_annotation_scope_id,
+    )
+    from geoworkbench.services.interpretation_presentation_candidate_source import build_presentation_candidate_report
+    from geoworkbench.services.interpretation_presentation_legacy_alignment import (
+        confirm_presentation_legacy_alignment, prepare_presentation_legacy_alignment,
+    )
+    from test_interpretation_presentation_points import _context as point_context
+
+    session, _ = point_context(depths=(100., 101., 102., 110.))
+    scope = report_annotation_scope_id("well", "data", "composition")
+    # Twelve distinct author marks at exactly the same depth. A single
+    # chart line cannot substitute for twelve independently reachable rows.
+    remarks = [f"Long-remark-{index:03d}" for index in range(65)]
+    points = tuple(ReportAnnotationRecord(
+        f"point-{i:02d}", scope, ReportAnnotationKind.CALLOUT, ReportAnnotationAnchor.DEPTH,
+        text="\n".join(remarks) if i == 0 else f"point detail {i:02d}", depth=101.,
+    ) for i in range(12))
+    session.report_compositions["data"] = InterpretationReportComposition(composition_id="composition", annotations=points)
+    depth_range = DepthInterval(101., 110.)
+    source = build_presentation_candidate_report(session, depth_interval=depth_range)
+    report = source.report
+    review = prepare_presentation_content_review(
+        session, report, target="pptx", depth_range=depth_range, language="en",
+        interval_ids=(), annotation_ids=tuple(p.annotation_id for p in points), candidate_report=source,
+    )
+    approval = confirm_presentation_content(session, report, review)
+    alignment_review = prepare_presentation_legacy_alignment(
+        session, report, approval, active_content=approval, target="pptx",
+    )
+    alignment = confirm_presentation_legacy_alignment(
+        session, report, alignment_review, active_content=approval, target="pptx",
+        accepted_object_ids=tuple(row.object_id for row in alignment_review.data.rows),
+    )
+    path = tmp_path / "overlap.pptx"
+    result = export_static_presentation_pptx(
+        path, session, report, approval, get_active_confirmation=lambda: approval, report_source=source,
+        report_name="Point cards", legacy_alignment=alignment, get_active_legacy_alignment=lambda: alignment,
+    )
+    verify_report_output_artifacts(load_report_passport(result.passport_path), tmp_path)
+    with ZipFile(path) as archive:
+        root = ET.fromstring(archive.read("ppt/presentation.xml"))
+        number = len(root.findall("p:sldIdLst/p:sldId", _NS))
+        slide_data = {i: _slide(archive, i) for i in range(1, number + 1)}
+        rows = {key: (i, value) for i, shapes in slide_data.items()
+                for key, value in shapes.items() if key.startswith("row:")}
+        assert tuple(rows) == tuple(f"row:annotation:{point.annotation_id}" for point in points)
+        assert len({i for i, _ in rows.values()}) > 1
+        targets = [(i, int(value[1].removeprefix("slide").removesuffix(".xml"))) for i, value in rows.values()]
+        assert len(set(target for _, target in targets)) == len(points)
+        first, first_target = targets[0]
+        assert targets[1][1] > first_target + 1
+        found = []
+        for k, (overview, target) in enumerate(targets):
+            end = targets[k + 1][1] if k + 1 < len(targets) else number + 1
+            for slide in range(target, end):
+                card = slide_data[slide]
+                assert card["return"][1] == f"slide{overview}.xml"
+                found.extend(line for line in card["card-text"][0] if line.startswith("Long-remark-"))
+        assert first > 0 and found == remarks
