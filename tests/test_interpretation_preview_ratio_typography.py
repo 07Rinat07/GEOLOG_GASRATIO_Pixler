@@ -77,6 +77,13 @@ def test_ratio_preview_labels_fit_full_text_without_changing_scales(qapp, monkey
         expected.extend((label, visual.typography.caption_pt, visual.palette.text_muted) for fraction, label in ticks)
     assert [(text, size, color) for text, size, color, box in requests] == expected
     assert texts == [text for text, size, color in expected]
+    headers = [box for _, _, color, box in requests if color == visual.palette.text]
+    assert len(headers) == lane_count
+    for left, right in zip(headers, headers[1:]):
+        assert right.left() > left.right() + 2
+        gutter = int((left.right() + right.left()) / 2)
+        assert all(image.pixelColor(gutter, y).name() == visual.palette.page.lower()
+                   for y in range(102, 399))
     for text, size, color, box in requests:
         assert box.height() == 13 and 20 <= box.left() < box.right() <= 420
         assert box.top() == (69 if size == visual.typography.table_pt and color == visual.palette.text else 83)

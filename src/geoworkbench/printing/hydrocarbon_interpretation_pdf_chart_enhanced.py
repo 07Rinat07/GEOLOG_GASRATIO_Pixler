@@ -5,6 +5,7 @@ from typing import TypedDict
 from geoworkbench.printing.hydrocarbon_interpretation_curve_selection import chart_panel_render_options
 
 from geoworkbench.printing.gas_ratio_reference import (
+    ratio_columns, paint_ratio_column_header,
     ratio_minor_ticks, ratio_lane_label, ratio_plot_tracks, ratio_reference_color,
 )
 
@@ -1039,15 +1040,13 @@ def _draw_ratio_tracks(
     page_rows = page_rows[np.argsort(depth[page_rows], kind="stable")]
     page_depth = depth[page_rows]
     lane_count = max(group for _, _, group in tracks) + 1
-    lane_width = rect.width() / lane_count
+    columns = ratio_columns(
+        painter, rect, lane_count, gap=8.0, paper=QColor(visual.palette.page),
+    )
+    column_header = ratio_scale_header_height(painter.device())
     labelled_lanes: set[int] = set()
     for curve, scale, lane_index in tracks:
-        lane = QRectF(
-            rect.left() + lane_index * lane_width,
-            rect.top(),
-            lane_width,
-            rect.height(),
-        )
+        lane = columns[lane_index]
         for tick in minor_depth_ticks(page):
             y = base_chart._depth_y(tick, page, lane)
             painter.setPen(QPen(QColor(palette.border), layout.thin_rule_pt * 0.5))
@@ -1071,6 +1070,7 @@ def _draw_ratio_tracks(
             painter.setPen(QPen(QColor(palette.border), layout.thin_rule_pt * 0.5))
             painter.drawLine(QLineF(x, lane.top(), x, lane.bottom()))
 
+        paint_ratio_column_header(painter, lane, column_header, ratio_reference_color(curve))
         mnemonic = ratio_lane_label(curve)
         if lane_index not in labelled_lanes:
             paint_ratio_scale_heading(painter, lane, mnemonic, scale_ticks)
@@ -1116,12 +1116,10 @@ def _draw_ratio_tracks(
                 painter.restore()
 
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(QColor(palette.text_secondary), layout.thin_rule_pt))
+        painter.setPen(QPen(QColor(visual.palette.text_secondary), layout.thin_rule_pt))
         painter.drawRect(lane)
+        painter.drawRect(QRectF(lane.left(), lane.top() - column_header, lane.width(), column_header))
 
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.setPen(QPen(QColor(palette.border_strong), layout.strong_rule_pt))
-    painter.drawRect(rect)
     return True
 
 

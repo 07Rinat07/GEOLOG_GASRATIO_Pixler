@@ -4,6 +4,7 @@ from geoworkbench.printing.interpretation_curve_strokes import curve_line_pen_st
 from geoworkbench.printing.hydrocarbon_interpretation_curve_selection import chart_panel_render_options
 
 from geoworkbench.printing.gas_ratio_reference import (
+    ratio_columns, paint_ratio_column_header,
     ratio_minor_ticks, ratio_lane_label, ratio_plot_tracks, ratio_reference_tracks as ratio_reference_tracks, ratio_reference_color,
 )
 
@@ -1117,14 +1118,12 @@ def _draw_ratio_preview_tracks(
     point_limit = max(256, min(4_000, int(max(rect.height(), 1.0) * 4.0)))
 
     lane_count = max(group for _, _, group in tracks) + 1
-    lane_width = rect.width() / lane_count
+    columns = ratio_columns(
+        painter, rect, lane_count, gap=16.0, paper=QColor(visual.palette.page),
+    )
+    column_header = 56.0 if presentation_layout else 33.0
     for curve, scale, lane_index in tracks:
-        lane = QRectF(
-            rect.left() + lane_index * lane_width,
-            rect.top(),
-            lane_width,
-            rect.height(),
-        )
+        lane = columns[lane_index]
         for major in range(11):
             y = lane.top() + major / 10.0 * lane.height()
             painter.setPen(QPen(QColor(visual.palette.border), 0.8))
@@ -1141,6 +1140,7 @@ def _draw_ratio_preview_tracks(
             painter.setPen(QPen(QColor(visual.palette.border), 0.8))
             painter.drawLine(QLineF(x, lane.top(), x, lane.bottom()))
 
+        paint_ratio_column_header(painter, lane, column_header, ratio_reference_color(curve))
         mnemonic = ratio_lane_label(curve)
         _paint_preview_text(
             painter,
@@ -1219,11 +1219,10 @@ def _draw_ratio_preview_tracks(
             painter.restore()
 
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(QColor(visual.palette.text_muted), 1.0))
+        painter.setPen(QPen(QColor(visual.palette.text_secondary), 1.5))
         painter.drawRect(lane)
+        painter.drawRect(QRectF(lane.left(), lane.top() - column_header, lane.width(), column_header))
 
-    painter.setPen(QPen(QColor(visual.palette.border_strong), 2.6))
-    painter.drawRect(rect)
     return True
 
 

@@ -59,6 +59,36 @@ def ratio_minor_ticks(scale: GasRatioScale) -> tuple[float, ...]:
     )
 
 
+def ratio_columns(
+    painter: QPainter, rect: QRectF, count: int, *, gap: float, paper: QColor,
+) -> tuple[QRectF, ...]:
+    """Separate columns across the plot, including highlighted interval bands."""
+    if count < 1:
+        return ()
+    gutter = min(gap, rect.width() * 0.13 / count)
+    width = (rect.width() - (count - 1) * gutter) / count
+    columns = tuple(
+        QRectF(rect.left() + i * (width + gutter), rect.top(), width, rect.height())
+        for i in range(count)
+    )
+    # Anchor the last edge to avoid accumulating fractional-width rounding.
+    columns[-1].setRight(rect.right())
+    for column in columns[:-1]:
+        painter.fillRect(QRectF(column.right(), rect.top(), gutter, rect.height()), paper)
+    return columns
+
+
+def paint_ratio_column_header(
+    painter: QPainter, lane: QRectF, height: float, color: QColor,
+) -> None:
+    """Group each mnemonic and its ticks with a tint and a matching top rule."""
+    header = QRectF(lane.left(), lane.top() - height, lane.width(), height)
+    tint = QColor(color)
+    tint.setAlpha(22)
+    painter.fillRect(header, tint)
+    painter.fillRect(QRectF(header.left(), header.top(), header.width(), height * 0.045), color)
+
+
 def ratio_lane_label(curve: CurveData) -> str:
     key = ratio_identifier(curve)
     return {"WH": "Wh, %", "BH": "Bh", "CH": "Ch"}.get(
