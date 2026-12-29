@@ -23,7 +23,7 @@ from geoworkbench.services.interpretation_presentation_content import ConfirmedP
 from geoworkbench.services.interpretation_presentation_legacy_alignment import (
     ConfirmedPresentationLegacyAlignment,
 )
-from geoworkbench.services.interpretation_presentation_page_map import PresentationCardPagination
+from geoworkbench.services.interpretation_presentation_page_map import PresentationCardPagination, PresentationNarrativePagination
 from geoworkbench.services.report_output_transaction import ReportOutputTransactionResult
 from geoworkbench.services.report_passport import (
     ReportKind, ReportPassportBuilder, ReportPassportRequest, ReportRenderSettings,
@@ -48,6 +48,7 @@ def export_presentation_pdf(
     report_name: str,
     overview_rows_per_page: int,
     card_paginations: tuple[PresentationCardPagination, ...],
+    narrative_paginations: tuple[PresentationNarrativePagination, ...] = (),
     overview_viewport: PlacementRect,
     card_viewport: PlacementRect,
     render_pages: Callable[[PresentationChartPages], RenderedPresentationPdfPages],
@@ -74,7 +75,7 @@ def export_presentation_pdf(
         session, report, confirmation, active_confirmation=get_active_confirmation(),
         target="interactive_pdf", report_source=report_source,
         legacy_alignment=legacy_alignment, active_legacy_alignment=active_alignment(),
-        overview_rows_per_page=overview_rows_per_page, card_paginations=card_paginations,
+        overview_rows_per_page=overview_rows_per_page, card_paginations=card_paginations, narrative_paginations=narrative_paginations,
         overview_viewport=overview_viewport, card_viewport=card_viewport,
     )
     rendered = render_pages(layout)

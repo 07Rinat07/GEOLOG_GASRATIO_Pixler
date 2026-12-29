@@ -24,10 +24,16 @@ from geoworkbench.services.interpretation_presentation_chart_placement import Pl
 from geoworkbench.services.interpretation_presentation_content import (
     ConfirmedPresentationContent, PresentationAnnotationCard, PresentationContentData,
 )
-from geoworkbench.services.interpretation_presentation_document_text import presentation_title_lines
+from geoworkbench.services.interpretation_presentation_document_text import (
+    PresentationNarrativeKind, presentation_narratives, presentation_title_lines,
+)
 from geoworkbench.services.interpretation_presentation_intervals import PresentationReportInterval
+from geoworkbench.services.interpretation_presentation_document_scope import PresentationDocumentScope
 from geoworkbench.services.interpretation_presentation_legacy_alignment import ConfirmedPresentationLegacyAlignment
-from geoworkbench.services.interpretation_presentation_page_map import MAX_PRESENTATION_PAGES, PresentationCardPagination
+from geoworkbench.services.interpretation_presentation_page_map import (
+    MAX_PRESENTATION_PAGES, PresentationCardPagination, PresentationNarrativePagination,
+    PresentationPageMap, build_presentation_page_map,
+)
 from geoworkbench.services.report_output_transaction import ReportOutputTransactionResult
 
 _PANEL = PlacementRect(520, 82, 934, 512)
@@ -35,6 +41,8 @@ _CARD = PlacementRect(520, 82, 934, 442)
 _RETURN = PlacementRect(520, 466, 934, 510)
 _HEADING = PlacementRect(520, 25, 934, 69)
 _CHART = PlacementRect(24, 24, 500, 516)
+_NARRATIVE_HEADING = PlacementRect(50, 34, 910, 90)
+_NARRATIVE_BODY = PlacementRect(50, 105, 910, 512)
 _BODY, _BODY_SPACING = 14, 22
 _HEADING_FONT, _HEADING_SPACING = 20, 30
 _GAP = 6
@@ -113,6 +121,17 @@ def _measure(
     return _MeasuredCards(row_height, capacity, summaries, cards)
 
 
+def _measure_narratives(
+    scope: PresentationDocumentScope, language: str,
+) -> dict[PresentationNarrativeKind, tuple[tuple[str, ...], ...]]:
+    capacity = int(_NARRATIVE_BODY.height // _BODY_SPACING) - 1
+    result = {}
+    for section in presentation_narratives(scope, language):
+        lines = _lines(section.text, _NARRATIVE_BODY.width, _BODY, _BODY_SPACING)
+        result[section.kind] = tuple(lines[i:i + capacity] for i in range(0, len(lines), capacity))
+    return result
+
+
 def plan_presentation_pptx_cards(data: PresentationContentData) -> tuple[int, tuple[PresentationCardPagination, ...]]:
     if data.target != "pptx":
         raise ValueError("PPTX layout required")
@@ -120,29 +139,35 @@ def plan_presentation_pptx_cards(data: PresentationContentData) -> tuple[int, tu
     return measured.capacity, tuple(PresentationCardPagination(key, len(pages)) for key, pages in measured.cards.items())
 
 
-def render_presentation_pptx_static_slides(layout: PresentationChartPages, report_name: str) -> tuple[PptxSlide, ...]:
-    """Add native text and independent filled links to the approved chart shapes."""
-    charts = prepare_presentation_pptx_charts(layout)
-    capture = layout.capture
-    language = capture.language
+def _render_presentation_pptx_text(
+    page_map: PresentationPageMap, report_name: str, *,
+    scope: PresentationDocumentScope, language: str, axis: IndexType, unit: str,
+    top: float, bottom: float, measured: _MeasuredCards,
+    narratives: dict[PresentationNarrativeKind, tuple[tuple[str, ...], ...]],
+) -> tuple[PptxSlide, ...]:
+    """Freeze all native text before capture can change Qt font resolution."""
     overview, card, back, page_label, empty = PRESENTATION_LABELS[language]
-    measured = _measure(capture.objects, capture.geometry.depth_unit, capture.axis_type, language)
-    links = {entry.object_id: entry for entry in layout.navigation}
+    sections = {section.kind: section for section in presentation_narratives(scope, language)}
+    links = {entry.object_id: entry for entry in page_map.navigation}
     slides = []
-    for item, chart_slide in zip(layout.pages, charts.slides, strict=True):
-        page = item.page
-        shapes: list[PptxShape] = list(chart_slide.shapes)
-        if item.chart is not None and item.chart.placement.destination.right > _PANEL.left - 12:
-            raise ValueError("Presentation chart overlaps the slide panel")
+    for page in page_map.pages:
+        shapes: list[PptxShape] = []
         if page.kind == "title":
             shapes.append(_text("title", report_name, PlacementRect(50, 36, 910, 105), language,
                                 font_pt=_HEADING_FONT, spacing=_HEADING_SPACING))
             lines = presentation_title_lines(
-                capture.document_scope, language=language, axis_type=capture.axis_type,
-                depth_unit=capture.geometry.depth_unit, top_depth=capture.geometry.top_depth,
-                bottom_depth=capture.geometry.bottom_depth,
+                scope, language=language, axis_type=axis,
+                depth_unit=unit, top_depth=top, bottom_depth=bottom,
             )
             shapes.append(_text("document", "\n".join(lines), PlacementRect(50, 115, 910, 512), language, font_pt=12, spacing=18))
+        elif page.kind == "summary" or page.kind == "conclusion" or page.kind == "remarks":
+            chunks = narratives[page.kind]
+            if page.section_part is None or page.section_parts != len(chunks):
+                raise ValueError("Measured narrative does not match the presentation page plan")
+            shapes.append(_text("section-heading", f"{sections[page.kind].label} {page.section_part}/{page.section_parts}",
+                                _NARRATIVE_HEADING, language, font_pt=_HEADING_FONT, spacing=_HEADING_SPACING))
+            shapes.append(PptxText("section-text", _NARRATIVE_BODY, "\n".join(chunks[page.section_part - 1]),
+                                   _BODY, _LANG[language], line_spacing_pt=_BODY_SPACING))
         elif page.kind == "overview":
             shapes.append(_text("heading", overview, _HEADING, language,
                                 font_pt=_HEADING_FONT, spacing=_HEADING_SPACING))
@@ -151,8 +176,8 @@ def render_presentation_pptx_static_slides(layout: PresentationChartPages, repor
             if not page.object_ids:
                 shapes.append(_text("empty", empty, _PANEL, language))
             for row, key in enumerate(page.object_ids):
-                top = _PANEL.top + row * measured.row_height
-                area = PlacementRect(_PANEL.left, top, _PANEL.right, top + measured.row_height - _GAP)
+                row_top = _PANEL.top + row * measured.row_height
+                area = PlacementRect(_PANEL.left, row_top, _PANEL.right, row_top + measured.row_height - _GAP)
                 target = links[key].first_card_index
                 shapes.append(_text(presentation_pptx_overview_row_name(key),
                                     f"{measured.summaries[key]}\n{page_label} {target + 1}",
@@ -172,6 +197,40 @@ def render_presentation_pptx_static_slides(layout: PresentationChartPages, repor
     return tuple(slides)
 
 
+
+def _combine_presentation_pptx_text(
+    layout: PresentationChartPages, page_map: PresentationPageMap, text_slides: tuple[PptxSlide, ...],
+) -> tuple[PptxSlide, ...]:
+    captured_map = PresentationPageMap(tuple(item.page for item in layout.pages), layout.navigation)
+    if captured_map != page_map:
+        raise ValueError("Captured presentation page map differs from measured text plan")
+    charts = prepare_presentation_pptx_charts(layout)
+    slides = []
+    for item, chart_slide, text_slide in zip(layout.pages, charts.slides, text_slides, strict=True):
+        if item.chart is not None and (
+            item.page.kind not in ("overview", "card")
+            or item.chart.placement.destination.right > _PANEL.left - 12
+        ):
+            raise ValueError("Presentation chart overlaps the slide panel or text-only page")
+        slides.append(PptxSlide((*chart_slide.shapes, *text_slide.shapes)))
+    return tuple(slides)
+
+
+def render_presentation_pptx_static_slides(layout: PresentationChartPages, report_name: str) -> tuple[PptxSlide, ...]:
+    """Render a supplied page map; reject incompatible independently measured text."""
+    capture = layout.capture
+    page_map = PresentationPageMap(tuple(item.page for item in layout.pages), layout.navigation)
+    measured = _measure(capture.objects, capture.geometry.depth_unit, capture.axis_type, capture.language)
+    narratives = _measure_narratives(capture.document_scope, capture.language)
+    text = _render_presentation_pptx_text(
+        page_map, report_name, scope=capture.document_scope, language=capture.language,
+        axis=capture.axis_type, unit=capture.geometry.depth_unit,
+        top=capture.geometry.top_depth, bottom=capture.geometry.bottom_depth,
+        measured=measured, narratives=narratives,
+    )
+    return _combine_presentation_pptx_text(layout, page_map, text)
+
+
 def export_static_presentation_pptx(
     output: str | Path, session: ProjectSession, report: HydrocarbonInterpretationReport,
     confirmation: ConfirmedPresentationContent, *,
@@ -184,12 +243,42 @@ def export_static_presentation_pptx(
     """Plan the text, capture the exact selected chart and publish the linked slides."""
     if confirmation is not get_active_confirmation():
         raise ValueError("Combined presentation confirmation is not active")
-    capacity, pagination = plan_presentation_pptx_cards(confirmation.review.data)
+    data = confirmation.review.data
+    if data.target != "pptx":
+        raise ValueError("PPTX layout required")
+    measured = _measure(data.objects, data.depth_unit, data.axis_type, data.language)
+    narrative_text = _measure_narratives(data.document_scope, data.language)
+    pagination = tuple(PresentationCardPagination(key, len(pages)) for key, pages in measured.cards.items())
+    narratives = tuple(PresentationNarrativePagination(kind, len(pages)) for kind, pages in narrative_text.items())
+    page_map = build_presentation_page_map(
+        data, overview_rows_per_page=measured.capacity, card_paginations=pagination,
+        narrative_paginations=narratives,
+    )
+    # Export uses exactly the same wrapped lines, paragraph spacing and link
+    # geometry that determined the page map. Qt can resolve fonts differently
+    # after a chart has been painted; a second measurement is not equivalent.
+    text_slides = _render_presentation_pptx_text(
+        page_map, report_name, scope=data.document_scope, language=data.language,
+        axis=data.axis_type, unit=data.depth_unit, top=data.depth_range.top_depth,
+        bottom=data.depth_range.bottom_depth, measured=measured, narratives=narrative_text,
+    )
+
+    def render_captured(layout: PresentationChartPages) -> tuple[PptxSlide, ...]:
+        capture = layout.capture
+        if (capture.target, capture.well_id, capture.dataset_id, capture.axis_id, capture.axis_type,
+                capture.language, capture.objects, capture.document_scope, capture.geometry.depth_unit,
+                capture.geometry.top_depth, capture.geometry.bottom_depth) != (
+                data.target, data.well_id, data.dataset_id, data.axis_id, data.axis_type,
+                data.language, data.objects, data.document_scope, data.depth_unit,
+                data.depth_range.top_depth, data.depth_range.bottom_depth):
+            raise ValueError("Captured presentation source differs from measured text plan")
+        return _combine_presentation_pptx_text(layout, page_map, text_slides)
+
     return export_linked_presentation_pptx(
         output, session, report, confirmation, get_active_confirmation=get_active_confirmation,
-        report_source=report_source, report_name=report_name, overview_rows_per_page=capacity,
-        card_paginations=pagination, overview_viewport=_CHART, card_viewport=_CHART,
-        render_slides=lambda layout: render_presentation_pptx_static_slides(layout, report_name),
+        report_source=report_source, report_name=report_name, overview_rows_per_page=measured.capacity,
+        card_paginations=pagination, narrative_paginations=narratives, overview_viewport=_CHART, card_viewport=_CHART,
+        render_slides=render_captured,
         legacy_alignment=legacy_alignment, get_active_legacy_alignment=get_active_legacy_alignment,
         overwrite=overwrite,
     )

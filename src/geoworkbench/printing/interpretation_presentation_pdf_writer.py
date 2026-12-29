@@ -13,6 +13,7 @@ from geoworkbench.printing.interpretation_presentation_pdf_navigation import (
 )
 from geoworkbench.services.interpretation_presentation_chart_pages import PresentationChartPages
 from geoworkbench.services.interpretation_presentation_chart_placement import PlacementRect
+from geoworkbench.services.interpretation_presentation_page_map import validate_presentation_narrative_pages
 
 
 def finalize_presentation_pdf(
@@ -27,6 +28,10 @@ def finalize_presentation_pdf(
     Return the validated bytes for staging. The caller owns the output
     transaction and the final check that the report approval is still active.
     """
+    validate_presentation_narrative_pages(tuple(item.page for item in layout.pages),
+                                          layout.capture.document_scope, layout.capture.language)
+    if any(item.chart is not None for item in layout.pages if item.page.kind in ("title", "summary", "conclusion", "remarks")):
+        raise ValueError("PDF text-only page must not include the chart")
     with fitz.open(stream=rendered_pdf, filetype="pdf") as document:
         draw_presentation_pdf_charts(document, layout)
         add_presentation_pdf_navigation(
