@@ -975,8 +975,9 @@ def _draw_panel(
         font = point_coordinate_font(typography.caption_pt, text="100%", paint_device=painter.device())
         painter.setFont(font)
         metrics = QFontMetricsF(font, painter.device())
+        plot = base_chart.relative_plot_rect(lane, margin=3.0)
         for tick in range(5):
-            x = lane.left() + tick / 4 * lane.width()
+            x = plot.left() + tick / 4 * plot.width()
             painter.setPen(QPen(QColor(palette.border), layout.thin_rule_pt))
             painter.drawLine(QLineF(x, lane.top(), x, lane.bottom()))
             painter.setPen(QPen(QColor(palette.text_secondary), layout.thin_rule_pt))
@@ -987,7 +988,7 @@ def _draw_panel(
         for tick in (0, 4, 1, 3, 2):
             label = f"{tick * 25}%"
             width = metrics.horizontalAdvance(label) + 1.0
-            x = lane.left() + tick / 4 * lane.width()
+            x = plot.left() + tick / 4 * plot.width()
             left = max(lane.left(), min(x - width / 2, lane.right() - width))
             box = QRectF(left, lane.top() - 2 * row - 2.0, width, row)
             if (stagger and tick % 2) or any(box.intersects(old) for old in occupied):

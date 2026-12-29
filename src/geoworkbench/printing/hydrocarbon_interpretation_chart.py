@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from geoworkbench.printing.interpretation_curve_strokes import curve_line_pen_style
+from geoworkbench.printing.interpretation_curve_strokes import curve_line_pen_style, relative_plot_rect
 from geoworkbench.printing.hydrocarbon_interpretation_curve_selection import chart_panel_render_options
 
 from geoworkbench.printing.gas_ratio_reference import (
@@ -858,6 +858,7 @@ def _draw_panel(
         bold=True,
     )
     columns = ratio_columns(painter, rect, len(curves), gap=16.0, paper=QColor(visual.palette.page))
+    plots = tuple(relative_plot_rect(lane, margin=7.0) for lane in columns)
     height = 56.0 if presentation_layout else 33.0
     for index, (curve, lane) in enumerate(zip(curves, columns, strict=True)):
         paint_ratio_column_header(painter, lane, height, QColor(_COLORS[index % len(_COLORS)]))
@@ -866,8 +867,9 @@ def _draw_panel(
             column_label(curve, language, display_hints), visual.typography.table_pt, visual.palette.text,
             Qt.AlignmentFlag.AlignCenter,
         )
+        plot = plots[index]
         for tick in range(5):
-            x = lane.left() + tick / 4.0 * lane.width()
+            x = plot.left() + tick / 4.0 * plot.width()
             painter.setPen(QPen(QColor(visual.palette.border), 0.9))
             painter.drawLine(QLineF(x, lane.top(), x, lane.bottom()))
             if lane.width() < 130 and tick % 2:
@@ -876,7 +878,7 @@ def _draw_panel(
             left = max(lane.left(), min(x - width / 2, lane.right() - width))
             _paint_preview_text(
                 painter, QRectF(left, lane.top() - height * 0.49, width, height * 0.40),
-                str(tick * 25), visual.typography.caption_pt, visual.palette.text_muted,
+                f"{tick * 25}%", visual.typography.caption_pt, visual.palette.text_muted,
                 Qt.AlignmentFlag.AlignCenter,
             )
         painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -893,7 +895,7 @@ def _draw_panel(
     minimum_samples = 1 if point_series else 2
     legend_rows: list[tuple[QColor, str, bool, Qt.PenStyle]] = []
     for curve_index, curve in enumerate(curves):
-        curve_rect = columns[curve_index].adjusted(7.0, 1.0, -7.0, -1.0)
+        curve_rect = plots[curve_index]
         values = np.asarray(curve.values, dtype=np.float64)
         usable = finite_depth & np.isfinite(values)
         if np.count_nonzero(usable) < minimum_samples:

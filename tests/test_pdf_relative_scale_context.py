@@ -103,3 +103,47 @@ def test_adjacent_groups_share_one_baseline_and_each_channel_has_a_frame(qapp, t
             assert header.y1 == pytest.approx(headers[0].y1, abs=0.1)
             assert any(abs(r.x0-header.x0) < 0.1 and abs(r.x1-header.x1) < 0.1
                        and abs(r.y0-header.y1) < 0.1 and r.height > 50 for r in frames)
+
+
+@pytest.mark.parametrize("renderer", ("standard", "enhanced", "preview", "presentation"))
+def test_relative_grid_matches_curve_at_all_five_ticks(qapp, renderer):
+    from PySide6.QtCore import QLineF, QRectF
+    from PySide6.QtGui import QImage
+    from geoworkbench.printing import hydrocarbon_interpretation_chart as preview
+
+    class RecordingPainter(QPainter):
+        def drawLine(self, line):
+            if isinstance(line, QLineF):
+                lines.append(QLineF(line))
+            super().drawLine(line)
+
+    lines = []
+    dataset = _dataset()
+    curve = dataset.curves["TG_CALC"]
+    # Flat tails put p5 at 0 and p95 at 100, with known depths at each quartile.
+    curve.values[:] = np.clip((dataset.depth - 1025) / 3, 0, 100)
+    rect = QRectF(30, 120, 240, 350)
+    image = QImage(320, 560, QImage.Format.Format_ARGB32_Premultiplied)
+    painter = RecordingPainter(image)
+    try:
+        if renderer in ("standard", "enhanced"):
+            module = base if renderer == "standard" else enhanced
+            module._draw_panel(
+                painter, rect, base.DepthPage(1000, 1350, 1000, 350), dataset, "total",
+                (curve,), {"TG_CALC": (0, 100)}, (), AppLanguage.RU, header_height=100,
+            )
+        else:
+            preview._draw_panel(
+                painter, rect, dataset.depth, np.isfinite(dataset.depth), 1000, 1350,
+                "total", (curve,), (), AppLanguage.RU, {}, header_height=100,
+                presentation_layout=renderer == "presentation",
+            )
+    finally:
+        painter.end()
+    grid = sorted({line.x1() for line in lines if line.x1() == line.x2()
+                   and line.y1() == rect.top() and line.y2() == rect.bottom()})
+    assert len(grid) == 5
+    for x, depth in zip(grid, (1025, 1100, 1175, 1250, 1325), strict=True):
+        y = rect.top() + depth - 1000
+        assert any(line.y1() == pytest.approx(y) and line.y2() > line.y1()
+                   and line.x1() == pytest.approx(x) for line in lines)
