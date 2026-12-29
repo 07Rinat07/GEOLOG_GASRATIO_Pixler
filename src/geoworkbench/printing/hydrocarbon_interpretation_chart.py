@@ -826,13 +826,13 @@ def _draw_panel(
         x = rect.left() + tick / 4.0 * rect.width()
         painter.setPen(QPen(QColor(visual.palette.border), 0.9))
         painter.drawLine(QLineF(x, rect.top(), x, rect.bottom()))
-        painter.setPen(QPen(QColor(visual.palette.text_secondary), 1.0))
-        painter.drawLine(QLineF(x, rect.bottom() - 8.0, x, rect.bottom()))
         _paint_preview_text(
             painter,
             QRectF(x - 22.0, rect.top() - (34.0 if presentation_layout else 24.0),
                    44.0, 28.0 if presentation_layout else 18.0),
-            f"{tick * 25}%",
+            # Relative plotting coordinates, not measured gas concentration.
+            # Keep compact numeric ticks and explain the scale in the footer.
+            str(tick * 25),
             visual.typography.caption_pt, visual.palette.text_muted,
             Qt.AlignmentFlag.AlignCenter,
         )
@@ -1418,8 +1418,8 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             "ratios": "Газовые отношения",
             "drilling": "Буровой контекст и DEXP",
             "footer": (
-                "Шкала 0–100 % соответствует диапазону от p5 до p95 каждой кривой. "
-                "Границы диапазонов и единицы указаны под графиками. "
+                "Для обычных дорожек условная шкала 0–100 соответствует p5–p95 каждой кривой. "
+                "Исходные единицы и границы указаны в легенде. "
                 "Wh, Bh и Ch показаны раздельно. Над каждой дорожкой указаны "
                 "значения её шкалы; разрывы исходных данных не соединяются."
             ),
@@ -1433,6 +1433,8 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             "ratios": "Газ қатынастары",
             "drilling": "Бұрғылау контексті және DEXP",
             "footer": (
+                "Қалыпты жолдардың 0–100 шартты шкаласы әр қисықтың p5–p95 ауқымына сәйкес; "
+                "бастапқы бірліктер мен шектер легендада. "
                 "Түсті жолақтар мен пішін/түс маркерлері перспективалы аралықтарды және "
                 "флюидтің алдын ала түрін көрсетеді; түсіндірме легендада, толық мәтін "
                 "кестеде беріледі. Тереңдік шкаласы екі жақта қайталанады; "
@@ -1449,6 +1451,8 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             "ratios": "Gas ratios",
             "drilling": "Drilling context and DEXP",
             "footer": (
+                "Ordinary tracks use a relative 0–100 scale for each curve’s p5–p95 range; "
+                "original units and limits appear in the legend. "
                 "Colored bands plus shape/colour markers show prospective intervals and "
                 "preliminary fluid type; the legend decodes markers and the table keeps "
                 "the full wording. Depth scales are shown on both sides; "
