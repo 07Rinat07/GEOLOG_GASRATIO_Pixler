@@ -51,7 +51,19 @@ class PptxHighlight:
     jump_to: int | None = None
 
 
-PptxShape = PptxText | PptxPicture | PptxHighlight
+@dataclass(frozen=True, slots=True)
+class PptxDepthLine:
+    """Editable horizontal line with no invented interval thickness."""
+
+    name: str
+    left: float
+    right: float
+    depth_y: float
+    color: str
+    jump_to: int | None = None
+
+
+PptxShape = PptxText | PptxPicture | PptxHighlight | PptxDepthLine
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,13 +124,26 @@ def _shape(tree: ET.Element, shape: PptxShape, number: int, relations: list[tupl
         _geometry(pic, shape.rect)
         return
 
-    sp = _sub(tree, "p:sp")
-    nv = _sub(sp, "p:nvSpPr")
+    is_line = isinstance(shape, PptxDepthLine)
+    sp = _sub(tree, "p:cxnSp" if is_line else "p:sp")
+    nv = _sub(sp, "p:nvCxnSpPr" if is_line else "p:nvSpPr")
     props = _sub(nv, "p:cNvPr", id=str(number), name=shape.name)
     if shape.jump_to is not None:
         rid = f"rId{len(relations) + 1}"
         relations.append((rid, "slide", f"slide{shape.jump_to + 1}.xml"))
         _sub(props, "a:hlinkClick", **{"r:id": rid, "action": "ppaction://hlinksldjump"})
+    if isinstance(shape, PptxDepthLine):
+        _sub(nv, "p:cNvCxnSpPr")
+        _sub(nv, "p:nvPr")
+        geometry = _sub(sp, "p:spPr")
+        transform = _sub(geometry, "a:xfrm")
+        _sub(transform, "a:off", x=str(round(shape.left * _EMU)),
+             y=str(round(shape.depth_y * _EMU)))
+        _sub(transform, "a:ext", cx=str(round((shape.right - shape.left) * _EMU)), cy="0")
+        _sub(_sub(geometry, "a:prstGeom", prst="line"), "a:avLst")
+        stroke = _sub(geometry, "a:ln", w=str(_EMU))
+        _sub(_sub(stroke, "a:solidFill"), "a:srgbClr", val=shape.color)
+        return
     _sub(nv, "p:cNvSpPr", **({"txBox": "1"} if isinstance(shape, PptxText) else {}))
     _sub(nv, "p:nvPr")
     geometry = _geometry(sp, shape.rect)
@@ -185,11 +210,17 @@ def _validate(slides: tuple[PptxSlide, ...], png: bytes | None) -> None:
             if not shape.name or shape.name in names or docx_xml_safe_text(shape.name) != shape.name:
                 raise ValueError("Invalid or duplicate shape name")
             names.add(shape.name)
-            rect = shape.rect
-            if not (0 <= rect.left < rect.right <= _WIDTH and 0 <= rect.top < rect.bottom <= _HEIGHT):
-                raise ValueError("Shape outside slide")
-            if min(round(rect.width * _EMU), round(rect.height * _EMU)) <= 0:
-                raise ValueError("Shape too small")
+            if isinstance(shape, PptxDepthLine):
+                if not (0 <= shape.left < shape.right <= _WIDTH and 0 <= shape.depth_y <= _HEIGHT):
+                    raise ValueError("Depth line outside slide")
+                if round((shape.right - shape.left) * _EMU) <= 0:
+                    raise ValueError("Depth line too small")
+            else:
+                rect = shape.rect
+                if not (0 <= rect.left < rect.right <= _WIDTH and 0 <= rect.top < rect.bottom <= _HEIGHT):
+                    raise ValueError("Shape outside slide")
+                if min(round(rect.width * _EMU), round(rect.height * _EMU)) <= 0:
+                    raise ValueError("Shape too small")
             if isinstance(shape, PptxPicture):
                 uses_picture = True
                 continue
@@ -202,9 +233,13 @@ def _validate(slides: tuple[PptxSlide, ...], png: bytes | None) -> None:
                         or not isfinite(shape.font_pt) or not 1 <= shape.font_pt <= 400
                         or shape.language not in ("ru-RU", "kk-KZ", "en-US")):
                     raise ValueError("Invalid text properties")
-            elif (len(shape.color) != 6 or any(c not in "0123456789abcdefABCDEF" for c in shape.color)
-                  or type(shape.opacity) is not int or not 0 <= shape.opacity <= 100):
-                raise ValueError("Invalid highlight properties")
+            else:
+                if len(shape.color) != 6 or any(c not in "0123456789abcdefABCDEF" for c in shape.color):
+                    raise ValueError("Invalid highlight color")
+                if isinstance(shape, PptxHighlight) and (
+                    type(shape.opacity) is not int or not 0 <= shape.opacity <= 100
+                ):
+                    raise ValueError("Invalid highlight opacity")
     if uses_picture != (png is not None):
         raise ValueError("Picture requires exactly one shared PNG")
     if png is not None:
