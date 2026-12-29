@@ -78,6 +78,7 @@ def capture_presentation_chart(
     rendered = render_hydrocarbon_interpretation_chart(
         projected, dataset, AppLanguage(data.language),
         legend_mode=scope.legend_mode, chart_panels=scope.chart_panels,
+        presentation_layout=True,
     )
     # Revalidate the live content and source after rendering, not only before.
     verified_projection()

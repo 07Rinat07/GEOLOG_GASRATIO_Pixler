@@ -41,7 +41,9 @@ def draw_overview_markers(
             raise ValueError("Not enough room for PDF chart markers")
         bottom = page.rect.height - _STEP / 2
         next_y = _STEP / 2
-        anchors.sort(key=lambda pair: (pair[0], targets[pair[1]]))
+        # Coincident band midpoints and point projections can differ by a
+        # floating-point rounding unit. Sort visually identical depths by page.
+        anchors.sort(key=lambda pair: (round(pair[0], 6), targets[pair[1]]))
         for index, (depth_y, key) in enumerate(anchors):
             limit = bottom - (len(anchors) - index - 1) * _STEP
             center = min(max(next_y, depth_y), limit)

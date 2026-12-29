@@ -308,11 +308,12 @@ def test_textless_author_symbols_retain_visible_identity_in_final_pdf(qapp, tmp_
         links = sorted(_linked_rows(overview), key=lambda link: link["from"].y0)
         assert len(links) == len(names)
         for link, name in zip(links, names, strict=True):
-            label = f"symbol ({name})"
+            mark = {"ru": "Символ", "kk": "Таңба", "en": "Symbol"}[language]
+            label = f"{mark} ({name})"
             assert label in overview.get_textbox(link["from"])
             card = pdf[link["page"]]
             assert label in card.get_text()
-            assert all(f"symbol ({other})" not in card.get_text() for other in names if other != name)
+            assert all(f"{mark} ({other})" not in card.get_text() for other in names if other != name)
             assert "101.0" in card.get_text()
             assert card.get_links()[0]["page"] == 1
 
@@ -420,3 +421,28 @@ def test_pdf_markers_keep_visible_depths_separate_and_skip_clipped_objects(qapp)
             assert 0 <= first.top < first.bottom < second.top < second.bottom <= 540
         clipped = replace(item.chart, overlays=tuple(replace(o, band=None, line=None) for o in item.chart.overlays))
         assert not draw_overview_markers(doc, replace(layout, pages=(replace(item, chart=clipped),)), rows)
+
+
+@pytest.mark.parametrize("mutation", ("source", "page-map"))
+def test_measured_pdf_text_rejects_changed_capture_and_preserves_prior_output(qapp, tmp_path, monkeypatch, mutation):
+    from geoworkbench.printing import interpretation_presentation_pdf_export as seam
+
+    session, _, source, approval = _context("interactive_pdf", ("candidate:1", "candidate:0"))
+    path = tmp_path / "existing_interactive.pdf"
+    kwargs = dict(get_active_confirmation=lambda: approval, report_source=source, report_name="Interpretation")
+    result = export_static_presentation_pdf(path, session, source.report, approval, **kwargs)
+    before = (path.read_bytes(), result.passport_path.read_bytes())
+    actual_prepare = seam.prepare_presentation_chart_pages
+
+    def prepare(*args, **kw):
+        layout = actual_prepare(*args, **kw)
+        if mutation == "source":
+            objects = (replace(layout.capture.objects[0], label="Unreviewed replacement"), *layout.capture.objects[1:])
+            return replace(layout, capture=replace(layout.capture, objects=objects))
+        nav = layout.navigation
+        return replace(layout, navigation=(replace(nav[0], overview_row=nav[0].overview_row + 1), *nav[1:]))
+
+    monkeypatch.setattr(seam, "prepare_presentation_chart_pages", prepare)
+    with pytest.raises(ValueError, match="differs from measured PDF text plan"):
+        export_static_presentation_pdf(path, session, source.report, approval, overwrite=True, **kwargs)
+    assert (path.read_bytes(), result.passport_path.read_bytes()) == before
