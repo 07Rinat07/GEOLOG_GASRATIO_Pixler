@@ -255,7 +255,7 @@ def render_presentation_pdf_static_pages(
                     bottom_depth=capture.geometry.bottom_depth,
                 )
                 text("\n".join(details), body_font, PlacementRect(50, 115, 910, 512))
-            elif page.kind in ("summary", "conclusion", "remarks"):
+            elif page.kind == "summary" or page.kind == "conclusion" or page.kind == "remarks":
                 chunks = narrative_pages[page.kind]
                 if item.chart is not None or page.section_part is None or page.section_parts != len(chunks):
                     raise ValueError("Measured narrative does not match the presentation page plan")
