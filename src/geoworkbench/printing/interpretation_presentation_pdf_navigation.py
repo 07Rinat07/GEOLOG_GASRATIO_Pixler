@@ -17,6 +17,7 @@ def add_presentation_pdf_navigation(
     *,
     overview_rows: Mapping[str, PlacementRect],
     card_return_areas: Mapping[int, PlacementRect],
+    marker_areas: Mapping[str, PlacementRect] | None = None,
 ) -> None:
     """Add overview-to-card and card-to-overview links in PDF points.
 
@@ -27,7 +28,7 @@ def add_presentation_pdf_navigation(
         raise ValueError("Interactive PDF layout required")
     if not document.is_pdf or document.page_count != len(layout.pages):
         raise ValueError("PDF pages do not match the presentation layout")
-    links = _plan_presentation_pdf_navigation(layout, overview_rows, card_return_areas)
+    links = _plan_presentation_pdf_navigation(layout, overview_rows, card_return_areas, marker_areas)
 
     for source, page_links in links.items():
         if not 0 <= source < document.page_count:
@@ -62,6 +63,7 @@ def _plan_presentation_pdf_navigation(
     layout: PresentationChartPages,
     overview_rows: Mapping[str, PlacementRect],
     card_return_areas: Mapping[int, PlacementRect],
+    marker_areas: Mapping[str, PlacementRect] | None = None,
 ) -> dict[int, list[tuple[PlacementRect, int]]]:
     navigation = layout.navigation
     card_pages = {item.page.index: item.page for item in layout.pages if item.page.kind == "card"}
@@ -75,6 +77,12 @@ def _plan_presentation_pdf_navigation(
         links.setdefault(entry.overview_index, []).append(
             (overview_rows[entry.object_id], entry.first_card_index),
         )
+    if marker_areas:
+        if not marker_areas.keys() <= overview_rows.keys():
+            raise ValueError("Unknown PDF chart marker")
+        for entry in navigation:
+            if entry.object_id in marker_areas:
+                links[entry.overview_index].append((marker_areas[entry.object_id], entry.first_card_index))
     for page_index, card_page in card_pages.items():
         if card_page.return_overview_index is None:
             raise ValueError("PDF card has no overview destination")
@@ -132,12 +140,13 @@ def verify_presentation_pdf_navigation(
     *,
     overview_rows: Mapping[str, PlacementRect],
     card_return_areas: Mapping[int, PlacementRect],
+    marker_areas: Mapping[str, PlacementRect] | None = None,
 ) -> None:
     """Check the exact internal destinations and hit areas after reopening."""
     if not document.is_pdf or document.page_count != len(layout.pages):
         raise ValueError("PDF pages do not match the presentation layout")
     _verify_static_catalog(document)
-    expected = _plan_presentation_pdf_navigation(layout, overview_rows, card_return_areas)
+    expected = _plan_presentation_pdf_navigation(layout, overview_rows, card_return_areas, marker_areas)
     for index in range(document.page_count):
         planned_links = expected.get(index, [])
         page = document[index]
