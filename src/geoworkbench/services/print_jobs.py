@@ -246,7 +246,8 @@ class PrintJobExecutor:
             return rendered.paths
 
         transaction = execute_report_output_transaction(
-            target, produce, passport, overwrite=overwrite
+            target, produce, passport, overwrite=overwrite,
+            single_file_only=job.output_format is PrintOutputFormat.PDF,
         )
         return PrintJobResult(
             job.output_format,

@@ -158,9 +158,10 @@ def test_passport_export_forwards_snapshot_only_when_selected(
         return output
 
     def execute_transaction(
-        destination: Path, produce: object, _passport: object, *, overwrite: bool,
+        destination: Path, produce: object, _passport: object, *, overwrite: bool, single_file_only: bool,
     ) -> Path:
         assert not overwrite
+        assert single_file_only
         return produce(destination)
 
     monkeypatch.setattr(pdf_export.ReportPassportBuilder, "build", build_passport)

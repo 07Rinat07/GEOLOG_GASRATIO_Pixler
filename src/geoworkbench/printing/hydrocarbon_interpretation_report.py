@@ -371,6 +371,7 @@ def export_hydrocarbon_interpretation_pdf_with_passport(
         produce_staged_pdf,
         passport,
         overwrite=overwrite,
+        single_file_only=True,
     )
 
 
