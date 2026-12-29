@@ -1083,7 +1083,7 @@ def _draw_ratio_tracks(
             painter.drawLine(QLineF(x, lane.top(), x, lane.bottom()))
 
         paint_ratio_column_header(painter, lane, column_header, ratio_reference_color(curve))
-        mnemonic = ratio_lane_label(curve)
+        mnemonic = ratio_lane_label(curve, curves)
         if lane_index not in labelled_lanes:
             paint_ratio_scale_heading(painter, lane, mnemonic, scale_ticks)
             labelled_lanes.add(lane_index)

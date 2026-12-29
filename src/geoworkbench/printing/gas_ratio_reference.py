@@ -89,11 +89,32 @@ def paint_ratio_column_header(
     painter.fillRect(QRectF(header.left(), header.top(), header.width(), height * 0.045), color)
 
 
-def ratio_lane_label(curve: CurveData) -> str:
+def ratio_source_label(curve: CurveData, selected_curves: Sequence[CurveData]) -> str | None:
+    """Identify a selected source when the same canonical ratio occurs twice."""
     key = ratio_identifier(curve)
-    return {"WH": "Wh, %", "BH": "Bh", "CH": "Ch"}.get(
+    if not key:
+        return None
+    aliases = tuple(
+        other for other in selected_curves
+        if ratio_identifier(other) == key and other.metadata.curve_id != curve.metadata.curve_id
+    )
+    if not aliases:
+        return None
+    names = tuple(item.metadata.original_mnemonic.strip().casefold() for item in (curve, *aliases))
+    # Choose one naming convention for the whole duplicate group; mixing IDs and
+    # mnemonics can create a new collision with a third source's name.
+    if not all(names) or len(set(names)) != len(names):
+        return curve.metadata.curve_id
+    return curve.metadata.original_mnemonic
+
+
+def ratio_lane_label(curve: CurveData, selected_curves: Sequence[CurveData] = ()) -> str:
+    key = ratio_identifier(curve)
+    label = {"WH": "Wh, %", "BH": "Bh", "CH": "Ch"}.get(
         key, (key or curve.metadata.original_mnemonic).replace("_", "/")
     )
+    source = ratio_source_label(curve, selected_curves)
+    return f"{label} · {source}" if source is not None else label
 
 
 def _lane_scale(curve: CurveData, name: str, mode: str) -> GasRatioScale:
@@ -151,7 +172,15 @@ def ratio_plot_tracks(
     A mixed depth-panel selection must not silently discard a selected Pixler ratio.
     Each appended curve has a dedicated lane and the existing factual ratio scale.
     """
-    tracks = list(ratio_reference_tracks(curves, mode))
+    # The reference summary can group the same named method. A depth plot
+    # must instead use one lane per selected source: two aliases may have
+    # different auto scales and cannot share a labelled transform.
+    tracks = [
+        (curve, scale, index)
+        for index, (curve, scale, _) in enumerate(
+            sorted(ratio_reference_tracks(curves, mode), key=lambda item: item[2])
+        )
+    ]
     shown = {id(curve) for curve, _, _ in tracks}
     lane = max((group for _, _, group in tracks), default=-1) + 1
     for curve in curves:

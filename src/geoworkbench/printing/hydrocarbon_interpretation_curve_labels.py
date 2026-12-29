@@ -202,12 +202,15 @@ def curve_legend_text(
     language: AppLanguage,
     *,
     canonical_hint: str | None = None,
+    source_name: str | None = None,
 ) -> str:
     label = _column_name(curve, language, canonical_hint) or curve_display_name(
         curve,
         language,
         canonical_hint=canonical_hint,
     )
+    if source_name is not None:
+        label = f"{label} · {source_name}"
     units = curve.metadata.unit
     if language is AppLanguage.RU:
         units = {"normalized gas units": "норм. ед.", "m/h": "м/ч", "mm": "мм"}.get(units or "", units)

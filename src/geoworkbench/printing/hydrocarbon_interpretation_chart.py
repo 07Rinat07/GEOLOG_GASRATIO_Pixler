@@ -1165,7 +1165,7 @@ def _draw_ratio_preview_tracks(
             painter.drawLine(QLineF(x, lane.top(), x, lane.bottom()))
 
         paint_ratio_column_header(painter, lane, column_header, ratio_reference_color(curve))
-        mnemonic = ratio_lane_label(curve)
+        mnemonic = ratio_lane_label(curve, curves)
         _paint_preview_text(
             painter,
             QRectF(lane.left(), lane.top() - (54.0 if presentation_layout else 31.0),
