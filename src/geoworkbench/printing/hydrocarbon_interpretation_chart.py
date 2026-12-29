@@ -691,8 +691,11 @@ def _draw_depth_axis(
             )
             alignment = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         if major in (0, 10):
-            # Keep the first and last depth labels clear of the frame stroke.
-            painter.fillRect(text_rect, QColor(visual.palette.table_alt))
+            # Keep edge labels inside the axis, leaving the ticks at exact depths.
+            if major == 0:
+                text_rect.moveTop(rect.top() + 2.0)
+            else:
+                text_rect.moveBottom(rect.bottom() - 2.0)
         _paint_preview_text(painter, text_rect, f"{depth_value:.1f}",
                             visual.typography.table_pt * (1.65 if presentation_layout else 1.0),
                             visual.palette.text, alignment)
@@ -710,6 +713,10 @@ def _draw_depth_axis(
                 painter.drawLine(
                     QLineF(rect.left(), minor_y, rect.left() + 6.0, minor_y)
                 )
+
+    # Restore the outer border after painting major and minor ticks.
+    painter.setPen(QPen(QColor(visual.palette.border_strong), 2.4))
+    painter.drawRect(rect)
 
 
 def _draw_geology_preview_tracks(
@@ -771,6 +778,24 @@ def _draw_geology_preview_tracks(
                 samples,
                 (depth_min, depth_max),
             )
+
+
+def _draw_relative_grid(painter: QPainter, lane: QRectF, plot: QRectF, height: float) -> None:
+    """Show plotting coordinates separately from measured units, even on an empty track."""
+    visual = modern_oilfield_report_profile()
+    for tick in range(5):
+        x = plot.left() + tick / 4.0 * plot.width()
+        painter.setPen(QPen(QColor(visual.palette.border), 0.9))
+        painter.drawLine(QLineF(x, lane.top(), x, lane.bottom()))
+        if lane.width() < 130 and tick % 2:
+            continue
+        width = min(44.0, lane.width() / (3 if lane.width() < 130 else 5))
+        left = max(lane.left(), min(x - width / 2, lane.right() - width))
+        _paint_preview_text(
+            painter, QRectF(left, lane.top() - height * 0.49, width, height * 0.40),
+            str(tick * 25), visual.typography.caption_pt, visual.palette.text_muted,
+            Qt.AlignmentFlag.AlignCenter,
+        )
 
 
 def _draw_panel(
@@ -848,6 +873,12 @@ def _draw_panel(
         painter.drawLine(QLineF(rect.left(), top, rect.right(), top))
         painter.drawLine(QLineF(rect.left(), bottom, rect.right(), bottom))
 
+    height = 56.0 if presentation_layout else 33.0
+    if not curves:
+        _draw_relative_grid(painter, rect, rect, height)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QColor(visual.palette.border_strong), 1.5))
+        painter.drawRect(rect)
     _paint_preview_text(
         painter,
         QRectF(rect.left(), rect.top() - header_height + 2.0, rect.width(),
@@ -859,7 +890,6 @@ def _draw_panel(
     )
     columns = ratio_columns(painter, rect, len(curves), gap=16.0, paper=QColor(visual.palette.page))
     plots = tuple(relative_plot_rect(lane, margin=7.0) for lane in columns)
-    height = 56.0 if presentation_layout else 33.0
     for index, (curve, lane) in enumerate(zip(curves, columns, strict=True)):
         paint_ratio_column_header(painter, lane, height, QColor(_COLORS[index % len(_COLORS)]))
         _paint_preview_text(
@@ -868,19 +898,7 @@ def _draw_panel(
             Qt.AlignmentFlag.AlignCenter,
         )
         plot = plots[index]
-        for tick in range(5):
-            x = plot.left() + tick / 4.0 * plot.width()
-            painter.setPen(QPen(QColor(visual.palette.border), 0.9))
-            painter.drawLine(QLineF(x, lane.top(), x, lane.bottom()))
-            if lane.width() < 130 and tick % 2:
-                continue
-            width = min(44.0, lane.width() / (3 if lane.width() < 130 else 5))
-            left = max(lane.left(), min(x - width / 2, lane.right() - width))
-            _paint_preview_text(
-                painter, QRectF(left, lane.top() - height * 0.49, width, height * 0.40),
-                str(tick * 25), visual.typography.caption_pt, visual.palette.text_muted,
-                Qt.AlignmentFlag.AlignCenter,
-            )
+        _draw_relative_grid(painter, lane, plot, height)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.setPen(QPen(QColor(visual.palette.text_secondary), 1.5))
         painter.drawRect(lane)
