@@ -31,9 +31,10 @@ from geoworkbench.domain.depth_interval import DepthInterval
 from geoworkbench.domain.report_annotations import ReportAnnotationAnchor
 from geoworkbench.printing.hydrocarbon_interpretation_report_range import resolve_report_depth_range
 from geoworkbench.printing.interpretation_presentation_pdf_static_pages import export_static_presentation_pdf
+from geoworkbench.printing.interpretation_presentation_pptx_static_slides import export_static_presentation_pptx
 from geoworkbench.services.interpretation_presentation_candidate_source import build_presentation_candidate_report
 from geoworkbench.services.interpretation_presentation_annotation_handoff import (
-    prepare_presentation_annotation_catalog_review, validate_presentation_annotation_catalog_review,
+    PresentationTarget, prepare_presentation_annotation_catalog_review, validate_presentation_annotation_catalog_review,
 )
 from geoworkbench.services.interpretation_presentation_content import (
     ConfirmedPresentationContent, PresentationPointRequest, confirm_presentation_content, prepare_presentation_content_review,
@@ -430,6 +431,10 @@ class InterpretationReportWorkspace(QWidget):
         self.presentation_pdf_button.setObjectName("interpretation-interactive-pdf-action")
         self.presentation_pdf_button.clicked.connect(self._export_presentation_pdf)
         export_row.addWidget(self.presentation_pdf_button)
+        self.presentation_pptx_button = QPushButton()
+        self.presentation_pptx_button.setObjectName("interpretation-linked-pptx-action")
+        self.presentation_pptx_button.clicked.connect(self._export_presentation_pptx)
+        export_row.addWidget(self.presentation_pptx_button)
         self.print_button = QPushButton(self._text("Печать…", "Басып шығару…", "Print…"))
         self.print_button.clicked.connect(self._print_report)
         export_row.addWidget(self.print_button)
@@ -1869,6 +1874,13 @@ class InterpretationReportWorkspace(QWidget):
         self._show_export_success(exported)
 
     def _export_presentation_pdf(self) -> None:
+        self._export_presentation("interactive_pdf")
+
+    def _export_presentation_pptx(self) -> None:
+        self._export_presentation("pptx")
+
+    def _export_presentation(self, presentation_target: PresentationTarget) -> None:
+        """Share the explicit selection and live-review flow; never reuse consent across formats."""
         original = self.report
         if (
             self._export_in_progress or original is None
@@ -1909,12 +1921,14 @@ class InterpretationReportWorkspace(QWidget):
             composition = session.report_compositions.get(dataset.dataset_id)
             annotation_review = (
                 prepare_presentation_annotation_catalog_review(
-                    session, report, target="interactive_pdf", depth_range=depth_range,
+                    session, report, target=presentation_target, depth_range=depth_range,
                     language=language.value,
                 ) if composition is not None and composition.annotations else None
             )
             annotations = annotation_review.selection.objects if annotation_review is not None else ()
-            dialog = PresentationSelectionDialog(self, catalog, self.language, annotations)
+            dialog = PresentationSelectionDialog(
+                self, catalog, self.language, annotations, target=presentation_target,
+            )
             selected = dialog.exec_and_select()
             if selected is None:
                 return
@@ -1952,7 +1966,7 @@ class InterpretationReportWorkspace(QWidget):
                         raise ValueError("Point annotation review is missing")
                     validate_presentation_annotation_catalog_review(session, report, annotation_review)
             review = prepare_presentation_content_review(
-                session, report, target="interactive_pdf", depth_range=depth_range,
+                session, report, target=presentation_target, depth_range=depth_range,
                 language=language.value, interval_ids=interval_ids, annotation_ids=annotation_ids,
                 point_requests=point_requests, candidate_report=source,
             )
@@ -1963,7 +1977,7 @@ class InterpretationReportWorkspace(QWidget):
 
             alignment: ConfirmedPresentationLegacyAlignment | None = None
             alignment_review = prepare_presentation_legacy_alignment(
-                session, report, approved, active_content=active_approval(), target="interactive_pdf",
+                session, report, approved, active_content=active_approval(), target=presentation_target,
             )
             if alignment_review.data.rows:
                 alignment_dialog = PresentationLegacyAlignmentDialog(
@@ -1973,20 +1987,32 @@ class InterpretationReportWorkspace(QWidget):
                     return
                 alignment = confirm_presentation_legacy_alignment(
                     session, report, alignment_review, active_content=active_approval(),
-                    target="interactive_pdf",
+                    target=presentation_target,
                     accepted_object_ids=tuple(row.object_id for row in alignment_review.data.rows),
                 )
 
             def active_alignment() -> ConfirmedPresentationLegacyAlignment | None:
                 return alignment if current() else None
 
-            target = self._choose_target(".pdf", "PDF (*.pdf)", report_stem="interpretation_interactive")
-            if target is None:
+            pptx = presentation_target == "pptx"
+            selection = self._choose_target_with_overwrite(
+                ".pptx" if pptx else ".pdf",
+                "PowerPoint (*.pptx)" if pptx else "PDF (*.pdf)",
+                report_stem="interpretation_presentation" if pptx else "interpretation_interactive",
+            )
+            if selection is None:
                 return
-            overwrite = target.exists()
-            title = self.presentation_pdf_button.text().rstrip("…")
-            with self._report_export_progress(title):
-                result = export_static_presentation_pdf(
+            target, overwrite = selection
+            title = ("PowerPoint" if pptx else {
+                AppLanguage.RU: "Интерактивный PDF",
+                AppLanguage.KK: "Интерактивті PDF",
+                AppLanguage.EN: "Interactive PDF",
+            }[language])
+            progress_title = (self._text("Формируется презентация PPTX…", "PPTX презентациясы құрылуда…",
+                                         "Building PPTX presentation…") if pptx else self.presentation_pdf_button.text())
+            exporter = export_static_presentation_pptx if pptx else export_static_presentation_pdf
+            with self._report_export_progress(progress_title):
+                result = exporter(
                     target, session, report, approved, get_active_confirmation=active_approval,
                     report_source=source, report_name=f"{title} — {report.well_name}",
                     legacy_alignment=alignment, get_active_legacy_alignment=active_alignment,
@@ -2097,6 +2123,13 @@ class InterpretationReportWorkspace(QWidget):
     def _choose_target(
         self, suffix: str, file_filter: str, *, report_stem: str | None = None,
     ) -> Path | None:
+        selection = self._choose_target_with_overwrite(suffix, file_filter, report_stem=report_stem)
+        return selection[0] if selection is not None else None
+
+    def _choose_target_with_overwrite(
+        self, suffix: str, file_filter: str, *, report_stem: str | None = None,
+    ) -> tuple[Path, bool] | None:
+        """Keep the actual overwrite decision; a newly appearing file is not consent."""
         report = self._require_any_report()
         if report is None:
             return None
@@ -2124,7 +2157,8 @@ class InterpretationReportWorkspace(QWidget):
         target = Path(filename)
         if target.suffix.casefold() != suffix:
             target = target.with_suffix(suffix)
-        if target.exists():
+        overwrite = target.exists()
+        if overwrite:
             answer = QMessageBox.question(
                 self,
                 self.tab_title(self.language),
@@ -2138,7 +2172,7 @@ class InterpretationReportWorkspace(QWidget):
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return None
-        return target
+        return target, overwrite
 
     def _hydrocarbon_print_html(
         self,
@@ -2211,10 +2245,12 @@ class InterpretationReportWorkspace(QWidget):
         self.xlsx_button.setEnabled(tabular)
         self.docx_button.setEnabled(tabular)
         self.pdf_button.setEnabled(enabled)
-        self.presentation_pdf_button.setEnabled(
+        presentation_enabled = (
             enabled and not self._is_mixture_mode()
             and self.report is not None and self.report.report_profile == "standard"
         )
+        self.presentation_pdf_button.setEnabled(presentation_enabled)
+        self.presentation_pptx_button.setEnabled(presentation_enabled)
         self.print_button.setEnabled(enabled)
 
     def _show_export_error(self, error: Exception) -> None:
@@ -2282,6 +2318,17 @@ class InterpretationReportWorkspace(QWidget):
             "Выбрать кандидатные интервалы стандартного отчёта для PDF с переходами.",
             "Сілтемелері бар PDF үшін стандартты есептің кандидат аралықтарын таңдау.",
             "Select candidate intervals from the standard report for a PDF with navigation.",
+        ))
+        self.presentation_pptx_button.setText("PowerPoint (.pptx)…")
+        self.presentation_pptx_button.setAccessibleName(self._text(
+            "Экспорт презентации PowerPoint с переходами",
+            "Сілтемелері бар PowerPoint презентациясын экспорттау",
+            "Export linked PowerPoint presentation",
+        ))
+        self.presentation_pptx_button.setToolTip(self._text(
+            "Выбрать интервалы и отметки для редактируемой презентации PowerPoint с переходами. Без анимации.",
+            "Сілтемелері бар өңделетін PowerPoint презентациясына аралықтар мен белгілерді таңдау. Анимациясыз.",
+            "Select intervals and annotations for an editable linked PowerPoint presentation. No animation.",
         ))
         self.geology_evidence_button.setText(self._text(
             "Сопоставить газ с геологией…",
