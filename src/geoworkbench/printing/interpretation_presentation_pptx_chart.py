@@ -15,6 +15,9 @@ import pymupdf as fitz
 from geoworkbench.printing.interpretation_presentation_pptx_package import (
     PptxDepthLine, PptxHighlight, PptxPicture, PptxShape, PptxSlide,
 )
+from geoworkbench.services.interpretation_presentation_chart_overlays import (
+    project_presentation_chart_overlays,
+)
 from geoworkbench.services.interpretation_presentation_chart_pages import PresentationChartPages
 from geoworkbench.services.interpretation_presentation_chart_placement import PlacementRect
 from geoworkbench.services.interpretation_presentation_page_map import MAX_PRESENTATION_PAGES
@@ -104,8 +107,11 @@ def prepare_presentation_pptx_charts(layout: PresentationChartPages) -> Presenta
             raise ValueError("PPTX chart is outside the slide")
         if not isclose(box.width / image.width, box.height / image.height, rel_tol=1e-10):
             raise ValueError("PPTX chart must preserve image proportions")
-        if tuple(overlay.object_id for overlay in chart.overlays) != page.object_ids:
-            raise ValueError("PPTX overlays do not match the selected page objects")
+        # A valid in-bounds rectangle is not sufficient: the visible geometry
+        # must come from exactly the selected depths and the same image transform.
+        expected = {o.object_id: o for o in project_presentation_chart_overlays(capture, chart.placement)}
+        if chart.overlays != tuple(expected[object_id] for object_id in page.object_ids):
+            raise ValueError("PPTX overlays do not match the approved depth geometry")
         shapes: list[PptxShape] = [PptxPicture("chart", box)]
         for overlay in chart.overlays:
             target = links[overlay.object_id] if page.kind == "overview" else None

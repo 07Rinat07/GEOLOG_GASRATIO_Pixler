@@ -44,10 +44,18 @@ def layout_presentation_chart(
     """
     g = capture.geometry
     placement = fit_chart_image(g.image_width, g.image_height, viewport, crop=crop)
+    return PresentationChartLayout(placement, project_presentation_chart_overlays(capture, placement))
+
+
+def project_presentation_chart_overlays(
+    capture: PresentationChartCapture, placement: ChartPlacement,
+) -> tuple[PresentationChartOverlay, ...]:
+    """Project reviewed depths through the exact image transform used by a writer."""
+    g = capture.geometry
     plot = PlacementRect(g.plot_left, g.plot_top, g.plot_right, g.plot_bottom)
     full = PlacementRect(0, 0, g.image_width, g.image_height)
     if (
-        full.intersection(plot) != plot
+        full.intersection(plot) != plot or full.intersection(placement.source) != placement.source
         or not all(isfinite(x) for x in (g.top_depth, g.bottom_depth, g.bottom_depth - g.top_depth))
         or g.top_depth >= g.bottom_depth
     ):
@@ -98,4 +106,4 @@ def layout_presentation_chart(
                 if y1 is not None and y2 is not None and y1 < y2:
                     band = placement.map_rect(PlacementRect(plot.left, y1, plot.right, y2))
         overlays.append(PresentationChartOverlay(obj.object_id, kind, band, line))
-    return PresentationChartLayout(placement, tuple(overlays))
+    return tuple(overlays)

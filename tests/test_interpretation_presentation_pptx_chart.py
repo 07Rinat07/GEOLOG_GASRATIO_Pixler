@@ -190,3 +190,32 @@ def test_reject_inconsistent_chart_page_map(qapp, case):
 def test_native_line_rejects_invalid_input(line):
     with pytest.raises(ValueError):
         render_presentation_pptx_package((PptxSlide((line,)),))
+
+
+@pytest.mark.parametrize("change", ("shift", "shorten", "invisible", "fake_line", "wrong_kind"))
+def test_reject_in_bounds_geometry_not_from_selected_depth(qapp, change):
+    layout = _layout()
+    page = layout.pages[1]
+    chart = page.chart
+    overlay, = chart.overlays
+    band = overlay.band
+    assert band is not None
+    box = chart.placement.destination
+    if change == "shift":
+        dy = min(box.bottom - band.bottom, band.height / 2)
+        if dy <= 0:
+            dy = -min(band.top - box.top, band.height / 2)
+        assert dy != 0
+        altered = replace(overlay, band=PlacementRect(band.left, band.top + dy, band.right, band.bottom + dy))
+    elif change == "shorten":
+        altered = replace(overlay, band=PlacementRect(band.left, band.top, band.right, (band.top + band.bottom) / 2))
+    elif change == "invisible":
+        altered = replace(overlay, band=None)
+    elif change == "fake_line":
+        altered = replace(overlay, band=None, line=((band.left, band.top), (band.right, band.top)))
+    else:
+        altered = replace(overlay, kind="point")
+    assert altered != overlay
+    invalid = replace(layout, pages=(layout.pages[0], replace(page, chart=replace(chart, overlays=(altered,))), *layout.pages[2:]))
+    with pytest.raises(ValueError):
+        prepare_presentation_pptx_charts(invalid)
