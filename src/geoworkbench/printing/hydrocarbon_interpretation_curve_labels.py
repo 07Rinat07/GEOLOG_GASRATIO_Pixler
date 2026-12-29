@@ -174,7 +174,7 @@ def _column_name(curve: CurveData, language: AppLanguage, canonical_hint: str | 
         names = {
             "DEXP": ("D-экспонента", "D-көрсеткіші", "D-exponent"),
             "DEXPC": ("D-эксп. (корр.)", "Түзетілген D", "Corrected D"),
-            "ROP": ("Скорость проходки", "Өту жылдамдығы", "Penetration rate"),
+            "ROP": ("Скорость проходки", "Өту жылдамдығы", "Rate of Penetration"),
             "BIT": ("Диаметр долота", "Қашау диаметрі", "Bit diameter"),
             "BS": ("Диаметр долота", "Қашау диаметрі", "Bit diameter"),
         }.get(key)
