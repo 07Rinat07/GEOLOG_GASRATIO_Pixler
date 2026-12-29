@@ -302,3 +302,83 @@ def test_textless_author_symbols_retain_visible_identity_in_final_pdf(qapp, tmp_
             assert all(f"symbol ({other})" not in card.get_text() for other in names if other != name)
             assert "101.0" in card.get_text()
             assert card.get_links()[0]["page"] == 1
+
+
+@pytest.mark.parametrize("language,range_label", (
+    ("ru", "Диапазон"), ("kk", "Аралық"), ("en", "Range"),
+))
+def test_title_uses_reviewed_document_fields_and_exact_selected_range(qapp, tmp_path, language, range_label):
+    from geoworkbench.domain.report_composition import (
+        InterpretationReportComposition, ReportHeaderFields,
+    )
+    from geoworkbench.services.interpretation_presentation_content import (
+        prepare_presentation_content_review, confirm_presentation_content,
+    )
+    from geoworkbench.domain.depth_interval import DepthInterval
+
+    session, dataset, source, _ = _context("interactive_pdf")
+    headers = {
+        f"header_{code}": ReportHeaderFields(
+            report_title=f"{code} reviewed title", field_name=f"{code} area",
+            well_name=f"{code} well", prepared_by=f"{code} author",
+            report_date="2026-12-29", document_number=f"{code} doc",
+            summary=f"{code} hidden summary", conclusion=f"{code} hidden conclusion",
+        )
+        for code in ("ru", "kk", "en")
+    }
+    session.report_compositions[dataset.dataset_id] = InterpretationReportComposition(
+        show_summary=False, show_conclusion=False, **headers,
+    )
+    review = prepare_presentation_content_review(
+        session, source.report, target="interactive_pdf", depth_range=DepthInterval(1030., 1080.),
+        language=language, interval_ids=(), annotation_ids=(), candidate_report=source,
+    )
+    approval = confirm_presentation_content(session, source.report, review)
+    path = tmp_path / "reviewed.pdf"
+    result = export_static_presentation_pdf(
+        path, session, source.report, approval, get_active_confirmation=lambda: approval,
+        report_source=source, report_name="Presentation",
+    )
+    assert result.passport_path.is_file()
+    with fitz.open(path) as pdf:
+        text = pdf[0].get_text()
+        for expected in ("Presentation", f"{language} reviewed title", f"{language} area",
+                         f"{language} well", f"{language} author", "2026-12-29",
+                         f"{language} doc", range_label, "1030.0", "1080.0", "(MD)"):
+            assert expected in text
+        all_text = "\n".join(page.get_text() for page in pdf)
+        assert "hidden summary" not in all_text and "hidden conclusion" not in all_text
+        assert "1010.0" not in text and "1090.0" not in text
+        for other in {"ru", "kk", "en"} - {language}:
+            assert f"{other} reviewed title" not in all_text
+            assert f"{other} doc" not in all_text
+
+
+def test_overlong_reviewed_title_is_not_silently_dropped_or_published(qapp, tmp_path):
+    from geoworkbench.domain.report_composition import InterpretationReportComposition, ReportHeaderFields
+    from geoworkbench.services.interpretation_presentation_content import (
+        prepare_presentation_content_review, confirm_presentation_content,
+    )
+    from geoworkbench.domain.depth_interval import DepthInterval
+
+    session, dataset, source, original = _context("interactive_pdf", ())
+    path = tmp_path / "reviewed.pdf"
+    prior = export_static_presentation_pdf(
+        path, session, source.report, original, get_active_confirmation=lambda: original,
+        report_source=source, report_name="Presentation",
+    )
+    previous = path.read_bytes(), prior.passport_path.read_bytes()
+    session.report_compositions[dataset.dataset_id] = InterpretationReportComposition(
+        header_en=ReportHeaderFields(report_title="\n".join(f"Line {i}" for i in range(100))),
+    )
+    review = prepare_presentation_content_review(
+        session, source.report, target="interactive_pdf", depth_range=DepthInterval(1030., 1080.),
+        language="en", interval_ids=(), annotation_ids=(), candidate_report=source,
+    )
+    approval = confirm_presentation_content(session, source.report, review)
+    with pytest.raises(ValueError, match="page limit"):
+        export_static_presentation_pdf(
+            path, session, source.report, approval, get_active_confirmation=lambda: approval,
+            report_source=source, report_name="Presentation", overwrite=True,
+        )
+    assert (path.read_bytes(), prior.passport_path.read_bytes()) == previous

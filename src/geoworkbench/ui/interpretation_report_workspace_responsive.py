@@ -33,7 +33,7 @@ class InterpretationReportWorkspace(_CompatibleInterpretationReportWorkspace):
     _TWO_COLUMN_BREAKPOINT = 1_280
     _COMPACT_HEIGHT_BREAKPOINT = 720
     _VERY_COMPACT_HEIGHT_BREAKPOINT = 560
-    _EXPORT_COMPACT_BREAKPOINT = 760
+    _EXPORT_COMPACT_BREAKPOINT = 900
 
     def __init__(
         self,
@@ -208,13 +208,14 @@ class InterpretationReportWorkspace(_CompatibleInterpretationReportWorkspace):
         self._export_grid.setContentsMargins(0, 4, 0, 4)
         self._export_grid.setHorizontalSpacing(8)
         self._export_grid.setVerticalSpacing(6)
-        self.export_label = QLabel()
+        self.export_label = QLabel(self.export_footer)
         self.export_label.setObjectName("interpretation-export-label")
         for button in (
             self.xlsx_button,
             self.docx_button,
             self.pdf_button,
             self.presentation_pdf_button,
+            self.presentation_pptx_button,
             self.print_button,
         ):
             button.setMinimumWidth(0)
@@ -443,6 +444,7 @@ class InterpretationReportWorkspace(_CompatibleInterpretationReportWorkspace):
             self.docx_button,
             self.pdf_button,
             self.presentation_pdf_button,
+            self.presentation_pptx_button,
             self.print_button,
         )
         self.export_label.setVisible(not compact)
@@ -456,7 +458,8 @@ class InterpretationReportWorkspace(_CompatibleInterpretationReportWorkspace):
             self._export_grid.addWidget(self.word_orientation, 1, 1)
             self._export_grid.addWidget(self.pdf_button, 2, 0)
             self._export_grid.addWidget(self.print_button, 2, 1)
-            self._export_grid.addWidget(self.presentation_pdf_button, 3, 0, 1, 2)
+            self._export_grid.addWidget(self.presentation_pdf_button, 3, 0)
+            self._export_grid.addWidget(self.presentation_pptx_button, 3, 1)
             self._export_grid.setColumnStretch(0, 1)
             self._export_grid.setColumnStretch(1, 1)
         else:
@@ -473,6 +476,7 @@ class InterpretationReportWorkspace(_CompatibleInterpretationReportWorkspace):
         self.xlsx_button.setText("Excel (.xlsx)")
         self.docx_button.setText("Word (.docx)")
         self.pdf_button.setText("PDF")
+        self.presentation_pptx_button.setText("PPTX…" if self._export_layout_signature else "PowerPoint (.pptx)…")
         self.print_button.setText(
             self._text("Печать", "Басып шығару", "Print")
         )

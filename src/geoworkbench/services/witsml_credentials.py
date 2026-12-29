@@ -4,6 +4,7 @@ from ctypes import POINTER, Structure, byref, c_byte, c_void_p, cast, string_at
 from ctypes import wintypes
 from dataclasses import dataclass
 import os
+import sys
 from typing import Protocol
 
 from geoworkbench.importers.witsml1411.models import Witsml1411Credentials
@@ -61,6 +62,12 @@ if os.name == "nt":
         ]
 
 
+def _windows_last_error() -> int:
+    if sys.platform != "win32":
+        raise WitsmlCredentialStoreError("Windows Credential Manager is available only on Windows")
+    return ctypes.get_last_error()
+
+
 class WindowsCredentialManagerStore:
     """Store WITSML passwords in Windows Credential Manager.
 
@@ -68,13 +75,14 @@ class WindowsCredentialManagerStore:
     settings. The password never enters the project file or profile JSON.
     """
 
+    _advapi32: ctypes.CDLL
     _PREFIX = "GEOLOG_GASRATIO_Pixler/WITSML1411/"
     _CRED_TYPE_GENERIC = 1
     _CRED_PERSIST_LOCAL_MACHINE = 2
     _ERROR_NOT_FOUND = 1168
 
     def __init__(self) -> None:
-        if os.name != "nt":
+        if sys.platform != "win32":
             raise WitsmlCredentialStoreError(
                 "Windows Credential Manager is available only on Windows"
             )
@@ -117,7 +125,7 @@ class WindowsCredentialManagerStore:
         credential.Persist = self._CRED_PERSIST_LOCAL_MACHINE
         credential.UserName = credentials.username
         if not self._advapi32.CredWriteW(byref(credential), 0):
-            error = ctypes.get_last_error()
+            error = _windows_last_error()
             raise WitsmlCredentialStoreError(f"CredWriteW failed with error {error}")
 
     def load(self, credential_id: str) -> Witsml1411Credentials | None:
@@ -129,7 +137,7 @@ class WindowsCredentialManagerStore:
             0,
             byref(pointer),
         ):
-            error = ctypes.get_last_error()
+            error = _windows_last_error()
             if error == self._ERROR_NOT_FOUND:
                 return None
             raise WitsmlCredentialStoreError(f"CredReadW failed with error {error}")
@@ -151,7 +159,7 @@ class WindowsCredentialManagerStore:
         target = self._target(credential_id)
         if self._advapi32.CredDeleteW(target, self._CRED_TYPE_GENERIC, 0):
             return
-        error = ctypes.get_last_error()
+        error = _windows_last_error()
         if error != self._ERROR_NOT_FOUND:
             raise WitsmlCredentialStoreError(f"CredDeleteW failed with error {error}")
 
