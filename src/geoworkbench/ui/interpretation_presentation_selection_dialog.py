@@ -1,4 +1,4 @@
-"""Explicit object selection and current-axis review for interactive PDF."""
+"""Explicit object selection and current-axis review for linked presentations."""
 
 from PySide6.QtCore import QSize, Qt
 from shiboken6 import delete, isValid
@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 
 from geoworkbench.domain.report_annotations import ReportAnnotationKind
 from geoworkbench.services.interpretation_presentation_annotations import PresentationAnnotation
+from geoworkbench.services.interpretation_presentation_annotation_handoff import PresentationTarget
 from geoworkbench.services.interpretation_presentation_content import (
     PresentationAnnotationCard, PresentationContentData, PresentationPointRequest,
 )
@@ -40,7 +41,7 @@ def _annotation_kind(annotation: PresentationAnnotation, language: AppLanguage) 
 class PresentationSelectionDialog(QDialog):
     def __init__(
         self, parent: QWidget, catalog: PresentationIntervalCatalog, language: AppLanguage,
-        annotations: tuple[PresentationAnnotation, ...] = (),
+        annotations: tuple[PresentationAnnotation, ...] = (), *, target: PresentationTarget = "interactive_pdf",
     ) -> None:
         super().__init__(parent)
         title, help_text, candidate_label, authored_label, annotation_label = {
@@ -51,13 +52,17 @@ class PresentationSelectionDialog(QDialog):
             AppLanguage.EN: ("Interactive PDF", "Choose intervals and annotations. An empty selection exports an overview.",
                              "Method candidate", "Authored interval", "Authored annotation"),
         }[language]
+        if target == "pptx":
+            title = "PowerPoint (.pptx)"
         self.setWindowTitle(title)
         layout = QVBoxLayout(self)
         label = QLabel(help_text)
         label.setWordWrap(True)
         layout.addWidget(label)
         self.intervals = QListWidget(self)
-        self.intervals.setObjectName("interactive-pdf-candidate-selection")
+        self.intervals.setObjectName(
+            "pptx-candidate-selection" if target == "pptx" else "interactive-pdf-candidate-selection",
+        )
         layout.addWidget(self.intervals)
         for interval in catalog.intervals:
             source = candidate_label if interval.source == "method_candidate" else authored_label
