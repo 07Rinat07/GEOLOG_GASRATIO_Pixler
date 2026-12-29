@@ -131,6 +131,8 @@ def paint_widget_page(
     show_column_header: bool = True,
     repeat_column_header_at_bottom: bool = False,
     column_header_only: bool = False,
+    column_header_rows: tuple[int, int] | None = None,
+    headerless_graph_body_height: int | None = None,
     included_track_ids: tuple[str, ...] | None = None,
     included_value_annotation_ids: tuple[str, ...] | None = None,
     grid_print_overrides: tuple[tuple[str, bool], ...] = (),
@@ -148,6 +150,8 @@ def paint_widget_page(
     if content_rect.width() <= 0 or content_rect.height() <= 0:
         raise PageRenderError("Устройство печати не предоставило допустимую область страницы")
 
+    if column_header_rows is not None and not column_header_only:
+        raise PageRenderError("Legend row slices require a header-only page")
     if depth_probe is not None and (
         column_header_only or not isinstance(widget, TabletView) or not widget.printable_tracks()
     ):
@@ -198,8 +202,13 @@ def paint_widget_page(
                     repeat_column_header_at_bottom=(
                         repeat_column_header_at_bottom and not column_header_only
                     ),
-                    target_content_height=target_content_height,
+                    target_content_height=1 if column_header_rows is not None else target_content_height,
                     max_visible_height=max_visible_height,
+                    **(
+                        {"legend_rows": (0, 0), "target_graph_body_height": headerless_graph_body_height}
+                        if headerless_graph_body_height is not None
+                        else {"legend_rows": column_header_rows} if column_header_rows is not None else {}
+                    ),
                     layout_content_height=layout_content_height,
                     depth_sample_values=depth_probe.values if depth_probe is not None else (),
                     continuation=(

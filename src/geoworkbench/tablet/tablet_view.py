@@ -1459,6 +1459,7 @@ class TabletTrackWidget(QFrame):
         self._curve_header_labels: dict[str, CurveHeaderLabel | CurveHeaderEditor] = {}
         self._natural_curve_header_height = 0
         self._curve_header_row_height = CURVE_HEADER_EDITOR_HEIGHT
+        self._print_legend_visibility: tuple[bool, ...] | None = None
         self._shared_vertical_ruler_layout: VerticalRulerLayout | None = None
         self._print_mode = False
         self._no_numeric_message: pg.TextItem | None = None
@@ -1760,9 +1761,13 @@ class TabletTrackWidget(QFrame):
         return self._natural_curve_header_height
 
     @property
+    def print_curve_header_row_count(self) -> int:
+        return len(self._curve_header_labels)
+
+    @property
     def print_curve_header_height(self) -> int:
         return curve_header_content_height(
-            len(self._curve_header_labels),
+            self.print_curve_header_row_count,
             row_height=CURVE_HEADER_PRINT_ROW_HEIGHT,
         )
 
@@ -1793,7 +1798,9 @@ class TabletTrackWidget(QFrame):
         self.curve_header_scroll.setMaximumHeight(normalized)
         self.curve_header_scroll.setFixedHeight(normalized)
 
-    def set_print_mode(self, enabled: bool) -> None:
+    def set_print_mode(
+        self, enabled: bool, *, legend_rows: tuple[int, int] | None = None,
+    ) -> None:
         """Render a clean, enlarged curve legend for paper output.
 
         The on-screen no-data hint is intentionally omitted from paper output.
@@ -1826,9 +1833,24 @@ class TabletTrackWidget(QFrame):
             if enabled
             else Qt.ScrollBarPolicy.ScrollBarAsNeeded
         )
-        for label in self._curve_header_labels.values():
+        labels = tuple(self._curve_header_labels.values())
+        if legend_rows is not None:
+            if not enabled or not 0 <= legend_rows[0] <= legend_rows[1]:
+                raise ValueError("Invalid print legend row selection")
+            if self._print_legend_visibility is None:
+                self._print_legend_visibility = tuple(label.isHidden() for label in labels)
+            start, end = legend_rows
+            for index, label in enumerate(labels):
+                label.setVisible(start <= index < end)
+            rows = max(0, min(end, len(labels)) - start)
+        else:
+            if self._print_legend_visibility is not None:
+                for label, hidden in zip(labels, self._print_legend_visibility, strict=True):
+                    label.setVisible(not hidden)
+                self._print_legend_visibility = None
+            rows = len(labels)
+        for label in labels:
             label.set_print_mode(enabled)
-        rows = len(self._curve_header_labels)
         content_height = curve_header_content_height(
             rows,
             row_height=self._curve_header_row_height,
