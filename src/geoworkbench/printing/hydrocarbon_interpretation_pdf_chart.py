@@ -152,7 +152,7 @@ def render_chart_pages(
         canvas.content_rect, DepthPage(0.0, 1.0, 1000, 28.0), len(panels), context_track=bool(context),
     )
     header_height = max(CHART_TRACK_HEADER_HEIGHT, 20.0 + max(
-        track_heading_height(_labels(language)[name], rect.width(), typography.table_pt,
+        track_heading_height(_relative_panel_heading(name, language), rect.width(), typography.table_pt,
                              canvas.painter.device(), point_coordinates=True)
         for (name, _curves), rect in zip(panels, provisional.panel_rects, strict=True)
     ))
@@ -405,7 +405,7 @@ def _draw_panel(
         candidates,
         show_codes=show_candidate_codes,
     )
-    heading = _labels(language)[panel_name]
+    heading = _relative_panel_heading(panel_name, language)
     paint_track_heading(
         painter,
         QRectF(rect.left(), rect.top() - header_height + 2.0,
@@ -897,6 +897,16 @@ def _depth_label(value: float, step: float) -> str:
         return f"{value:.0f}" if abs(value - round(value)) < 1e-6 else f"{value:.1f}"
     decimals = max(1, int(ceil(-log10(step))) + 1)
     return f"{value:.{decimals}f}"
+
+
+def _relative_panel_heading(panel_name: str, language: AppLanguage) -> str:
+    """The 0–100% axis is relative plot position, not a measured concentration."""
+    relative = {
+        AppLanguage.RU: "Относительная шкала",
+        AppLanguage.KK: "Салыстырмалы шкала",
+        AppLanguage.EN: "Relative scale",
+    }[language]
+    return f"{_labels(language)[panel_name]}\n{relative}"
 
 
 def _labels(language: AppLanguage) -> dict[str, str]:
