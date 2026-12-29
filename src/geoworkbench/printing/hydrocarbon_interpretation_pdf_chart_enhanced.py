@@ -964,12 +964,12 @@ def _draw_panel(
     _group_title(painter, rect, panel_name, language, header_height, relative=True)
     columns = ratio_columns(painter, rect, len(curves), gap=8.0, paper=QColor(palette.page))
     height = ratio_scale_header_height(painter.device())
-    row = (height - 4.0) / 5.0
+    row = (height - 8.0) / 5.0
     for index, (curve, lane) in enumerate(zip(curves, columns, strict=True)):
         color = QColor(base_chart._COLORS[index % len(base_chart._COLORS)])
         paint_ratio_column_header(painter, lane, height, color)
         paint_track_heading(
-            painter, QRectF(lane.left(), lane.top() - height + 2.0, lane.width(), 3.0 * row),
+            painter, QRectF(lane.left(), lane.top() - height + 2.0, lane.width(), 3.0 * row + 4.0),
             column_label(curve, language, display_hints), typography.caption_pt, point_coordinates=True,
         )
         font = point_coordinate_font(typography.caption_pt, text="100%", paint_device=painter.device())
