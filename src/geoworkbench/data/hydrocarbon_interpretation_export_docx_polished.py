@@ -285,6 +285,7 @@ def _cover_elements(
             bold=True,
             color=_word_color(visual.palette.text),
             keep_next=True,
+            style="Title",
         ),
         _paragraph(
             details.report_subtitle,
@@ -362,6 +363,7 @@ def _paragraph(
     bold: bool = False,
     color: str | None = None,
     keep_next: bool = False,
+    style: str | None = None,
 ) -> ET.Element:
     visual = modern_oilfield_report_profile()
     resolved_size = _half_points(visual.typography.body_pt) if size is None else size
@@ -369,15 +371,18 @@ def _paragraph(
 
     paragraph = ET.Element(_q("p"))
     properties = ET.SubElement(paragraph, _q("pPr"))
+    if style is not None:
+        ET.SubElement(properties, _q("pStyle"), {_q("val"): style})
+    if keep_next or style in {"Title", "Heading1"}:
+        ET.SubElement(properties, _q("keepNext"))
+    if style in {"Title", "Heading1"}:
+        ET.SubElement(properties, _q("keepLines"))
     ET.SubElement(properties, _q("jc"), {_q("val"): alignment})
     ET.SubElement(
         properties,
         _q("spacing"),
         {_q("before"): str(before), _q("after"): str(after)},
     )
-    if keep_next:
-        ET.SubElement(properties, _q("keepNext"))
-
     run = ET.SubElement(paragraph, _q("r"))
     run_properties = ET.SubElement(run, _q("rPr"))
     ET.SubElement(

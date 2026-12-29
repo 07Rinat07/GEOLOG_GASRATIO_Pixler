@@ -1450,6 +1450,8 @@ def hydrocarbon_interpretation_html(
         f"{escape(report.depth_unit)} · {escape(fluid_hypothesis_label(candidate, language))}</b>"
         "</div>"
         f"<p class='interval-basis-{index}'>{escape(fluid_hypothesis_basis(candidate, language))}</p>"
+        + "".join(f"<p class='interval-method-evidence'>{escape(evidence)}</p>"
+                  for evidence in candidate_method_evidence(candidate))
         for index, candidate in enumerate(report.candidates)
     )
     manual_rows = "".join(
@@ -1615,6 +1617,18 @@ def fluid_hypothesis_basis(
     )
     parts.append(labels[f"correlation_{candidate.gas_lba_correlation}"])
     return " ".join(parts)
+
+
+def candidate_method_evidence(
+    candidate: HydrocarbonCandidateInterval,
+) -> tuple[str, ...]:
+    """Preserve independently calculated OPUS evidence without a duplicate interval table.
+
+    These values and the decision provenance are not part of the Wh/Bh/Ch
+    interpretation paragraph or the absolute component measurement table.
+    """
+    prefixes = ("OPUS ", "historical OPUS ", "final automatic interpretation basis=OPUS")
+    return tuple(dict.fromkeys(item for item in candidate.evidence if item.startswith(prefixes)))
 
 
 def candidate_evidence_summary(

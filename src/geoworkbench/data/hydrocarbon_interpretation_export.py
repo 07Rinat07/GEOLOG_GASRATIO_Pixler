@@ -22,6 +22,7 @@ from geoworkbench.printing.report_visual_system import modern_oilfield_report_pr
 from geoworkbench.printing.report_document_control_docx import report_document_control_docx_footer
 from geoworkbench.printing.docx_xml_characters import docx_xml_safe_text, docx_word_text_parts
 from geoworkbench.domain.models import Dataset
+from geoworkbench.services.hydrocarbon_interpretation_legacy import candidate_method_evidence
 from geoworkbench.services.hydrocarbon_interpretation import (
     HydrocarbonInterpretationReport,
     fluid_hypothesis_basis,
@@ -465,6 +466,7 @@ def _write_docx(
                 if rows:
                     widths = (4800, 2000, 3200) if len(headers) == 3 else (3600, 1600, 1600, 1600, 1600)
                     body.append(_table(headers, rows, widths=widths))
+            body.extend(_paragraph(evidence) for evidence in candidate_method_evidence(candidate))
     else:
         body.append(_paragraph(labels.no_intervals))
 
