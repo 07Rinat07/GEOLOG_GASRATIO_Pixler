@@ -137,3 +137,83 @@ def test_verified_renderer_refuses_modified_final_bytes(monkeypatch):
     monkeypatch.setattr(verifier, "render_presentation_pptx_package", lambda *_: modified)
     with pytest.raises(ValueError):
         verifier.render_verified_linked_pptx(slides, PNG)
+
+
+@pytest.mark.parametrize("mutation", (
+    "rotated", "flipped", "font_size", "language", "bold", "typeface",
+    "wrap", "paragraph_override", "hidden_slide", "hidden_shape",
+))
+def test_reject_unplanned_presentation_formatting(mutation):
+    slides = _fixture()
+    data = render_presentation_pptx_package(slides, PNG)
+
+    def mutate(root):
+        if mutation in {"rotated", "flipped"}:
+            xfrm = root.find(".//p:cxnSp/p:spPr/a:xfrm", NS)
+            xfrm.set("rot" if mutation == "rotated" else "flipV",
+                     "5400000" if mutation == "rotated" else "1")
+        elif mutation in {"font_size", "language", "bold"}:
+            props = root.find(".//a:rPr", NS)
+            key, value = {"font_size": ("sz", "40000"), "language": ("lang", "en-US"),
+                          "bold": ("b", "1")}[mutation]
+            props.set(key, value)
+        elif mutation == "typeface":
+            root.find(".//a:rPr/a:latin", NS).set("typeface", "Courier New")
+        elif mutation == "wrap":
+            root.find(".//a:bodyPr", NS).set("wrap", "square")
+        elif mutation == "paragraph_override":
+            paragraph = root.find(".//a:p", NS)
+            paragraph.insert(0, ET.Element("{" + NS["a"] + "}pPr", marL="1000000"))
+        elif mutation == "hidden_slide":
+            root.set("show", "0")
+        else:
+            root.find(".//p:cxnSp/p:nvCxnSpPr/p:cNvPr", NS).set("hidden", "1")
+
+    with pytest.raises(ValueError):
+        verify_linked_presentation_pptx(_changed(data, "ppt/slides/slide1.xml", mutate), slides, PNG)
+
+
+def test_picture_plan_cannot_accept_missing_chart_media():
+    slides = _fixture()
+    original = render_presentation_pptx_package(slides, PNG)
+    output = BytesIO()
+    with ZipFile(BytesIO(original)) as source, ZipFile(output, "w") as target:
+        for name in source.namelist():
+            if name == "ppt/media/chart.png":
+                continue
+            content = source.read(name)
+            if name == "[Content_Types].xml":
+                types = ET.fromstring(content)
+                types.remove(next(node for node in types if node.get("Extension") == "png"))
+                content = ET.tostring(types)
+            target.writestr(name, content)
+    with pytest.raises(ValueError):
+        verify_linked_presentation_pptx(output.getvalue(), slides, None)
+
+
+@pytest.mark.parametrize("mutation", ("cropped_image", "image_stretch", "line_width", "shape_effect", "text_fill", "group_transform", "shape_metadata"))
+def test_reject_unplanned_image_crop_and_shape_style(mutation):
+    slides = _fixture()
+    data = render_presentation_pptx_package(slides, PNG)
+
+    def mutate(root):
+        if mutation == "cropped_image":
+            fill = root.find(".//p:pic/p:blipFill", NS)
+            fill.insert(1, ET.Element("{" + NS["a"] + "}srcRect", t="10000"))
+        elif mutation == "image_stretch":
+            root.find(".//p:pic/p:blipFill/a:stretch/a:fillRect", NS).set("l", "10000")
+        elif mutation == "line_width":
+            root.find(".//p:cxnSp/p:spPr/a:ln", NS).set("w", "127000")
+        elif mutation == "shape_effect":
+            ET.SubElement(root.find(".//p:cxnSp/p:spPr", NS), "{" + NS["a"] + "}effectLst")
+        elif mutation == "group_transform":
+            root.find(".//p:grpSpPr/a:xfrm/a:off", NS).set("y", "127000")
+        elif mutation == "shape_metadata":
+            root.find(".//p:nvCxnSpPr/p:cNvPr", NS).set("descr", "Unexpected data")
+        else:
+            fill = root.find(".//p:sp/p:spPr/a:noFill", NS)
+            fill.tag = "{" + NS["a"] + "}solidFill"
+            ET.SubElement(fill, "{" + NS["a"] + "}srgbClr", val="000000")
+
+    with pytest.raises(ValueError):
+        verify_linked_presentation_pptx(_changed(data, "ppt/slides/slide1.xml", mutate), slides, PNG)

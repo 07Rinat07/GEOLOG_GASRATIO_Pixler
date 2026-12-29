@@ -68,14 +68,58 @@ def _shape_tree(root: Element) -> list[Element]:
     tree = _require(root, _P + "cSld/" + _P + "spTree")
     if len(tree) < 2 or [node.tag for node in tree[:2]] != [_P + "nvGrpSpPr", _P + "grpSpPr"]:
         raise ValueError("Invalid native presentation shape tree")
+    group, transform = tree[:2]
+    _native_shape_element(tree, {}, tuple(node.tag for node in tree))
+    _native_shape_element(group, {}, (_P + "cNvPr", _P + "cNvGrpSpPr", _P + "nvPr"))
+    _native_shape_element(group[0], {"id": "1", "name": ""}, ())
+    _native_shape_element(group[1], {}, ())
+    _native_shape_element(group[2], {}, ())
+    _native_shape_element(transform, {}, (_A + "xfrm",))
+    group_xfrm = transform[0]
+    _native_shape_element(group_xfrm, {}, (_A + "off", _A + "ext", _A + "chOff", _A + "chExt"))
+    for child, attrs in zip(group_xfrm, ({"x": "0", "y": "0"}, {"cx": "0", "cy": "0"}) * 2, strict=True):
+        _native_shape_element(child, attrs, ())
     return list(tree)[2:]
+
+
+def _native_shape_element(
+    element: Element, attrs: dict[str, str], children: tuple[str, ...],
+) -> None:
+    if element.attrib != attrs or tuple(child.tag for child in element) != children:
+        raise ValueError("Unplanned native presentation formatting")
+
+
+def _verify_native_text(node: Element, shape: PptxText) -> set[Element]:
+    """The linked native writer emits explicit runs, never style overrides."""
+    body = _require(node, _P + "txBody")
+    lines = shape.text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    _native_shape_element(body, {}, (_A + "bodyPr", _A + "lstStyle", *(_A + "p" for _ in lines)))
+    _native_shape_element(body[0], {"wrap": "none", "lIns": "0", "rIns": "0", "tIns": "0", "bIns": "0"}, ())
+    _native_shape_element(body[1], {}, ())
+    result = set()
+    for paragraph, line in zip(list(body)[2:], lines, strict=True):
+        _native_shape_element(paragraph, {}, (_A + "r",))
+        run = paragraph[0]
+        _native_shape_element(run, {}, (_A + "rPr", _A + "t"))
+        style, text = run
+        _native_shape_element(style, {"lang": shape.language, "sz": str(round(shape.font_pt * 100))},
+                              (_A + "solidFill", _A + "latin"))
+        fill, font = style
+        _native_shape_element(fill, {}, (_A + "srgbClr",))
+        _native_shape_element(fill[0], {"val": "202020"}, ())
+        _native_shape_element(font, {"typeface": "Arial"}, ())
+        _native_shape_element(text, {}, ())
+        if (text.text or "") != line:
+            raise ValueError("Native presentation text mismatch")
+        result.add(text)
+    return result
 
 
 def _slide(
     root: Element, planned: PptxSlide, relations: dict[str, tuple[str, str]],
 ) -> set[Element]:
-    if root.tag != _P + "sld":
-        raise ValueError("Invalid native presentation slide")
+    if root.tag != _P + "sld" or root.attrib:
+        raise ValueError("Invalid or hidden native presentation slide")
     shapes = _shape_tree(root)
     if len(shapes) != len(planned.shapes):
         raise ValueError("Native presentation shape count mismatch")
@@ -91,29 +135,67 @@ def _slide(
             tag, nv = "sp", "nvSpPr"
         if node.tag != _P + tag:
             raise ValueError("Native presentation shape type mismatch")
-        props = _require(node, _P + nv + "/" + _P + "cNvPr")
+        if isinstance(shape, PptxPicture):
+            children: tuple[str, ...] = (_P + nv, _P + "blipFill", _P + "spPr")
+        elif isinstance(shape, PptxText):
+            children = (_P + nv, _P + "spPr", _P + "txBody")
+        else:
+            children = (_P + nv, _P + "spPr")
+        _native_shape_element(node, {}, children)
+        native = node[0]
+        native_sub = {"pic": "cNvPicPr", "cxnSp": "cNvCxnSpPr", "sp": "cNvSpPr"}[tag]
+        _native_shape_element(native, {}, (_P + "cNvPr", _P + native_sub, _P + "nvPr"))
+        props, specific, common = native
+        _native_shape_element(common, {}, ())
+        if isinstance(shape, PptxPicture):
+            _native_shape_element(specific, {}, (_A + "picLocks",))
+            _native_shape_element(specific[0], {"noChangeAspect": "1"}, ())
+        else:
+            _native_shape_element(specific, {"txBox": "1"} if isinstance(shape, PptxText) else {}, ())
         shape_id = props.get("id", "")
         if not shape_id.isdecimal() or int(shape_id) <= 0 or int(shape_id) in ids or props.get("name") != shape.name:
             raise ValueError("Native presentation shape identity mismatch")
         ids.add(int(shape_id))
-        xfrm = _require(node, _P + "spPr/" + _A + "xfrm")
-        off, ext = _require(xfrm, _A + "off"), _require(xfrm, _A + "ext")
+        if set(props.attrib) != {"id", "name"}:
+            raise ValueError("Unplanned native presentation shape visibility or properties")
+        shape_properties = _require(node, _P + "spPr")
+        if isinstance(shape, PptxPicture):
+            style_elements: tuple[str, ...] = ()
+        elif isinstance(shape, PptxDepthLine):
+            style_elements = (_A + "ln",)
+        elif isinstance(shape, PptxHighlight):
+            style_elements = (_A + "solidFill", _A + "ln")
+        else:
+            style_elements = (_A + "noFill", _A + "ln")
+        _native_shape_element(shape_properties, {}, (_A + "xfrm", _A + "prstGeom", *style_elements))
+        xfrm = shape_properties[0]
+        _native_shape_element(xfrm, {}, (_A + "off", _A + "ext"))
+        off, ext = xfrm
         if isinstance(shape, PptxDepthLine):
             planned_geometry = (shape.left, shape.depth_y, shape.right - shape.left, 0.0)
         else:
             rect = shape.rect
             planned_geometry = (rect.left, rect.top, rect.width, rect.height)
+        if set(off.attrib) != {"x", "y"} or set(ext.attrib) != {"cx", "cy"} or len(off) or len(ext):
+            raise ValueError("Unplanned native presentation transform elements")
         actual = (off.get("x"), off.get("y"), ext.get("cx"), ext.get("cy"))
         if actual != tuple(str(round(value * _EMU)) for value in planned_geometry):
             raise ValueError("Native presentation shape geometry mismatch")
-        geometry = _require(node, _P + "spPr/" + _A + "prstGeom")
-        if geometry.get("prst") != ("line" if isinstance(shape, PptxDepthLine) else "rect"):
-            raise ValueError("Native presentation shape geometry type mismatch")
+        geometry = shape_properties[1]
+        _native_shape_element(geometry, {"prst": "line" if isinstance(shape, PptxDepthLine) else "rect"},
+                              (_A + "avLst",))
+        _native_shape_element(geometry[0], {}, ())
         clicks = props.findall(_A + "hlinkClick")
+        if len(props) != len(clicks):
+            raise ValueError("Unplanned native presentation shape metadata")
         if isinstance(shape, PptxPicture):
-            blip = _require(node, _P + "blipFill/" + _A + "blip")
-            if set(blip.attrib) != {_R + "embed"}:
+            fill = _require(node, _P + "blipFill")
+            _native_shape_element(fill, {}, (_A + "blip", _A + "stretch"))
+            blip, stretch = fill
+            if set(blip.attrib) != {_R + "embed"} or len(blip):
                 raise ValueError("Unexpected native presentation image reference")
+            _native_shape_element(stretch, {}, (_A + "fillRect",))
+            _native_shape_element(stretch[0], {}, ())
             _target(relations, blip.get(_R + "embed"), "image", "../media/chart.png")
             if clicks:
                 raise ValueError("Unexpected chart action")
@@ -129,19 +211,23 @@ def _slide(
             _target(relations, click.get(_R + "id"), "slide", f"slide{shape.jump_to + 1}.xml")
             approved_links.add(click)
         if isinstance(shape, PptxText):
-            paragraphs = _require(node, _P + "txBody").findall(_A + "p")
-            lines = shape.text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-            if ["".join(t.text or "" for t in p.iter(_A + "t")) for p in paragraphs] != lines:
-                raise ValueError("Native presentation text mismatch")
-            approved_text.update(t for paragraph in paragraphs for t in paragraph.iter(_A + "t"))
+            approved_text.update(_verify_native_text(node, shape))
+            _native_shape_element(shape_properties[2], {}, ())
+            _native_shape_element(shape_properties[3], {}, (_A + "noFill",))
+            _native_shape_element(shape_properties[3][0], {}, ())
         elif isinstance(shape, PptxDepthLine):
-            color = _require(node, _P + "spPr/" + _A + "ln/" + _A + "solidFill/" + _A + "srgbClr")
-            if color.get("val") != shape.color:
-                raise ValueError("Native presentation depth line style mismatch")
+            stroke = shape_properties[2]
+            _native_shape_element(stroke, {"w": str(_EMU)}, (_A + "solidFill",))
+            _native_shape_element(stroke[0], {}, (_A + "srgbClr",))
+            _native_shape_element(stroke[0][0], {"val": shape.color}, ())
         elif isinstance(shape, PptxHighlight):
-            color = _require(node, _P + "spPr/" + _A + "solidFill/" + _A + "srgbClr")
-            if color.get("val") != shape.color or _require(color, _A + "alpha").get("val") != str(shape.opacity * 1000):
-                raise ValueError("Native presentation highlight style mismatch")
+            fill = shape_properties[2]
+            _native_shape_element(fill, {}, (_A + "srgbClr",))
+            color = fill[0]
+            _native_shape_element(color, {"val": shape.color}, (_A + "alpha",))
+            _native_shape_element(color[0], {"val": str(shape.opacity * 1000)}, ())
+            _native_shape_element(shape_properties[3], {}, (_A + "noFill",))
+            _native_shape_element(shape_properties[3][0], {}, ())
     if set(root.iter(_A + "t")) != approved_text:
         raise ValueError("Unexpected text outside planned native presentation runs")
     return approved_links
@@ -153,6 +239,8 @@ def verify_linked_presentation_pptx(
     """Verify the final native OOXML package; no resources are opened or extracted."""
     if not 1 <= len(slides) <= MAX_PRESENTATION_PAGES or len(data) > _MAX_BYTES:
         raise ValueError("Native presentation package resource limit exceeded")
+    if any(isinstance(shape, PptxPicture) for slide in slides for shape in slide.shapes) != (png is not None):
+        raise ValueError("Native presentation picture plan requires exactly one shared PNG")
     part_types = {
         "ppt/presentation.xml": _MIME + "presentation.main+xml",
         "ppt/slideMasters/slideMaster1.xml": _MIME + "slideMaster+xml",
