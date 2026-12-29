@@ -46,6 +46,7 @@ _STABLE_OUTPUT_MEDIA_TYPES: dict[str, str] = {
     ".html": "text/html",
     ".htm": "text/html",
     ".pdf": "application/pdf",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     ".json": "application/json",
     ".png": "image/png",
     ".svg": "image/svg+xml",
