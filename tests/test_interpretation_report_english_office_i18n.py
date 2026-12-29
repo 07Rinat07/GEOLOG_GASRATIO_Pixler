@@ -113,7 +113,7 @@ def test_real_english_pdf_contains_english_methodology_not_russian(qapp, tmp_pat
         text = "\n".join(page.get_text() for page in pdf)
     assert "Mud-gas interpretation report" in text
     assert "Methods and availability" in text
-    assert "Haworth wetness/balance/character" in text
+    assert "Gas ratios Wh, Bh and Ch" in text
     assert "Отчёт по интерпретации газового каротажа" not in text
     assert "Расчёт и правило интерпретации" not in text
 

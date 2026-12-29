@@ -591,8 +591,8 @@ def _write_main_sheet(
                 report.primary_mnemonic,
                 language=language,
             ) if report.primary_mnemonic else "-",
-            labels.robust_z_threshold,
-            report.threshold,
+            "",
+            "",
         ),
         (
             labels.prospective_count,
@@ -713,7 +713,8 @@ def _write_main_sheet(
             cell.alignment = Alignment(vertical="top", wrap_text=True)
             cell.border = Border(bottom=thin)
     for row_index in range(10, last_row + 1):
-        sheet.row_dimensions[row_index].height = 72
+        components = str(sheet.cell(row_index, 18).value or "")
+        sheet.row_dimensions[row_index].height = max(72, 30 * len(components.splitlines()))
         strength = sheet.cell(row_index, 8).value
         if strength == labels.strength_high:
             sheet.cell(row_index, 8).fill = PatternFill("solid", fgColor="F4CCCC")
@@ -766,7 +767,7 @@ def _candidate_row(
         fluid_hypothesis_basis(candidate, language),
         candidate,
         statistics,
-        language,
+        language, include_statistics=False,
     )
     return (
         index,
@@ -790,7 +791,7 @@ def _candidate_row(
         _stat(normalized, "mean"),
         _stat(normalized, "maximum"),
         candidate.max_robust_z,
-        absolute_gas_components_summary(statistics.components, language),
+        "\n".join(absolute_gas_components_summary((c,), language) for c in statistics.components) or labels.no_data,
         _haworth_pixler_text(candidate, language),
         _dexp_text(statistics.dexp, language),
         _lba_text(candidate, language),
@@ -827,7 +828,7 @@ def _manual_row(
         _stat(normalized, "mean"),
         _stat(normalized, "maximum"),
         None,
-        absolute_gas_components_summary(statistics.components, language),
+        "\n".join(absolute_gas_components_summary((c,), language) for c in statistics.components) or labels.no_data,
         None,
         _dexp_text(statistics.dexp, language),
         None,

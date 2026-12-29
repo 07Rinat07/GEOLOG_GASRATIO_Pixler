@@ -199,7 +199,7 @@ def _verify_portrait_report(
                 )
             for marker in (
                 "Общий и нормализованный газ",
-                "Haworth и Pixler",
+                "Газовые отношения",
                 "Буровой контекст и DEXP",
             ):
                 if "".join(marker.split()) not in normalized_text:
@@ -210,7 +210,6 @@ def _verify_portrait_report(
         all_text = "\n".join(page.get_text() for page in document)
         for marker in (
             "Методы и доступность",
-            "Перспективные интервалы УВ-проявлений",
             "Интерпретация по интервалам",
         ):
             if marker not in all_text:

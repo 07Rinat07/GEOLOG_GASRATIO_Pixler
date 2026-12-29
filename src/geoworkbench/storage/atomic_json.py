@@ -248,6 +248,8 @@ def save_project(
                 "chart_panels": {
                     "order": [panel.value for panel in composition.chart_panels.order],
                     "hidden": [panel.value for panel in composition.chart_panels.hidden],
+                    **({"ratio_scale": composition.chart_panels.ratio_scale}
+                       if composition.chart_panels.ratio_scale != "auto" else {}),
                 },
                 "show_summary": composition.show_summary,
                 "show_conclusion": composition.show_conclusion,

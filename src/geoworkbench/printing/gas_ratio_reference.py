@@ -9,7 +9,7 @@ from numpy.typing import NDArray
 from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QLineF, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QPolygonF
 
-from geoworkbench.domain.models import CurveData, Dataset
+from geoworkbench.domain.models import CurveData, CurveMetadata, Dataset
 from geoworkbench.services.hydrocarbon_interpretation import HydrocarbonCandidateInterval
 from geoworkbench.printing.hydrocarbon_fluid_markers import (
     draw_fluid_marker, fluid_marker_at_depth,
@@ -45,19 +45,55 @@ def ratio_identifier(curve: CurveData) -> str:
     return next((name for name, aliases in _ALIASES.items() if tokens & aliases), "")
 
 
+def ratio_minor_ticks(scale: GasRatioScale) -> tuple[float, ...]:
+    """Mark subdivisions at their actual positions, including log decades."""
+    if not scale.logarithmic:
+        return tuple(i / 10 for i in range(1, 10) if i != 5)
+    lo, hi = np.log10(scale.minimum), np.log10(scale.maximum)
+    if hi - lo > 6:
+        return ()
+    return tuple(
+        float((power + np.log10(value) - lo) / (hi - lo))
+        for power in range(int(np.floor(lo)), int(np.ceil(hi)))
+        for value in (2, 5) if lo < power + np.log10(value) < hi
+    )
+
+
+def ratio_lane_label(curve: CurveData) -> str:
+    key = ratio_identifier(curve)
+    return {"WH": "Wh, %", "BH": "Bh", "CH": "Ch"}.get(
+        key, (key or curve.metadata.original_mnemonic).replace("_", "/")
+    )
+
+
+def _lane_scale(curve: CurveData, name: str, mode: str) -> GasRatioScale:
+    if name != "CH" and mode != "auto":
+        return GasRatioScale(0.01, 1000.0, True) if mode == "wide" else GasRatioScale(0.1, 100.0, True)
+    values = curve.values[np.isfinite(curve.values) & (curve.values >= 0)]
+    if name == "CH":
+        return GasRatioScale(0.0, max(5.0, float(np.ceil(values.max()))) if values.size else 5.0)
+    # Wh and Bh use logarithmic tracks. A zero must not change the axis type.
+    values = values[values > 0]
+    if not values.size:
+        return GasRatioScale(0.1, 100.0, True)
+    low, high = float(values.min()), float(values.max())
+    left, right = int(np.floor(np.log10(low))), int(np.ceil(np.log10(high)))
+    return GasRatioScale(10.0 ** min(307, max(-323, left)), 10.0 ** min(308, max(left + 1, right)), True)
+
+
 def ratio_reference_tracks(
-    curves: Sequence[CurveData],
+    curves: Sequence[CurveData], mode: str = "auto",
 ) -> tuple[tuple[CurveData, GasRatioScale, int], ...]:
-    """Wh and Bh share an axis; Ch has its own linear axis, as in the reference."""
+    """Keep independent lanes even where the reference ranges coincide."""
     recognized = [(curve, ratio_identifier(curve)) for curve in curves]
     haworth = [(curve, name) for curve, name in recognized if name in {"WH", "BH", "CH"}]
     if haworth:
-        groups = {"WH": 0, "BH": 0, "CH": 1}
+        groups = {"WH": 0, "BH": 1, "CH": 2}
         used = sorted({groups[name] for _, name in haworth})
         return tuple(
             (
                 curve,
-                GasRatioScale(0.0, 5.0) if name == "CH" else GasRatioScale(0.1, 100.0, True),
+                _lane_scale(curve, name, mode),
                 used.index(groups[name]),
             )
             for curve, name in haworth
@@ -79,6 +115,36 @@ def ratio_reference_color(curve: CurveData) -> QColor:
     return QColor(
         {"WH": "#ef4444", "BH": "#1d4ed8", "CH": "#15803d"}.get(ratio_identifier(curve), "#7c3aed")
     )
+
+
+def interval_ratio_dataset(
+    dataset: Dataset, candidates: Sequence[HydrocarbonCandidateInterval],
+) -> Dataset:
+    """One row per calculated interval. Never pair independent sample statistics."""
+    depth = dataset.depth[np.isfinite(dataset.depth)]
+    lo, hi = (depth.min(), depth.max()) if depth.size else (np.inf, -np.inf)
+    rows = []
+    for candidate in candidates:
+        midpoint = (candidate.top_depth + candidate.bottom_depth) / 2
+        if not lo <= midpoint <= hi:
+            continue
+        pixler = candidate.pixler_assessment
+        rows.append((midpoint, candidate.interval_wetness, candidate.interval_balance,
+                     candidate.interval_character, pixler.c1_c2 if pixler else None,
+                     pixler.c1_c3 if pixler else None, pixler.c1_c4 if pixler else None,
+                     pixler.c1_c5 if pixler else None))
+    matrix = np.asarray(rows, dtype=np.float64).reshape(-1, 8)
+    result = Dataset(dataset.dataset_id, dataset.name, dataset.kind, dataset.depth_domain,
+                     matrix[:, 0])
+    result.active_index.unit = dataset.active_index.unit
+    for column, name in enumerate(("WH", "BH", "CH", "C1_C2", "C1_C3", "C1_C4", "C1_C5"), 1):
+        if np.any(np.isfinite(matrix[:, column])):
+            result.curves[name] = CurveData(
+                CurveMetadata(name, name, name, "%" if name == "WH" else None,
+                              None, dataset.dataset_id, provenance="interval"),
+                matrix[:, column],
+            )
+    return result
 
 
 def reference_pairs(
@@ -299,6 +365,7 @@ def paint_ratio_reference_summary(
             AppLanguage.EN: "Gas ratios: correlation and Pixler profile",
         }[language]
         _text(painter, QRectF(0, 0, 1000, 35), title, typography.title_pt)
+        depth_unit = dataset.active_index.unit or ""
         all_depth = np.asarray(dataset.depth, dtype=float)
         finite_depth = all_depth[np.isfinite(all_depth)]
         low_depth = float(finite_depth.min()) if finite_depth.size else 0.0
@@ -321,10 +388,14 @@ def paint_ratio_reference_summary(
             _text(
                 painter,
                 QRectF(plot.left(), 309, plot.width(), 21),
-                "Balance (Bh)" if name == "BH" else "Character (Ch)",
+                {"BH": "Bh = (C1 + C2) / (C3 + C4 + C5)", "CH": "Ch = (C4 + C5) / C3"}[name],
             )
             _text(painter, QRectF(plot.left(), 46, 145, 28), "C1 / ΣHC")
-            shown = min(x.size, 1200)
+            # Pick actual observations, one per symbol-sized cell in screen coordinates.
+            cells = np.column_stack((_scatter_fraction(x, maximum, logarithmic) * plot.width(),
+                                     y * plot.height()))
+            selection = np.sort(np.unique(np.floor(cells / 6), axis=0, return_index=True)[1])
+            shown = selection.size
             summary = {
                 AppLanguage.RU: f"Точек {shown}/{x.size} · медиана X: {_compact_tick(float(np.median(x)))}" if x.size else "Точек 0",
                 AppLanguage.KK: f"Нүктелер {shown}/{x.size} · X медианасы: {_compact_tick(float(np.median(x)))}" if x.size else "Нүктелер 0",
@@ -351,9 +422,6 @@ def paint_ratio_reference_summary(
                     f"{tick / 5:.1f}",
                     typography.caption_pt,
                 )
-            selection = (
-                np.arange(x.size) if x.size <= 1200 else np.linspace(0, x.size - 1, 1200, dtype=int)
-            )
             x_positions = _scatter_fraction(x[selection], maximum, logarithmic)
             painter.save()
             painter.setClipRect(plot)
@@ -381,7 +449,7 @@ def paint_ratio_reference_summary(
             painter.setPen(_depth_pen(index, 1.5))
             painter.drawLine(QLineF(65 + index * 150, 346, 100 + index * 150, 346))
             _depth_marker(painter, QPointF(82.5 + index * 150, 346), index, 3)
-            _text(painter, QRectF(101 + index * 150, 335, 113, 24), f"{start:.{depth_decimals}f}–{end:.{depth_decimals}f} m", typography.caption_pt)
+            _text(painter, QRectF(101 + index * 150, 335, 113, 24), f"{start:.{depth_decimals}f}–{end:.{depth_decimals}f} {depth_unit}", typography.caption_pt)
         plot = QRectF(65, 385, 610, 295)
         _axes(painter, plot)
         _text(painter, QRectF(65, 362, 920, 20), {AppLanguage.RU: "Pixler · предварительная фазовая интерпретация C1/C2 – C1/C5",
@@ -394,8 +462,9 @@ def paint_ratio_reference_summary(
                 np.all(np.isfinite(matrix) & (matrix > 0), axis=1) & np.isfinite(all_depth)
             )
             valid = valid[np.argsort(all_depth[valid], kind="stable")]
+            distinct = valid[np.sort(np.unique(matrix[valid], axis=0, return_index=True)[1])]
             selected = (
-                valid[np.linspace(0, valid.size - 1, min(6, valid.size), dtype=int)]
+                distinct[np.linspace(0, distinct.size - 1, min(6, distinct.size), dtype=int)]
                 if valid.size
                 else np.array([], dtype=int)
             )
@@ -522,7 +591,7 @@ def paint_ratio_reference_summary(
                 painter.drawLine(QLineF(712, label_y + 8, 744, label_y + 8))
                 _depth_marker(painter, QPointF(728, label_y + 8), depth_bin, 3)
                 _text(painter, QRectF(749, label_y + 1, 232, 15),
-                      f"{all_depth[row]:.2f} m · {phase.code}", typography.body_pt, color=color)
+                      f"{all_depth[row]:.2f} {depth_unit} · {phase.code}", typography.body_pt, color=color)
                 _text(painter, QRectF(709, label_y + 16, 272, 15),
                       pixler_visual_tendency(trend, language), typography.caption_pt, color=color)
                 _text(painter, QRectF(709, label_y + 31, 272, 15),
@@ -589,6 +658,12 @@ def paint_ratio_reference_summary(
                 AppLanguage.EN: "Complete profiles: {start:.2f}–{end:.2f} m; project data: {low:.2f}–{high:.2f} m. {count} depths shown.",
             }[language].format(start=all_depth[valid[0]], end=all_depth[valid[-1]],
                                low=low_depth, high=high_depth, count=len(selected))
+            if any(c.metadata.provenance == "interval" for c in ratios.values()):
+                coverage = {
+                    AppLanguage.RU: f"Профили Пикслера · показано {len(selected)} из {valid.size} · глубина середины интервала, {depth_unit}",
+                    AppLanguage.KK: f"Pixler · {len(selected)} / {valid.size} · аралық ортасының тереңдігі, {depth_unit}",
+                    AppLanguage.EN: f"Pixler profiles · {len(selected)} of {valid.size} · interval midpoint, {depth_unit}",
+                }[language]
             _text(painter, QRectF(65, 798, 920, 24), coverage, typography.footer_pt)
 
     finally:

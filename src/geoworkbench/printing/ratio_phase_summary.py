@@ -18,6 +18,7 @@ from geoworkbench.printing.hydrocarbon_fluid_markers import fluid_marker_spec
 def ratio_phase_summary_html(
     report: HydrocarbonInterpretationReport,
     language: AppLanguage,
+    *, include_rows: bool = True,
 ) -> str:
     """Print *reported* preliminary phase hypotheses, not inferred scatter colours.
 
@@ -80,7 +81,7 @@ def ratio_phase_summary_html(
         "<p>" + escape(colour_note) + "</p>",
         "<p>" + (counts or escape(empty_note)) + "</p>",
     ]
-    if rows:
+    if rows and include_rows:
         parts.append(
             "<table style='width:100%'>"
             "<colgroup><col style='width:28%'><col style='width:50%'><col style='width:22%'></colgroup>"

@@ -4,7 +4,7 @@ from geoworkbench.printing.interpretation_curve_strokes import curve_line_pen_st
 from geoworkbench.printing.hydrocarbon_interpretation_curve_selection import chart_panel_render_options
 
 from geoworkbench.printing.gas_ratio_reference import (
-    ratio_identifier, ratio_reference_tracks, ratio_reference_color,
+    ratio_minor_ticks, ratio_lane_label, ratio_reference_tracks, ratio_reference_color,
 )
 
 from geoworkbench.printing.gas_context_track import (
@@ -126,8 +126,6 @@ _PANEL_METHOD_MARKERS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "ROP",
             "BIT",
             "BS",
-            "FLOW_IN",
-            "FLOW_OUT",
         ),
     ),
 )
@@ -519,6 +517,7 @@ def render_hydrocarbon_interpretation_chart(
                 language,
                 display_hints,
                 header_height,
+                ratio_scale=chart_panels.ratio_scale,
                 **({"presentation_layout": True} if presentation_layout else {}),
             )
 
@@ -779,6 +778,7 @@ def _draw_panel(
     display_hints: dict[str, str],
     header_height: float = 62.0,
     presentation_layout: bool = False,
+    ratio_scale: str = "auto",
 ) -> None:
     if panel_name == "ratios" and _draw_ratio_preview_tracks(
         painter,
@@ -790,7 +790,7 @@ def _draw_panel(
         curves,
         candidates,
         language,
-        header_height=header_height, presentation_layout=presentation_layout,
+        header_height=header_height, presentation_layout=presentation_layout, ratio_scale=ratio_scale,
     ):
         return
 
@@ -815,11 +815,13 @@ def _draw_panel(
         x = rect.left() + tick / 4.0 * rect.width()
         painter.setPen(QPen(QColor(visual.palette.border), 0.9))
         painter.drawLine(QLineF(x, rect.top(), x, rect.bottom()))
+        painter.setPen(QPen(QColor(visual.palette.text_secondary), 1.0))
+        painter.drawLine(QLineF(x, rect.bottom() - 8.0, x, rect.bottom()))
         _paint_preview_text(
             painter,
             QRectF(x - 22.0, rect.top() - (34.0 if presentation_layout else 24.0),
                    44.0, 28.0 if presentation_layout else 18.0),
-            str(tick * 25),
+            f"{tick * 25}%",
             visual.typography.caption_pt, visual.palette.text_muted,
             Qt.AlignmentFlag.AlignCenter,
         )
@@ -1053,10 +1055,11 @@ def _draw_ratio_preview_tracks(
     *,
     header_height: float,
     presentation_layout: bool = False,
+    ratio_scale: str = "auto",
 ) -> bool:
-    """Preview Wh/Bh together and Ch separately using reference scales."""
+    """Preview Wh, Bh and Ch separately using reference scales."""
 
-    tracks = ratio_reference_tracks(curves)
+    tracks = ratio_reference_tracks(curves, ratio_scale)
     if not tracks:
         return False
 
@@ -1116,21 +1119,18 @@ def _draw_ratio_preview_tracks(
             painter.setPen(QPen(QColor(visual.palette.border), 0.8))
             painter.drawLine(QLineF(lane.left(), y, lane.right(), y))
 
+        painter.setPen(QPen(QColor(visual.palette.text_secondary), 0.8))
+        for fraction in ratio_minor_ticks(scale):
+            x = lane.left() + fraction * lane.width()
+            painter.drawLine(QLineF(x, lane.top(), x, lane.top() + 6.0))
+            painter.drawLine(QLineF(x, lane.bottom(), x, lane.bottom() - 6.0))
         scale_ticks = gas_ratio_scale_ticks(scale)
         for fraction, _label in scale_ticks:
             x = lane.left() + fraction * lane.width()
             painter.setPen(QPen(QColor(visual.palette.border), 0.8))
             painter.drawLine(QLineF(x, lane.top(), x, lane.bottom()))
 
-        mnemonic = (
-            curve.metadata.canonical_mnemonic
-            or curve.metadata.original_mnemonic
-            or "ratio"
-        ).replace("PIXLER_", "").replace("_", "/")
-        if ratio_identifier(curve) in {"WH", "BH"}:
-            mnemonic = {AppLanguage.RU: "Wh (красн.) / Bh (син.)",
-                        AppLanguage.KK: "Wh (қызыл) / Bh (көк)",
-                        AppLanguage.EN: "Wh (red) / Bh (blue)"}[language]
+        mnemonic = ratio_lane_label(curve)
         _paint_preview_text(
             painter,
             QRectF(lane.left(), lane.top() - (54.0 if presentation_layout else 31.0),
@@ -1404,14 +1404,13 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             "depth": "Глубина",
             "total": "Общий и нормализованный газ",
             "opus": "Показатели ОПУС",
-            "ratios": "Haworth и Pixler",
+            "ratios": "Газовые отношения",
             "drilling": "Буровой контекст и DEXP",
             "footer": (
-                "Цветные полосы и маркеры формы/цвета показывают перспективные интервалы "
-                "и предварительный тип флюида; расшифровка приведена в легенде, а полная "
-                "формулировка — в таблице. Шкалы глубины продублированы слева и справа; "
-                "Wh/Bh используют общую шкалу; Ch — отдельную. Над дорожками показаны "
-                "значения её фиксированной шкалы; разрывы исходных данных не соединяются."
+                "Шкала 0–100 % соответствует диапазону от p5 до p95 каждой кривой. "
+                "Границы диапазонов и единицы указаны под графиками. "
+                "Wh, Bh и Ch показаны раздельно. Над каждой дорожкой указаны "
+                "значения её шкалы; разрывы исходных данных не соединяются."
             ),
         },
         AppLanguage.KK: {
@@ -1420,12 +1419,12 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             "depth": "Тереңдік",
             "total": "Жалпы және нормаланған газ",
             "opus": "ОПУС көрсеткіштері",
-            "ratios": "Haworth және Pixler",
+            "ratios": "Газ қатынастары",
             "drilling": "Бұрғылау контексті және DEXP",
             "footer": (
                 "Түсті жолақтар мен пішін/түс маркерлері перспективалы аралықтарды және "
                 "флюидтің алдын ала түрін көрсетеді; түсіндірме легендада, толық мәтін "
-                "кестеде беріледі. Тереңдік шкаласы екі жақта қайталанады; 0–100 мәндері "
+                "кестеде беріледі. Тереңдік шкаласы екі жақта қайталанады; "
                 "газ қатынастары үшін әр тар жолдың үстінде оның тұрақты шкаласының "
                 "нақты мәндері көрсетіледі; бастапқы дерек үзілістері қосылмайды."
             ),
@@ -1436,13 +1435,13 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             "depth": "Depth",
             "total": "Total and normalized gas",
             "opus": "OPUS indicators",
-            "ratios": "Haworth and Pixler",
+            "ratios": "Gas ratios",
             "drilling": "Drilling context and DEXP",
             "footer": (
                 "Colored bands plus shape/colour markers show prospective intervals and "
                 "preliminary fluid type; the legend decodes markers and the table keeps "
-                "the full wording. Depth scales are shown on both sides; 0–100 labels "
-                "gas-ratio lanes show the real values of their fixed scales and "
+                "the full wording. Depth scales are shown on both sides; "
+                "gas-ratio lanes show the real values of their scales and "
                 "never connect across source-data gaps."
             ),
         },

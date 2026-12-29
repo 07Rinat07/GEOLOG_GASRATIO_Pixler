@@ -62,6 +62,11 @@ def report_curve_panels(
                 curve.metadata.original_mnemonic.upper(),
                 (curve.metadata.canonical_mnemonic or "").upper(),
             }
+            if panel_name == "drilling" and names & {
+                "FLOW_IN", "FLOW_OUT", "QIN", "QOUT", "MFIA", "MFOA", "MFOP",
+                "GID1001", "GID1003", "FLOW",
+            }:
+                continue
             if candidate not in reported and names.isdisjoint(fallback_names):
                 continue
             values = np.asarray(curve.values, dtype=np.float64)

@@ -266,6 +266,7 @@ def export_hydrocarbon_interpretation_pdf_with_passport(
         render_options = (
             *render_options,
             ("chart_panel_order", ",".join(panel.value for panel in chart_panels.order)),
+            ("ratio_scale", chart_panels.ratio_scale),
             ("hidden_chart_panels", ",".join(panel.value for panel in chart_panels.hidden)),
         )
 

@@ -985,7 +985,6 @@ _HTML_LABELS = {
         "dataset": "Набор данных",
         "created": "Сформирован",
         "primary": "Основная кривая",
-        "threshold": "Порог robust z",
         "methods": "Методы и доступность",
         "method": "Метод",
         "curves": "Использованные данные",
@@ -1081,23 +1080,23 @@ _HTML_LABELS = {
             "УВ-проявление; резерв Haworth/Pixler: {label} (ОПУС неоднозначен)"
         ),
         "wetness_basis": (
-            "Средняя относительная доля C2–C5 в интервале {interval:.5f}%; "
-            "относительное отклонение robust z={robust_z:.5f}."
+            "Доля C2–C5 (Wh) в интервале {interval:.5f}%; "
+            "стандартизованное отклонение Z={robust_z:.5f}."
         ),
         "wetness_no_scale": (
-            "Средняя относительная доля C2–C5 в интервале {interval:.5f}%; "
+            "Доля C2–C5 (Wh) в интервале {interval:.5f}%; "
             "устойчивость сравнения вне интервала недостаточна."
         ),
         "wetness_insufficient": (
             "Для интерпретации нужны согласованные C1–C5 и достаточное число корректных отсчётов вне интервала."
         ),
-        "ratio_basis": "Палетка Haworth/DATALOG: Wh={wh}, Bh={bh}, Ch={ch}.",
-        "phase_productive_gas_phase": "Ch подтверждает продуктивную газовую фазу.",
+        "ratio_basis": "Баланс Bh = {bh}, отношение Ch = {ch}.",
+        "phase_productive_gas_phase": "Ch указывает на газовую фазу. Продуктивность требует подтверждения.",
         "phase_productive_liquid_phase": (
             "Ch поддерживает тенденцию к жидкой фазе, но сам по себе не подтверждает нефть."
         ),
         "phase_phase_boundary": "Ch находится на границе 0,5.",
-        "pixler_basis": ("Pixler: {label}; C1/C2={c1_c2}, профиль {shape}{water}."),
+        "pixler_basis": ("По Пикслеру — {label}. C1/C2 = {c1_c2}, профиль {shape}{water}."),
         "pixler_nonproductive_residual_or_very_heavy_oil": (
             "остаточная или очень тяжёлая непродуктивная нефть"
         ),
@@ -1141,7 +1140,6 @@ _HTML_LABELS = {
         "dataset": "Деректер жинағы",
         "created": "Құрылған",
         "primary": "Негізгі қисық",
-        "threshold": "Robust z шегі",
         "methods": "Әдістер және қолжетімділік",
         "method": "Әдіс",
         "curves": "Пайдаланылған деректер",
@@ -1245,13 +1243,13 @@ _HTML_LABELS = {
         "wetness_insufficient": (
             "Интерпретация үшін үйлесімді C1–C5 және аралықтан тыс жеткілікті дұрыс есеп қажет."
         ),
-        "ratio_basis": "Haworth/DATALOG палеткасы: Wh={wh}, Bh={bh}, Ch={ch}.",
+        "ratio_basis": "Газ қатынастары: Wh={wh}, Bh={bh}, Ch={ch}.",
         "phase_productive_gas_phase": "Ch өнімді газ фазасын растайды.",
         "phase_productive_liquid_phase": (
             "Ch сұйық фазаға бейімділікті қолдайды, бірақ мұнайды жеке өзі растамайды."
         ),
         "phase_phase_boundary": "Ch 0,5 шекарасында.",
-        "pixler_basis": ("Pixler: {label}; C1/C2={c1_c2}, профиль {shape}{water}."),
+        "pixler_basis": ("По Пикслеру — {label}. C1/C2 = {c1_c2}, профиль {shape}{water}."),
         "pixler_nonproductive_residual_or_very_heavy_oil": ("қалдық немесе өте ауыр өнімсіз мұнай"),
         "pixler_low_api_oil": "API төмен ауыр мұнай",
         "pixler_medium_api_oil": "орташа тығыздықтағы мұнай",
@@ -1285,7 +1283,6 @@ _HTML_LABELS = {
         "dataset": "Dataset",
         "created": "Generated",
         "primary": "Primary curve",
-        "threshold": "Robust z threshold",
         "methods": "Methods and availability",
         "method": "Method",
         "curves": "Data used",
@@ -1387,7 +1384,7 @@ _HTML_LABELS = {
         "wetness_insufficient": (
             "Interpretation requires consistent C1–C5 and enough valid samples outside the interval."
         ),
-        "ratio_basis": "Haworth/DATALOG palette: Wh={wh}, Bh={bh}, Ch={ch}.",
+        "ratio_basis": "Gas ratios: Wh={wh}, Bh={bh}, Ch={ch}.",
         "phase_productive_gas_phase": "Ch supports a productive gas phase.",
         "phase_productive_liquid_phase": (
             "Ch supports a liquid-phase tendency but does not confirm oil by itself."
@@ -1447,41 +1444,14 @@ def hydrocarbon_interpretation_html(
         "</tr>"
         for method in report.methods
     )
-    candidate_rows = "".join(
-        "<tr>"
-        f"<td>{candidate.top_depth:.2f}-{candidate.bottom_depth:.2f} "
-        f"{escape(report.depth_unit)}</td>"
-        f"<td>{escape(labels[candidate.anomaly_strength])}</td>"
-        f"<td>{escape(fluid_hypothesis_label(candidate, language))}</td>"
-        f"<td data-absolute-gas='{index}'>—</td>"
-        f"<td>{escape(candidate_evidence_summary(candidate, language))}</td>"
-        "</tr>"
+    candidate_details = "".join(
+        "<div class='candidate-detail-heading'>"
+        f"<b>{candidate.top_depth:.2f}–{candidate.bottom_depth:.2f} "
+        f"{escape(report.depth_unit)} · {escape(fluid_hypothesis_label(candidate, language))}</b>"
+        "</div>"
+        f"<p class='interval-basis-{index}'>{escape(fluid_hypothesis_basis(candidate, language))}</p>"
         for index, candidate in enumerate(report.candidates)
     )
-    if not candidate_rows:
-        candidate_rows = f"<tr><td colspan='5'>{escape(labels['empty'])}</td></tr>"
-    if report.report_profile == "opus":
-        candidate_details = "".join(
-            "<div class='candidate-detail-heading'>"
-            f"<b>{candidate.top_depth:.2f}-{candidate.bottom_depth:.2f} "
-            f"{escape(report.depth_unit)} - "
-            f"{escape(fluid_hypothesis_label(candidate, language))}</b>"
-            "</div>"
-            "<div class='candidate-detail-basis'>"
-            f"<p>{escape(fluid_hypothesis_basis(candidate, language))}</p>"
-            "</div>"
-            for candidate in report.candidates
-        )
-    else:
-        candidate_details = "".join(
-            "<div class='candidate-detail'>"
-            f"<b>{candidate.top_depth:.2f}-{candidate.bottom_depth:.2f} "
-            f"{escape(report.depth_unit)} - "
-            f"{escape(fluid_hypothesis_label(candidate, language))}</b>"
-            f"<p>{escape(fluid_hypothesis_basis(candidate, language))}</p>"
-            "</div>"
-            for candidate in report.candidates
-        )
     manual_rows = "".join(
         "<tr>"
         f"<td>{escape(interval.interpretation_name)}</td>"
@@ -1516,6 +1486,7 @@ tr {{ page-break-inside: avoid; break-inside: avoid; }}
 th {{ background: #dce8f4; color: #10243a; }}
 td {{ background: #ffffff; }}
 small {{ color: #44566c; }}
+.interval-details-heading {{ page-break-before: always; break-before: page; margin-top: 0; }}
 .candidate-detail {{ border: 1px solid #8290a3; border-left: 4px solid #315a7d;
                      padding: 7px 10px; margin: 7px 0; page-break-inside: avoid;
                      font-size: 9pt; }}
@@ -1534,20 +1505,12 @@ small {{ color: #44566c; }}
 <p><b>{escape(labels["project"])}:</b> {escape(report.project_name)}<br>
 <b>{escape(labels["well"])}:</b> {escape(report.well_name)}<br>
 <b>{escape(labels["dataset"])}:</b> {escape(report.dataset_name)}<br>
-<b>{escape(labels["primary"])}:</b> {escape(localized_curve_reference(report.primary_mnemonic, language=language) if report.primary_mnemonic else "—")}<br>
-<b>{escape(labels["threshold"])}:</b> {report.threshold:.2f}</p>
+<b>{escape(labels["primary"])}:</b> {escape(localized_curve_reference(report.primary_mnemonic, language=language) if report.primary_mnemonic else "—")}</p>
 <h2>{escape(labels["methods"])}</h2>
 <table><thead><tr><th>{escape(labels["method"])}</th><th>{escape(labels["curves"])}</th>
 <th>{escape(labels["calculation"])}</th><th>{escape(labels["source"])}</th></tr></thead>
 <tbody>{method_rows}</tbody></table>
-<h2>{escape(labels["candidates"])}</h2>
-<table><colgroup><col style="width:14%"><col style="width:20%">
-<col style="width:18%"><col style="width:20%"><col style="width:28%"></colgroup>
-<thead><tr><th>{escape(labels["interval"])}</th><th>{escape(labels["strength"])}</th>
-<th>{escape(labels["hypothesis"])}</th><th>{escape(labels["absolute_gas"])}</th>
-<th>{escape(labels["evidence"])}</th></tr></thead>
-<tbody>{candidate_rows}</tbody></table>
-<h2>{escape(labels["details"])}</h2>
+<h2 class="interval-details-heading">{escape(labels["details"])}</h2>
 {candidate_details or f"<p>{escape(labels['empty'])}</p>"}
 {manual_section}
 <div class="notice"><h2>{escape(labels["warnings"])}</h2><ul>{warnings}</ul></div>
@@ -1623,7 +1586,7 @@ def fluid_hypothesis_basis(
             {
                 AppLanguage.RU: (
                     "Конкретный нефтяной подтип автоматически не назначен: "
-                    "нужно устойчивое обогащение C2–C5 относительно фона и согласие Haworth/Pixler."
+                    "для этого нужны устойчивое обогащение C2–C5 относительно фона и согласие с профилем Пикслера."
                 ),
                 AppLanguage.KK: (
                     "Нақты мұнай қосалқы түрі автоматты түрде тағайындалмады: "

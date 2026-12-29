@@ -17,9 +17,9 @@ _RU_CURVE_LABELS: dict[str, str] = {
     "TOTAL_GAS_NORM": "Нормализованный общий газ",
     "NORM_TG": "Нормализованный общий газ",
     "TGNORM": "Нормализованный общий газ",
-    "WH": "Влажность Haworth",
-    "BH": "Баланс Haworth",
-    "CH": "Характер Haworth",
+    "WH": "Доля C2–C5 в сумме C1–C5",
+    "BH": "Баланс лёгких и тяжёлых компонентов",
+    "CH": "Отношение (C4 + C5) / C3",
     "C1_C2": "Отношение C1/C2",
     "C1_C3": "Отношение C1/C3",
     "C1_C4": "Отношение C1/C4",
@@ -42,9 +42,9 @@ _EN_CURVE_LABELS: dict[str, str] = {
     "TOTAL_GAS_NORM": "Normalized total gas",
     "NORM_TG": "Normalized total gas",
     "TGNORM": "Normalized total gas",
-    "WH": "Haworth wetness",
-    "BH": "Haworth balance",
-    "CH": "Haworth character",
+    "WH": "C2–C5 share of C1–C5",
+    "BH": "Light to heavy component ratio",
+    "CH": "(C4 + C5) / C3 ratio",
     "C1_C2": "C1/C2 ratio",
     "C1_C3": "C1/C3 ratio",
     "C1_C4": "C1/C4 ratio",
@@ -107,7 +107,7 @@ def curve_display_name(
         if language is AppLanguage.RU
         else _EN_CURVE_LABELS
         if language is AppLanguage.EN
-        else {}
+        else {"WH": "C1–C5 құрамындағы C2–C5 үлесі", "BH": "Жеңіл және ауыр компоненттер қатынасы", "CH": "(C4 + C5) / C3 қатынасы"}
     )
     for candidate in candidates:
         label = labels.get(candidate.upper())
@@ -174,7 +174,10 @@ def curve_legend_text(
         language,
         canonical_hint=canonical_hint,
     )
-    unit = f" [{curve.metadata.unit}]" if curve.metadata.unit else ""
+    units = curve.metadata.unit
+    if language is AppLanguage.RU:
+        units = {"normalized gas units": "норм. ед.", "m/h": "м/ч", "mm": "мм"}.get(units or "", units)
+    unit = f" [{units}]" if units else ""
     return f"{label}{unit}  p5={low:.4g}; p95={high:.4g}"
 
 

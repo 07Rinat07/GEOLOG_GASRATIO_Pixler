@@ -246,9 +246,9 @@ def test_point_cards_explain_missing_and_exact_measurements(
 
 
 @pytest.mark.parametrize(("language", "names"), (
-    ("ru", ("Круг", "Квадрат", "Ромб", "Треугольник", "Крест")),
-    ("kk", ("Шеңбер", "Шаршы", "Ромб", "Үшбұрыш", "Айқыш")),
-    ("en", ("Circle", "Square", "Diamond", "Triangle", "Cross")),
+    ("ru", ("Круг", "Квадрат", "Ромб", "Треугольник", "Керн", "Крест")),
+    ("kk", ("Шеңбер", "Шаршы", "Ромб", "Үшбұрыш", "Керн", "Айқыш")),
+    ("en", ("Circle", "Square", "Diamond", "Triangle", "Core", "Cross")),
 ))
 def test_textless_author_symbols_retain_visible_identity_in_final_pdf(qapp, tmp_path, language, names):
     from geoworkbench.domain.depth_interval import DepthInterval

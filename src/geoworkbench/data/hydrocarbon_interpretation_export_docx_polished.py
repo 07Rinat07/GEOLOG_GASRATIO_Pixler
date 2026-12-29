@@ -11,6 +11,7 @@ from xml.etree import ElementTree as ET
 
 from defusedxml.ElementTree import fromstring
 
+from geoworkbench.services.parameter_labels import localized_curve_reference
 from geoworkbench.data.hydrocarbon_interpretation_export import (
     export_hydrocarbon_interpretation_docx,
     _PORTRAIT_TABLE_WIDTH_TWIPS,
@@ -294,8 +295,7 @@ def _cover_elements(
         ),
         _details_table(
             document_control.context + (
-                (labels.primary_gas_curve, report.primary_mnemonic or "—"),
-                (labels.robust_z_threshold, f"{report.threshold:.2f}"),
+                (labels.primary_gas_curve, localized_curve_reference(report.primary_mnemonic, language=language) if report.primary_mnemonic else "—"),
             )
         ),
         _paragraph("", before=80, after=80, size=4),

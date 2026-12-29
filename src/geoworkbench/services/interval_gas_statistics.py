@@ -442,12 +442,13 @@ def enhanced_fluid_hypothesis_basis(
     candidate: HydrocarbonCandidateInterval,
     statistics: CandidateIntervalGasStatistics,
     language: AppLanguage = AppLanguage.RU,
+    *, include_statistics: bool = True,
 ) -> str:
     labels = _labels(language)
     cleaned = base_text.strip()
     if candidate.interval_wetness is not None and abs(candidate.interval_wetness) <= _EPS:
         cleaned = f"{labels['interval_zero']} {cleaned}".strip()
-    summary = interval_gas_summary(statistics, language)
+    summary = interval_gas_summary(statistics, language) if include_statistics else ""
     return " ".join(part for part in (summary, cleaned) if part)
 
 
@@ -473,6 +474,29 @@ def interval_gas_summary(
     if statistics.dexp is not None and statistics.dexp.has_values:
         parts.append(_stat_triplet(statistics.dexp, labels, language))
     return ". ".join(parts) + ("." if parts else "")
+
+
+def interval_measurement_rows(
+    stats: CandidateIntervalGasStatistics, language: AppLanguage,
+) -> tuple[tuple[str, ...], tuple[tuple[str, ...], ...]]:
+    """Use one unit per channel. Collapse constant columns only on exact equality."""
+    labels = _labels(language)
+    name, unit, constant = {
+        AppLanguage.RU: ("Компонент газа", "Ед. изм.", "Значение (мин = макс)"),
+        AppLanguage.KK: ("Газ компоненті", "Өлшем бірлігі", "Мәні (мин = макс)"),
+        AppLanguage.EN: ("Gas component", "Unit", "Value (min = max)"),
+    }[language]
+    items: list[tuple[str, IntervalCurveStatistics]] = []
+    for component in sorted(stats.components, key=lambda c: _component_sort_key(_component_name(c.mnemonic))):
+        items.append((_display_parameter_name(_component_name(component.mnemonic), language), component))
+    fixed = all(item.minimum == item.maximum for _, item in items)
+    columns = (constant,) if fixed else tuple(labels[k].capitalize() for k in ("minimum", "mean", "maximum"))
+    rows = []
+    for title, item in items:
+        values = (item.minimum,) if fixed else (item.minimum, item.mean, item.maximum)
+        display_unit = item.unit or "—"
+        rows.append((title, display_unit, *(_number(value) for value in values)))
+    return (name, unit, *columns), tuple(rows)
 
 
 def absolute_gas_components_summary(
@@ -605,11 +629,16 @@ def _curve_summary(
     labels: dict[str, str],
     language: AppLanguage,
 ) -> str:
-    unit = f" [{item.unit}]" if item.unit else ""
+    units = "норм. ед." if language is AppLanguage.RU and item.unit == "normalized gas units" else item.unit
+    unit = f" [{units}]" if units else ""
     name = _display_parameter_name(item.mnemonic, language)
+    if label == labels["normalized"]:
+        name = ""
+    else:
+        name = " " + name
     if not item.has_values:
-        return f"{label} {name}{unit}: {labels['no_data']}"
-    return f"{label} {name}{unit}: {_statistics_text(item, labels)}"
+        return f"{label}{name}{unit}: {labels['no_data']}"
+    return f"{label}{name}{unit}: {_statistics_text(item, labels)}"
 
 
 def _curve_html(

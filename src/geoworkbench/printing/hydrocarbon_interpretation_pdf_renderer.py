@@ -3,7 +3,7 @@ from __future__ import annotations
 from geoworkbench.printing.hydrocarbon_interpretation_curve_selection import chart_panel_render_options
 
 from geoworkbench.printing.gas_ratio_reference import (
-    has_ratio_reference_summary, paint_ratio_reference_summary,
+    interval_ratio_dataset, has_ratio_reference_summary, paint_ratio_reference_summary,
     RATIO_REFERENCE_WIDTH, RATIO_REFERENCE_HEIGHT,
 )
 from geoworkbench.printing.ratio_phase_summary import ratio_phase_summary_html
@@ -234,9 +234,10 @@ def render_hydrocarbon_interpretation_report(
             )
 
             reference_dataset = scope_dataset(dataset, report.analysis_depth_interval or depth_range)
+            reference_dataset = interval_ratio_dataset(reference_dataset, report.candidates)
             if has_ratio_reference_summary(reference_dataset):
                 canvas.new_page()
-                phase_html = ratio_phase_summary_html(report, language)
+                phase_html = ratio_phase_summary_html(report, language, include_rows=False)
                 phase_height = measure_report_html_height(
                     phase_html, canvas.content_rect.width(), visual=canvas.visual,
                 )

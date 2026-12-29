@@ -145,13 +145,6 @@ _REPORT_TERMINOLOGY_REPLACEMENTS: dict[
     ),
 }
 
-_PROSPECTIVE_INTERVAL_HEADINGS = {
-    AppLanguage.RU: "Перспективные интервалы УВ-проявлений",
-    AppLanguage.KK: "Көмірсутек көріністерінің перспективалы аралықтары",
-    AppLanguage.EN: "Prospective hydrocarbon-show intervals",
-}
-
-
 def set_normalized_gas_report_mode(
     session: ProjectSession,
     mode: NormalizedGasCalculationMode | str,
@@ -395,20 +388,6 @@ def hydrocarbon_interpretation_html(
     for old, new in _REPORT_TERMINOLOGY_REPLACEMENTS[language]:
         html = html.replace(old, new)
 
-    heading = _PROSPECTIVE_INTERVAL_HEADINGS[language]
-    html = html.replace(
-        f"<h2>{heading}</h2>",
-        f"<h2 class='prospective-intervals-heading'>{heading}</h2>",
-        1,
-    )
-    pagination_css = """
-.prospective-intervals-heading {
-    page-break-before: always;
-    break-before: page;
-    margin-top: 0;
-}
-"""
-    html = html.replace("</style>", pagination_css + "</style>", 1)
     if report.gas_context_events:
         html = html.replace(
             "</body>",

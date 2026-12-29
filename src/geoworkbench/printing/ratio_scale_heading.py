@@ -47,8 +47,9 @@ def paint_ratio_scale_heading(
             selected.append(ticks[len(ticks) // 2])
         for index, (fraction, label) in enumerate(selected):
             width = metrics.horizontalAdvance(label) + 2.0
+            inset = min(2.0, max(0.0, (lane.width() - width) / 2.0))
             left = min(max(lane.left() + fraction * lane.width() - width / 2.0,
-                           lane.left()), lane.right() - width)
+                           lane.left() + inset), lane.right() - width - inset)
             rectangle = QRectF(left, lane.top() - 2.0 * row_height - 2.0, width, row_height)
             if any(rectangle.adjusted(-1.0, 0.0, 1.0, 0.0).intersects(other) for other in rectangles):
                 if index != 1:

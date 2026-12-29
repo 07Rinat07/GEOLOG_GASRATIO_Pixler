@@ -165,6 +165,17 @@ def _render_table(
         _render_atomic_html(canvas, style, heading + table_html, table=True)
         return
 
+    if "interval-measurements" in parts.opening:
+        # Keep the interpretation and its component readings on one page whenever possible.
+        document, height = _html_document(
+            style, heading + _table_html(parts, parts.rows), canvas.content_rect.width(),
+            visual=canvas.visual, table=True,
+        )
+        if height <= canvas.content_rect.height():
+            if height > canvas.remaining_height and canvas.has_content:
+                canvas.new_page()
+            _draw_document(canvas, document, height)
+            return
     row_index = 0
     first_chunk = True
     while row_index < len(parts.rows):
@@ -450,7 +461,7 @@ html, body {{ background: {palette.page}; color: {palette.text}; }}
 body {{ margin: 0; font-size: {typography.body_pt:g}pt; }}
 h1 {{ margin: 0 0 8px 0; font-size: {typography.title_pt:g}pt; }}
 h2 {{ margin: 8px 0 5px 0; font-size: {typography.section_pt:g}pt; page-break-before: auto; break-before: auto; }}
-.prospective-intervals-heading {{ page-break-before: auto; break-before: auto; }}
+.interval-details-heading {{ page-break-before: auto; break-before: auto; }}
 .candidate-detail {{ page-break-inside: avoid; break-inside: avoid; }}
 """
     if table:

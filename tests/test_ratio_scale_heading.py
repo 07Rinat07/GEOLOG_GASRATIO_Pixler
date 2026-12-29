@@ -99,7 +99,9 @@ def test_production_ratio_heading_is_readable_once_per_lane_and_above_traces(
     with fitz.open(output) as document:
         for page in document:
             spans = _spans(page)
-            identifiers = [span for span in spans if span['text'] == 'Wh / Bh']
+            identifiers = [span for span in spans if span['text'] == 'Wh, %']
+            balance = [span for span in spans if span['text'] == 'Bh']
+            assert len(balance) == 1 and identifiers[0]['bbox'][2] < balance[0]['bbox'][0]
             assert len(identifiers) == 1
             assert identifiers[0]['size'] == pytest.approx(7.0, abs=0.08)
             reference = ratio_reference_color(dataset.curves['WH']).getRgbF()[:3]
@@ -107,9 +109,9 @@ def test_production_ratio_heading_is_readable_once_per_lane_and_above_traces(
                       all(abs(a-b) < 0.002 for a,b in zip(draw['color'], reference, strict=True))]
             assert traces
             trace_top = min(draw['rect'].y0 for draw in traces)
-            labels = [span for span in spans if span['text'] in ('0.1', '100') and
+            labels = [span for span in spans if span['text'] in ('1', '10') and
                       identifiers[0]['bbox'][3] < span['bbox'][1] < trace_top]
-            assert {span['text'] for span in labels} == {'0.1', '100'}
+            assert {span['text'] for span in labels} == {'1', '10'}
             assert all(span['size'] == pytest.approx(7.0, abs=0.08) and span['bbox'][3] < trace_top
                        for span in labels)
     assert np.array_equal(dataset.depth, before.depth)

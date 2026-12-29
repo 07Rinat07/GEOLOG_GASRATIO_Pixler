@@ -27,6 +27,7 @@ AUTHOR_SYMBOLS = (
     AuthorSymbolSpec(AuthorSymbolId.SQUARE, ("Квадрат", "Шаршы", "Square")),
     AuthorSymbolSpec(AuthorSymbolId.DIAMOND, ("Ромб", "Ромб", "Diamond")),
     AuthorSymbolSpec(AuthorSymbolId.TRIANGLE, ("Треугольник", "Үшбұрыш", "Triangle")),
+    AuthorSymbolSpec(AuthorSymbolId.CORE, ("Керн", "Керн", "Core")),
     AuthorSymbolSpec(AuthorSymbolId.CROSS, ("Крест", "Айқыш", "Cross")),
 )
 
@@ -75,6 +76,13 @@ def paint_author_symbol(
                     ]
                 )
             )
+        elif symbol is AuthorSymbolId.CORE:
+            w, h = box.width(), box.height()
+            body = box.adjusted(0, h * 0.12, 0, 0)
+            painter.drawRoundedRect(body, w * 0.15, h * 0.12)
+            painter.drawEllipse(QRectF(body.left(), box.top(), body.width(), h * 0.24))
+            painter.drawLine(QPointF(body.left(), box.top() + h * 0.69),
+                             QPointF(body.right(), box.top() + h * 0.46))
         elif symbol is AuthorSymbolId.TRIANGLE:
             painter.drawPolygon(
                 QPolygonF(

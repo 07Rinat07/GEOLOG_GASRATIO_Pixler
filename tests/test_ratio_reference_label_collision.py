@@ -30,7 +30,7 @@ def test_ratio_labels_use_disjoint_reserved_rectangles(qapp, monkeypatch, langua
 
     monkeypatch.setattr(reference, "_text", capture)
     assert reference.ratio_reference_summary_uri(dataset, language)
-    axes = [rect for label, rect in captured if label in ("Balance (Bh)", "Character (Ch)")]
+    axes = [rect for label, rect in captured if label in ("Bh = (C1 + C2) / (C3 + C4 + C5)", "Ch = (C4 + C5) / C3")]
     depths = [rect for label, rect in captured if "–" in label and label.endswith(" m")]
     heading = next(rect for label, rect in captured if label.startswith("Pixler ·"))
     zeros_x = [rect for label, rect in captured if label == "0"]
@@ -72,7 +72,7 @@ def test_ratio_pdf_real_text_spans_have_no_axis_key_overlap(qapp, tmp_path, lang
         ]
     def box(span):
         return fitz.Rect(span["bbox"])
-    axis_names = [box(s) for s in spans if s["text"] in ("Balance (Bh)", "Character (Ch)")]
+    axis_names = [box(s) for s in spans if s["text"] in ("Bh = (C1 + C2) / (C3 + C4 + C5)", "Ch = (C4 + C5) / C3")]
     depth_names = [box(s) for s in spans if "–" in s["text"] and s["text"].endswith(" m")]
     pixler = next(box(s) for s in spans if s["text"].startswith("Pixler ·"))
     xzero = [box(s) for s in spans if s["text"] == "0"]

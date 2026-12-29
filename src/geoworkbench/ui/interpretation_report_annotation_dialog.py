@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import numpy as np
+from geoworkbench.domain.models import IndexType
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
@@ -151,6 +153,11 @@ class InterpretationReportAnnotationDialog(QDialog):
         self.batch_remove_button.setObjectName("report-annotation-delete-group")
         self.batch_remove_button.clicked.connect(self._remove_group)
         root.addWidget(self.batch_remove_button)
+        self.core_button = QPushButton(self._text(
+            "Добавить керн из интервалов…", "Аралықтардан керн қосу…", "Add core from intervals…",
+        ))
+        self.core_button.clicked.connect(self._add_core)
+        root.addWidget(self.core_button)
 
         print_actions = QHBoxLayout()
         self.print_all_button = QPushButton(self._text(
@@ -335,6 +342,71 @@ class InterpretationReportAnnotationDialog(QDialog):
                 else None
             ),
         )
+
+    def _core_intervals(self) -> list[tuple[float, float]]:
+        session = self.controller.session
+        well, dataset = session.current_well, session.current_dataset
+        if well is None or dataset is None or dataset.active_index.index_type is not IndexType.MD:
+            return []
+        if (dataset.active_index.unit or "").strip().casefold() not in {"m", "м"}:
+            return []
+        depth = dataset.depth[np.isfinite(dataset.depth)]
+        if not depth.size:
+            return []
+        low, high = depth.min(), depth.max()
+        existing = {(a.top_depth, a.bottom_depth) for a in self.controller.available()
+                    if a.symbol_id == "core"}
+        types = {"core", "coring", "core_sampling", "core sampling", "керн", "отбор керна", "керн алу"}
+        return sorted({
+            (item.top_depth, item.bottom_depth)
+            for interpretation in well.interpretations.values()
+            for item in interpretation.intervals
+            if (item.interval_type.strip().casefold() in types or item.label.strip().casefold() in types)
+            and low <= item.top_depth < item.bottom_depth <= high
+            and (item.top_depth, item.bottom_depth) not in existing
+        })
+
+    def _add_core(self) -> None:
+        intervals = self._core_intervals()
+        title = self.core_button.text()
+        if not intervals:
+            QMessageBox.information(self, title, self._text(
+                "Нет новых интервалов отбора керна в пределах шкалы MD в метрах.",
+                "MD шкаласында метрмен жаңа керн аралықтары жоқ.",
+                "No new core intervals on the measured depth axis in metres.",
+            ))
+            return
+        confirm = QMessageBox(self)
+        confirm.setWindowTitle(title)
+        confirm.setText(self._text(
+            "Проверьте глубины по стволу (MD, м). Добавить отметки керна?",
+            "MD тереңдігін тексеріңіз (м). Керн белгілерін қосу керек пе?",
+            "Verify measured depths (MD, m). Add core symbols?",
+        ))
+        listing = "\n".join(f"{a} – {b}" for a, b in intervals)
+        if len(intervals) <= 10:
+            confirm.setInformativeText(listing)
+        else:
+            confirm.setDetailedText(listing)
+            confirm.setInformativeText(f"MD × {len(intervals)}")
+        confirm.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        confirm.setDefaultButton(QMessageBox.StandardButton.No)
+        if confirm.exec() != QMessageBox.StandardButton.Yes:
+            return
+        checkpoint = self.controller.checkpoint()
+        try:
+            for top, bottom in intervals:
+                record = self.controller.add(
+                    kind=ReportAnnotationKind.SYMBOL, symbol_id="core",
+                    anchor=ReportAnnotationAnchor.INTERVAL, top_depth=top, bottom_depth=bottom,
+                    x_fraction=0.08, text=self._text("Керн", "Керн", "Core"),
+                    text_i18n={"ru": "Керн", "kk": "Керн", "en": "Core"},
+                )
+        except (RuntimeError, TypeError, ValueError) as exc:
+            self.controller.restore(checkpoint)
+            self._show_error(exc)
+            return
+        self._changed(record.annotation_id)
 
     def _add(self) -> None:
         values = self._values()

@@ -33,6 +33,7 @@ def _settings() -> ReportChartPanelSettings:
         order=(ReportChartPanel.DRILLING, ReportChartPanel.RATIOS,
                ReportChartPanel.TOTAL, ReportChartPanel.OPUS),
         hidden=(ReportChartPanel.RATIOS,),
+        ratio_scale="wide",
     )
 
 
@@ -155,6 +156,9 @@ def test_dialog_restores_reorders_and_preserves_hidden_positions(qapp, language)
     selected = dialog.selected_composition()
     assert selected.chart_panels.order[:2] == (ReportChartPanel.RATIOS, ReportChartPanel.DRILLING)
     assert selected.chart_panels.hidden == (ReportChartPanel.RATIOS,)
+    assert dialog.ratio_scale.currentData() == "wide"
+    dialog.ratio_scale.setCurrentIndex(dialog.ratio_scale.findData("reference"))
+    assert dialog.selected_composition().chart_panels.ratio_scale == "reference"
     item = dialog.chart_panel_list.item(0)
     item.setCheckState(Qt.CheckState.Checked)
     assert dialog.selected_composition().chart_panels.hidden == ()

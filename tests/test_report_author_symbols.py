@@ -39,6 +39,8 @@ def test_author_symbols_are_distinct_vector_shapes_and_preserve_painter(qapp, sy
         assert (30, 10) in dark and (10, 30) in dark and (10, 10) not in dark
     elif symbol is AuthorSymbolId.TRIANGLE:
         assert (30, 10) in dark and (30, 49) in dark and (10, 10) not in dark
+    elif symbol is AuthorSymbolId.CORE:
+        assert (30, 10) in dark and (30, 19) in dark and (10, 10) not in dark
     else:
         assert (30, 30) in dark and (30, 10) not in dark
 
@@ -97,3 +99,29 @@ def test_author_symbol_intersects_caller_clip_and_restores_it(qapp):
         painter.end()
     assert image.pixelColor(20, 20).value() < 128
     assert image.pixelColor(40, 40) == QColor("white")
+
+
+def test_core_import_is_explicit_idempotent_and_cancellable(qapp, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    from tools.capture_interpretation_report import _session
+    from geoworkbench.project.interpretation_controller import InterpretationController
+    from geoworkbench.ui.interpretation_report_annotation_dialog import InterpretationReportAnnotationDialog
+
+    session = _session()
+    controller = InterpretationController(session)
+    controller.add_interpretation("Геолог")
+    controller.add_interval(1005., 1010., "core", "Керн")
+    controller.add_interval(1012., 1014., "other", "Керн не отобран")
+    dialog = InterpretationReportAnnotationDialog(session)
+    try:
+        assert dialog._core_intervals() == [(1005., 1010.)]
+        monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Yes)
+        dialog._add_core()
+        record, = dialog.controller.available()
+        assert record.symbol_id == "core" and record.print_enabled
+        assert (record.top_depth, record.bottom_depth) == (1005., 1010.)
+        assert not dialog._core_intervals()
+        dialog.reject()
+        assert not dialog.controller.available()
+    finally:
+        dialog.deleteLater()

@@ -49,7 +49,7 @@ def test_all_standard_method_explanations_have_kazakh_presentations(language):
             assert rendered_calculation != calculation
             assert any(letter in rendered_name for letter in "әғқңөұүі")
         else:
-            assert rendered_name == name
+            assert rendered_name == ("Gas ratios Wh, Bh and Ch" if name == "Haworth wetness/balance/character" else name)
             assert rendered_calculation == calculation
 
 

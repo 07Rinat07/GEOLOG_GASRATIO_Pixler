@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from geoworkbench.printing.gas_ratio_reference import ratio_reference_color
 from geoworkbench.printing.interpretation_curve_strokes import curve_line_pen_style
 from geoworkbench.printing.hydrocarbon_interpretation_curve_selection import chart_panel_render_options
 
@@ -87,8 +88,6 @@ _PANEL_METHOD_MARKERS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "ROP",
             "BIT",
             "BS",
-            "FLOW_IN",
-            "FLOW_OUT",
         ),
     ),
 )
@@ -396,7 +395,7 @@ def _draw_panel(
         painter.drawText(
             QRectF(label_left, rect.top() - 19.0, 28.0, 12.0),
             Qt.AlignmentFlag.AlignCenter,
-            str(index * 25),
+            f"{index * 25}%",
         )
 
     _draw_candidate_bands(
@@ -722,6 +721,7 @@ def _draw_legend(
     language: AppLanguage,
     display_hints: dict[str, str] | None = None,
     point_series: bool | None = None,
+    ratio_lanes: bool = False,
 ) -> None:
     palette = modern_oilfield_report_profile().palette
     gap = 8.0
@@ -737,7 +737,7 @@ def _draw_legend(
     try:
         for row in layout.rows:
             curve = curves[row.curve_index]
-            color = QColor(_COLORS[row.curve_index % len(_COLORS)])
+            color = ratio_reference_color(curve) if ratio_lanes else QColor(_COLORS[row.curve_index % len(_COLORS)])
             font = point_coordinate_font(modern_oilfield_report_profile().typography.caption_pt,
                                          text=row.text, paint_device=painter.device())
             y = column.top() + row.top
@@ -746,7 +746,7 @@ def _draw_legend(
                 (curve.metadata.original_mnemonic, curve.metadata.canonical_mnemonic))
             painter.setPen(QPen(color, 0.8 if draw_as_points else 1.1,
                                 Qt.PenStyle.SolidLine if draw_as_points
-                                else curve_line_pen_style(row.curve_index)))
+                                else Qt.PenStyle.DashLine if ratio_lanes else curve_line_pen_style(row.curve_index)))
             if draw_as_points:
                 painter.setBrush(color)
                 for offset in (2.5, 8.5, 14.5):
@@ -911,7 +911,7 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             "no_data": "Нет измерений на этом интервале",
             "total": "Общий и нормализованный газ",
             "opus": "Показатели ОПУС",
-            "ratios": "Haworth и Pixler",
+            "ratios": "Газовые отношения",
             "drilling": "Буровой контекст и DEXP",
             "note": "",
         },
@@ -925,7 +925,7 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             "no_data": "Бұл аралықта өлшемдер жоқ",
             "total": "Жалпы және нормаланған газ",
             "opus": "ОПУС көрсеткіштері",
-            "ratios": "Haworth және Pixler",
+            "ratios": "Газ қатынастары",
             "drilling": "Бұрғылау контексті және DEXP",
             "note": "",
         },
@@ -939,7 +939,7 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             "no_data": "No measurements in this interval",
             "total": "Total and normalized gas",
             "opus": "OPUS indicators",
-            "ratios": "Haworth and Pixler",
+            "ratios": "Gas ratios",
             "drilling": "Drilling context and DEXP",
             "note": "",
         },
