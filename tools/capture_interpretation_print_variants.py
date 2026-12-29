@@ -198,9 +198,9 @@ def _verify_portrait_report(
                     f"{page_index + 1}: left={left_labels}, right={right_labels}"
                 )
             for marker in (
-                "Общий и нормализованный газ",
+                "Газосодержание",
                 "Газовые отношения",
-                "Буровой контекст и DEXP",
+                "Параметры бурения",
             ):
                 if "".join(marker.split()) not in normalized_text:
                     raise RuntimeError(

@@ -35,6 +35,7 @@ from geoworkbench.printing.geology_track_rendering import (
 )
 from geoworkbench.printing.hydrocarbon_interpretation_curve_labels import (
     curve_legend_text,
+    column_label,
     report_curve_label_hints,
 )
 from geoworkbench.printing.hydrocarbon_interpretation_geology import (
@@ -376,7 +377,7 @@ def render_hydrocarbon_interpretation_chart(
     panel_right = float(canvas_width) - outer_margin - depth_width - axis_gap
     panel_width = (panel_right - panel_left - panel_gap * (len(panels) - 1)) / len(panels)
     minimum_header = 88.0 if presentation_layout else 62.0
-    heading_padding = 54.0 if presentation_layout else 30.0
+    heading_padding = 58.0 if presentation_layout else 34.0
     header_height = max(minimum_header, heading_padding + max(
         track_heading_height(_labels(language)[name], panel_width,
                              modern_oilfield_report_profile().typography.section_pt, legend_device)
@@ -689,7 +690,7 @@ def _draw_depth_axis(
                 tick_height,
             )
             alignment = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        if presentation_layout and major in (0, 10):
+        if major in (0, 10):
             # Keep the first and last depth labels clear of the frame stroke.
             painter.fillRect(text_rect, QColor(visual.palette.table_alt))
         _paint_preview_text(painter, text_rect, f"{depth_value:.1f}",
@@ -709,10 +710,6 @@ def _draw_depth_axis(
                 painter.drawLine(
                     QLineF(rect.left(), minor_y, rect.left() + 6.0, minor_y)
                 )
-
-    if not presentation_layout:
-        painter.setPen(QPen(QColor(visual.palette.border_strong), 2.4))
-        painter.drawRect(rect)
 
 
 def _draw_geology_preview_tracks(
@@ -823,21 +820,6 @@ def _draw_panel(
                 QLineF(rect.left(), minor_y, rect.right(), minor_y)
             )
 
-    for tick in range(5):
-        x = rect.left() + tick / 4.0 * rect.width()
-        painter.setPen(QPen(QColor(visual.palette.border), 0.9))
-        painter.drawLine(QLineF(x, rect.top(), x, rect.bottom()))
-        _paint_preview_text(
-            painter,
-            QRectF(x - 22.0, rect.top() - (34.0 if presentation_layout else 24.0),
-                   44.0, 28.0 if presentation_layout else 18.0),
-            # Relative plotting coordinates, not measured gas concentration.
-            # Keep compact numeric ticks and explain the scale in the footer.
-            str(tick * 25),
-            visual.typography.caption_pt, visual.palette.text_muted,
-            Qt.AlignmentFlag.AlignCenter,
-        )
-
     for candidate in candidates:
         top = _depth_y(
             candidate.top_depth,
@@ -868,24 +850,50 @@ def _draw_panel(
 
     _paint_preview_text(
         painter,
-        QRectF(rect.left(), rect.top() - header_height + 4.0,
-               rect.width(), header_height - (40.0 if presentation_layout else 30.0)),
+        QRectF(rect.left(), rect.top() - header_height + 2.0, rect.width(),
+               max(16.0, header_height - (58.0 if presentation_layout else 34.0))),
         labels[panel_name], visual.typography.section_pt, visual.palette.text,
         Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap
         | (Qt.TextFlag(0) if presentation_layout else Qt.TextFlag.TextWrapAnywhere),
         bold=True,
     )
+    columns = ratio_columns(painter, rect, len(curves), gap=16.0, paper=QColor(visual.palette.page))
+    height = 56.0 if presentation_layout else 33.0
+    for index, (curve, lane) in enumerate(zip(curves, columns, strict=True)):
+        paint_ratio_column_header(painter, lane, height, QColor(_COLORS[index % len(_COLORS)]))
+        _paint_preview_text(
+            painter, QRectF(lane.left(), lane.top() - height + 2, lane.width(), height * 0.45),
+            column_label(curve, language, display_hints), visual.typography.table_pt, visual.palette.text,
+            Qt.AlignmentFlag.AlignCenter,
+        )
+        for tick in range(5):
+            x = lane.left() + tick / 4.0 * lane.width()
+            painter.setPen(QPen(QColor(visual.palette.border), 0.9))
+            painter.drawLine(QLineF(x, lane.top(), x, lane.bottom()))
+            if lane.width() < 130 and tick % 2:
+                continue
+            width = min(44.0, lane.width() / (3 if lane.width() < 130 else 5))
+            left = max(lane.left(), min(x - width / 2, lane.right() - width))
+            _paint_preview_text(
+                painter, QRectF(left, lane.top() - height * 0.49, width, height * 0.40),
+                str(tick * 25), visual.typography.caption_pt, visual.palette.text_muted,
+                Qt.AlignmentFlag.AlignCenter,
+            )
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QColor(visual.palette.text_secondary), 1.5))
+        painter.drawRect(lane)
+        painter.drawRect(QRectF(lane.left(), lane.top() - height, lane.width(), height))
 
     depth_indices = np.flatnonzero(finite_depth)
     depth_indices = depth_indices[np.argsort(depth[depth_indices], kind="stable")]
     segments = continuous_depth_segments(depth, depth_indices, limit=1_800)
-    curve_rect = rect.adjusted(7.0, 1.0, -7.0, -1.0)
     painter.save()
     painter.setClipRect(rect.adjusted(1.0, 1.0, -1.0, -1.0))
     point_series = False
     minimum_samples = 1 if point_series else 2
     legend_rows: list[tuple[QColor, str, bool, Qt.PenStyle]] = []
     for curve_index, curve in enumerate(curves):
+        curve_rect = columns[curve_index].adjusted(7.0, 1.0, -7.0, -1.0)
         values = np.asarray(curve.values, dtype=np.float64)
         usable = finite_depth & np.isfinite(values)
         if np.count_nonzero(usable) < minimum_samples:
@@ -1048,10 +1056,6 @@ def _draw_panel(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
             | (Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere if presentation_layout else Qt.TextFlag(0)),
         )
-
-    painter.setPen(QPen(QColor(visual.palette.border_strong), 2.6))
-    painter.drawRect(rect)
-
 
 
 def _draw_ratio_preview_tracks(
@@ -1412,10 +1416,10 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             "title": "Графики интерпретационных кривых по глубине",
             "note": "",
             "depth": "Глубина",
-            "total": "Общий и нормализованный газ",
+            "total": "Газосодержание",
             "opus": "Показатели ОПУС",
             "ratios": "Газовые отношения",
-            "drilling": "Буровой контекст и DEXP",
+            "drilling": "Параметры бурения",
             "footer": (
                 "Для обычных дорожек условная шкала 0–100 соответствует p5–p95 каждой кривой. "
                 "Исходные единицы и границы указаны в легенде. "
@@ -1427,10 +1431,10 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             "title": "Тереңдік бойынша интерпретациялық қисықтар графиктері",
             "note": "",
             "depth": "Тереңдік",
-            "total": "Жалпы және нормаланған газ",
+            "total": "Газ мөлшері",
             "opus": "ОПУС көрсеткіштері",
             "ratios": "Газ қатынастары",
-            "drilling": "Бұрғылау контексті және DEXP",
+            "drilling": "Бұрғылау параметрлері",
             "footer": (
                 "Қалыпты жолдардың 0–100 шартты шкаласы әр қисықтың p5–p95 ауқымына сәйкес; "
                 "бастапқы бірліктер мен шектер легендада. "
@@ -1445,10 +1449,10 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             "title": "Depth plots of interpretation curves",
             "note": "",
             "depth": "Depth",
-            "total": "Total and normalized gas",
+            "total": "Gas content",
             "opus": "OPUS indicators",
             "ratios": "Gas ratios",
-            "drilling": "Drilling context and DEXP",
+            "drilling": "Drilling parameters",
             "footer": (
                 "Ordinary tracks use a relative 0–100 scale for each curve’s p5–p95 range; "
                 "original units and limits appear in the legend. "

@@ -574,6 +574,7 @@ def _draw_curves(
     ranges: dict[str, tuple[float, float]],
     *,
     point_series: bool | None = None,
+    columns: tuple[QRectF, ...] | None = None,
 ) -> None:
     depth = np.asarray(dataset.depth, dtype=np.float64)
     indices = np.flatnonzero(
@@ -593,8 +594,9 @@ def _draw_curves(
 
     painter.save()
     painter.setClipRect(rect.adjusted(0.8, 0.8, -0.8, -0.8))
-    curve_rect = rect.adjusted(3.0, 0.0, -3.0, 0.0)
     for curve_index, curve in enumerate(curves):
+        lane = columns[curve_index] if columns else rect
+        curve_rect = lane.adjusted(3.0, 0.0, -3.0, 0.0)
         values = np.asarray(curve.values, dtype=np.float64)
         value_range = ranges.get(curve.metadata.curve_id)
         if values.shape != depth.shape or value_range is None:
@@ -919,10 +921,10 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             ),
             "depth": "Глубина",
             "no_data": "Нет измерений на этом интервале",
-            "total": "Общий и нормализованный газ",
+            "total": "Газосодержание",
             "opus": "Показатели ОПУС",
             "ratios": "Газовые отношения",
-            "drilling": "Буровой контекст и DEXP",
+            "drilling": "Параметры бурения",
             "note": "",
         },
         AppLanguage.KK: {
@@ -933,10 +935,10 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             ),
             "depth": "Тереңдік",
             "no_data": "Бұл аралықта өлшемдер жоқ",
-            "total": "Жалпы және нормаланған газ",
+            "total": "Газ мөлшері",
             "opus": "ОПУС көрсеткіштері",
             "ratios": "Газ қатынастары",
-            "drilling": "Бұрғылау контексті және DEXP",
+            "drilling": "Бұрғылау параметрлері",
             "note": "",
         },
         AppLanguage.EN: {
@@ -947,10 +949,10 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             ),
             "depth": "Depth",
             "no_data": "No measurements in this interval",
-            "total": "Total and normalized gas",
+            "total": "Gas content",
             "opus": "OPUS indicators",
             "ratios": "Gas ratios",
-            "drilling": "Drilling context and DEXP",
+            "drilling": "Drilling parameters",
             "note": "",
         },
     }[language]

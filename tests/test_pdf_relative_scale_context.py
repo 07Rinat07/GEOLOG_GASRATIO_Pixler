@@ -72,3 +72,34 @@ def test_pdf_relative_axis_context_is_printed_inside_its_track(
                     assert "p5=" in page.get_text() and "p95=" in page.get_text()
     for key, curve in dataset.curves.items():
         np.testing.assert_array_equal(curve.values, before.curves[key].values)
+
+
+@pytest.mark.parametrize("landscape", (False, True))
+def test_adjacent_groups_share_one_baseline_and_each_channel_has_a_frame(qapp, tmp_path, landscape):
+    from tools.capture_interpretation_report import _session, _add_curve
+    from geoworkbench.services.hydrocarbon_interpretation import build_hydrocarbon_interpretation_report
+    from geoworkbench.printing.hydrocarbon_interpretation_report import export_hydrocarbon_interpretation_pdf
+
+    session = _session(depth_span=40., samples=241)
+    dataset = session.current_dataset
+    _add_curve(dataset, "TG", np.linspace(1., 3., 241), "%", "source:test")
+    target = tmp_path / "columns.pdf"
+    export_hydrocarbon_interpretation_pdf(
+        build_hydrocarbon_interpretation_report(session), target, dataset=dataset, include_chart=True,
+        orientation=QPageLayout.Orientation.Landscape if landscape else QPageLayout.Orientation.Portrait,
+    )
+    with fitz.open(target) as pdf:
+        page = next(p for p in pdf if "Лист графика" in p.get_text())
+        titles = [page.search_for(s)[0] for s in ("Газосодержание", "Газовые отношения", "Параметры бурения")]
+        assert max(t.y0 for t in titles) - min(t.y0 for t in titles) < 0.5
+        frames = [item["rect"] for item in page.get_drawings() if item["type"] == "s"]
+        headers = []
+        for name in ("Общий газ", "Нормализованный", "Wh,", "Bh", "Ch", "D-экспонента", "Скорость", "Диаметр"):
+            label = page.search_for(name)[0]
+            headers.append(min((r for r in frames if r.contains(label)), key=lambda r: r.get_area()))
+        assert all(a.x1 < b.x0 for a, b in zip(headers, headers[1:]))
+        for header in headers:
+            assert header.y0 == pytest.approx(headers[0].y0, abs=0.1)
+            assert header.y1 == pytest.approx(headers[0].y1, abs=0.1)
+            assert any(abs(r.x0-header.x0) < 0.1 and abs(r.x1-header.x1) < 0.1
+                       and abs(r.y0-header.y1) < 0.1 and r.height > 50 for r in frames)
