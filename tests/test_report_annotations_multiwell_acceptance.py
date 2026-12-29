@@ -137,7 +137,8 @@ def test_signed_pdf_export_rejects_other_wells_annotation_but_accepts_own(
     report_b = build_hydrocarbon_interpretation_report(session)
 
     outputs = []
-    def capture_transaction(output, producer, passport, *, overwrite=False):
+    def capture_transaction(output, producer, passport, *, overwrite=False, single_file_only=False):
+        assert single_file_only
         outputs.append((Path(output), passport))
         return SimpleNamespace(primary_path=Path(output))
 

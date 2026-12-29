@@ -606,6 +606,7 @@ def export_masterlog_pdf(
                 ),
                 passport,
                 overwrite=overwrite,
+                single_file_only=True,
             )
         except (FileExistsError, MasterlogRenderError):
             raise

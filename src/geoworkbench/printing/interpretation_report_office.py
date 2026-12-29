@@ -61,6 +61,7 @@ def export_interpretation_report_xlsx(
             ),
             passport,
             overwrite=overwrite,
+            single_file_only=True,
         )
         return result.primary_path
     _ensure_target(destination, overwrite=overwrite)
@@ -98,6 +99,7 @@ def export_interpretation_report_docx(
             ),
             passport,
             overwrite=overwrite,
+            single_file_only=True,
         )
         return result.primary_path
     _ensure_target(destination, overwrite=overwrite)

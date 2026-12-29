@@ -1220,6 +1220,7 @@ def export_interpretation_report_pdf(
                 ),
                 passport,
                 overwrite=overwrite,
+                single_file_only=True,
             )
         except (FileExistsError, InterpretationReportError):
             raise

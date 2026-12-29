@@ -297,7 +297,8 @@ def test_production_pdf_export_builds_interpretation_passport_with_geology(
     session = _session()
     observed = {}
 
-    def capture_transaction(output, producer, passport, *, overwrite=False):
+    def capture_transaction(output, producer, passport, *, overwrite=False, single_file_only=False):
+        assert single_file_only
         observed["output"] = Path(output)
         observed["passport"] = passport
         observed["overwrite"] = overwrite
@@ -413,7 +414,8 @@ def test_pdf_passport_accepts_annotations_bound_to_active_composition(
     )
     observed = []
 
-    def capture_transaction(output, producer, passport, *, overwrite=False):
+    def capture_transaction(output, producer, passport, *, overwrite=False, single_file_only=False):
+        assert single_file_only
         observed.append(passport)
         return SimpleNamespace(primary_path=Path(output))
 

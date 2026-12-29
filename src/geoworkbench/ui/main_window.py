@@ -4730,7 +4730,7 @@ class MainWindow(QMainWindow):
                 )
 
             transaction = execute_report_output_transaction(
-                target, produce, passport, overwrite=overwrite
+                target, produce, passport, overwrite=overwrite, single_file_only=True
             )
             exported = transaction.primary_path
             passport_path = transaction.passport_path
@@ -5442,7 +5442,7 @@ class MainWindow(QMainWindow):
                 raise ValueError(f"Неподдерживаемый формат визуализации: {export_format}")
 
             transaction = execute_report_output_transaction(
-                target, produce, passport, overwrite=overwrite
+                target, produce, passport, overwrite=overwrite, single_file_only=True
             )
             exported = transaction.primary_path
             passport_path = transaction.passport_path
