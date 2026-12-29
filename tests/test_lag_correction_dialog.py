@@ -1,5 +1,6 @@
 import numpy as np
 from PySide6.QtWidgets import QDialogButtonBox, QScrollArea, QTableWidget
+from shiboken6 import delete
 
 from geoworkbench.domain.models import (
     CurveData,
@@ -79,3 +80,4 @@ def test_lag_correction_dialog_fits_work_area_with_sticky_close(qapp) -> None:
         assert dialog.time_selector.count() == 2
     finally:
         dialog.close()
+        delete(dialog)
