@@ -12,7 +12,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 from defusedxml.ElementTree import fromstring
 
 from geoworkbench.printing.interpretation_presentation_pptx_package import (
-    PptxDepthLine, PptxHighlight, PptxSlide, PptxText,
+    PptxDepthLine, PptxHighlight, PptxPicture, PptxSlide, PptxText,
 )
 from geoworkbench.printing.interpretation_presentation_pptx_verify import render_verified_linked_pptx
 
@@ -47,11 +47,48 @@ def _timing(ids: tuple[str, str]) -> bytes:
     return ET.tostring(timing, encoding="utf-8")
 
 
+
+def _visible_card_chart(
+    slide: PptxSlide, marker: PptxHighlight | PptxDepthLine, detail: PptxText, back: PptxText,
+) -> PptxPicture:
+    """Keep the manual experiment limited to unobscured, matching chart cards."""
+    charts = [shape for shape in slide.shapes if isinstance(shape, PptxPicture)]
+    if len(charts) != 1 or charts[0].name != "chart":
+        raise ValueError("Entrance card requires one native chart")
+    chart = charts[0]
+    bounds = chart.rect
+    if slide.shapes.index(chart) >= slide.shapes.index(marker):
+        raise ValueError("Entrance marker must be in front of its chart")
+    if isinstance(marker, PptxHighlight):
+        visible = marker.opacity > 0 and bounds.intersection(marker.rect) == marker.rect
+    else:
+        visible = (bounds.left <= marker.left < marker.right <= bounds.right
+                   and bounds.top < marker.depth_y < bounds.bottom)
+    if not visible:
+        raise ValueError("Entrance marker is not visible within its chart")
+    if (bounds.intersection(detail.rect) is not None or bounds.intersection(back.rect) is not None
+            or detail.rect.intersection(back.rect) is not None):
+        raise ValueError("Entrance card text and return must not obscure the chart or each other")
+    regions = (bounds, detail.rect, back.rect)
+    for shape in slide.shapes:
+        if shape is chart or shape is marker or shape is detail or shape is back:
+            continue
+        if isinstance(shape, PptxDepthLine):
+            overlaps = any(region.left < shape.right and shape.left < region.right
+                           and region.top <= shape.depth_y <= region.bottom for region in regions)
+        else:
+            overlaps = any(region.intersection(shape.rect) is not None for region in regions)
+        if overlaps:
+            raise ValueError("Entrance card contains overlapping additional content")
+    return chart
+
+
 def render_two_card_entrance_prototype(slides: tuple[PptxSlide, ...], png: bytes) -> bytes:
     """Return experimental bytes only, without publishing or issuing a passport."""
     linked = render_verified_linked_pptx(slides, png)
     cards: dict[str, tuple[str, str]] = {}
     selected: set[str] = set()
+    shared_chart: PptxPicture | None = None
     for index, slide in enumerate(slides):
         texts = [s for s in slide.shapes if isinstance(s, PptxText) and s.name == "card-text"]
         if not texts:
@@ -64,6 +101,10 @@ def render_two_card_entrance_prototype(slides: tuple[PptxSlide, ...], png: bytes
                 or not returns[0].text.strip() or returns[0].jump_to is None
                 or returns[0].jump_to >= index):
             raise ValueError("Expected one visible card marker, detail and return")
+        chart = _visible_card_chart(slide, marks[0], texts[0], returns[0])
+        if shared_chart is not None and chart != shared_chart:
+            raise ValueError("Entrance cards must use the same chart placement")
+        shared_chart = chart
         key = marks[0].name.removeprefix("overlay:")
         overview = slides[returns[0].jump_to]
         if not key or key in selected or not any(

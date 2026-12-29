@@ -73,3 +73,36 @@ def test_entrance_refuses_incomplete_or_misdirected_card(case):
         last = PptxSlide((chart, back, mark))
     with pytest.raises(ValueError):
         render_two_card_entrance_prototype((overview, first, last), PNG)
+
+
+@pytest.mark.parametrize("case", (
+    "invisible_marker", "no_chart", "marker_behind_chart", "marker_outside_chart",
+    "different_chart", "opaque_cover", "detail_behind_chart",
+))
+def test_entrance_requires_visible_marker_detail_and_same_chart(case):
+    overview, first, last = _slides()
+    chart, mark, detail, back = first.shapes
+    if case == "invisible_marker":
+        shapes = (chart, replace(mark, opacity=0), detail, back)
+    elif case == "no_chart":
+        shapes = (mark, detail, back)
+    elif case == "marker_behind_chart":
+        shapes = (mark, chart, detail, back)
+    elif case == "marker_outside_chart":
+        shapes = (chart, replace(mark, rect=PlacementRect(450, 90, 480, 120)), detail, back)
+    elif case == "different_chart":
+        shapes = (replace(chart, rect=PlacementRect(25, 30, 440, 440)), mark, detail, back)
+    elif case == "opaque_cover":
+        shapes = (chart, mark, detail, back, PptxHighlight("cover", mark.rect, "FFFFFF", opacity=100))
+    else:
+        shapes = (replace(detail, rect=PlacementRect(50, 90, 400, 130)), chart, mark, back)
+    with pytest.raises(ValueError):
+        render_two_card_entrance_prototype((overview, PptxSlide(shapes), last), PNG)
+
+
+def test_entrance_allows_independent_card_title_and_visible_depth_line():
+    overview, first, last = _slides()
+    title = PptxText("title", PlacementRect(500, 15, 900, 55), "Синтетический пример")
+    first = PptxSlide((*first.shapes, title))
+    last = PptxSlide((*last.shapes, title))
+    assert render_two_card_entrance_prototype((overview, first, last), PNG)
