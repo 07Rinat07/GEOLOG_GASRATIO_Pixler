@@ -235,3 +235,52 @@ def test_native_selection_preserves_inherited_test_methods(
         (prefix, (selector,)) for selector in selected
     )
     assert run_tests._test_file_shards(1, (path,)) == ()
+
+
+def test_hung_native_child_is_failed_and_terminated(monkeypatch, tmp_path, capfd):
+    """Exercise a real child that emits an abort diagnostic but does not exit."""
+    marker = tmp_path / "completed.txt"
+    script = tmp_path / "hung_child.py"
+    script.write_text(
+        "import pathlib, sys, time\n"
+        "print('synthetic native abort diagnostic', file=sys.stderr, flush=True)\n"
+        "time.sleep(5)\n"
+        f"pathlib.Path({str(marker)!r}).write_text('not terminated')\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(run_tests, "__file__", str(script))
+    monkeypatch.setattr(run_tests, "_CHILD_TIMEOUT_SECONDS", 2, raising=False)
+    result = run_tests._run_child([], ["tests/example.py::test_native_case"], dict(run_tests.os.environ))
+    error = capfd.readouterr().err
+    assert result == 124
+    assert not marker.exists()
+    assert "synthetic native abort diagnostic" in error
+    assert "timeout" in error.lower()
+    assert "2s" in error
+    assert "tests/example.py::test_native_case" in error
+
+
+@pytest.mark.parametrize("stage", ["shard", "native-batch"])
+def test_timeout_fails_gate_without_running_later_children(monkeypatch, capsys, stage):
+    from subprocess import CompletedProcess, TimeoutExpired
+
+    regular = (("tests/first.py",), ("tests/second.py",)) if stage == "shard" else ()
+    batches = (("tests/native.py", ("tests/native.py::test_first",)),
+               ("tests/native.py", ("tests/native.py::test_second",)))
+    monkeypatch.setattr(run_tests, "_all_test_files", lambda: ())
+    monkeypatch.setattr(run_tests, "_test_file_shards", lambda *args: regular)
+    monkeypatch.setattr(run_tests, "_heavy_test_batches", lambda *args: batches)
+    calls = []
+
+    def hung_then_success(command, **kwargs):
+        calls.append((command, kwargs))
+        if len(calls) == 1:
+            raise TimeoutExpired(command, kwargs.get("timeout", 900))
+        return CompletedProcess(command, 0)
+
+    monkeypatch.setattr(run_tests.subprocess, "run", hung_then_success)
+    assert run_tests._run_isolated_shards([]) == 124
+    assert len(calls) == 1
+    assert calls[0][1]["timeout"] == 900
+    assert calls[0][0][-1] == ("tests/first.py" if stage == "shard" else "tests/native.py::test_first")
+    assert "timeout" in capsys.readouterr().err.lower()
