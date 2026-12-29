@@ -26,6 +26,10 @@ import sys
 
 _CHILD_FLAG = "--geolog-single-shard"
 _DEFAULT_WINDOWS_SHARDS = 16
+# The previous completed Windows gate had a maximum child interval of 206s.
+# A hung child must fail the gate well before the 120-minute job timeout.
+_CHILD_TIMEOUT_SECONDS = 15 * 60
+_CHILD_TIMEOUT_EXIT = 124
 _NATIVE_HEAVY_TEST_THRESHOLD = 24
 _NATIVE_TEST_BATCH_SIZE = 4
 _WORKSPACE_FOCUS_TEST_PATH = "tests/test_tablet_workspace_focus.py"
@@ -391,11 +395,24 @@ def _run_child(
     selectors: Sequence[str],
     environment: dict[str, str],
 ) -> int:
-    completed = subprocess.run(
-        [sys.executable, __file__, _CHILD_FLAG, *args, *selectors],
-        env=environment,
-        check=False,
-    )
+    try:
+        completed = subprocess.run(
+            [sys.executable, __file__, _CHILD_FLAG, *args, *selectors],
+            env=environment,
+            check=False,
+            timeout=_CHILD_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        # subprocess.run has killed and waited for the timed-out child. Its
+        # inherited stdout/stderr remain in the quality log; never report a
+        # partial test run as success or proceed to later shards.
+        print(
+            f"Test subprocess timeout: {_CHILD_TIMEOUT_SECONDS}s; "
+            f"exit={_CHILD_TIMEOUT_EXIT}; selectors={', '.join(selectors)}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return _CHILD_TIMEOUT_EXIT
     result = int(completed.returncode)
     if result:
         # Native Qt failures may exit without a pytest summary. Keep the exact
