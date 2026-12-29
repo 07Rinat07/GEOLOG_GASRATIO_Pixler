@@ -425,6 +425,11 @@ separately.
 
 ## Mud-gas interpretation reports
 
+The standard report has separate **Interactive PDF…** and **PowerPoint (.pptx)…**
+presentation commands: a reviewed overview, selected cards, and internal links.
+This mode is unavailable for OPUS and gas-mixture ramp reports.
+[Export steps, scales, and limitations](MUD_GAS_INTERPRETATION.md).
+
 The dedicated **Interpretation reports** tab calculates `WH/BH/CH`, Pixler ratios,
 `C1_NORM`, reference-normalized C1–C5, `TG_NORM`, `DEXP`, and optional `DEXPC`,
 creates separate tracks, and scans the whole

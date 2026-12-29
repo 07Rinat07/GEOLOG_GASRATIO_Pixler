@@ -247,6 +247,50 @@ and pressure context, not direct hydrocarbon evidence.
 - **PDF/print**: the current preview rendered for distribution; a ramp report can
   include its time chart or use the separate compact interpretation-only mode.
 
+### Gas-report readability
+
+- Each gas component has its own interval-summary row with its unit and
+  minimum, mean, and maximum. When these values agree for every displayed
+  component, a single value column is shown. A measured zero is not a missing
+  measurement, and a missing measurement is not a zero.
+- Selected WH, BH, and CH have separate gas-ratio tracks. Chart settings offer
+  Wh/Bh Auto, 0.1–100 (log), and 0.01–1000 (log) scales. These change the
+  display, not the ratio calculation.
+- Ordinary preview and printed PDF tracks use a relative 0–100 scale, not
+  measured gas concentration in percent. Each curve uses its p5–p95 range;
+  essentially constant ranges are expanded for drawing only. The legend
+  retains the measured units and factual p5/p95. Gas-ratio tracks retain
+  their own scales.
+- Calculated OPUS evidence and gas ratios remain in the interval detail
+  section; removal of a duplicate table does not remove the calculation.
+
+### Presentation export for standard interpretation
+
+1. Build the current standard report and review the document scope, language,
+   and range. Choose **Interactive PDF…** or **PowerPoint (.pptx)…** from the
+   export panel. Standard PDF, Word, and Excel remain separate commands.
+2. Select intervals, authored annotations, and the channels for each point.
+   Explicitly confirm the current axis for legacy authored depths. An empty
+   selection exports the overview without cards.
+3. Check the reviewed scope and save to a separate filename. A passport with
+   the SHA-256 of the final bytes is created alongside the file. A source
+   or reviewed-scope change requires new confirmation.
+4. In PDF, select an overview row or a number beside the right edge of the
+   chart to open its card. Numbers for coincident depths are spaced apart;
+   the line's contact with the chart indicates the actual depth. If an
+   object lies outside the visible range, use its overview row. Back to
+   overview returns to the originating list. PPTX text and highlights are
+   editable; the chart is an embedded image.
+
+**Limitations:** presentation commands are unavailable for OPUS and gas-mixture
+ramp reports. PDF uses ordinary internal links, without JavaScript or OCG.
+Static pages are available for normal paging and printing. Automated tests
+verify file structure, navigation and integrity; manual acceptance in
+PowerPoint 2016, Acrobat Reader, browsers, mobile viewers, and on physical
+paper is still outstanding. Animation and on-page interactive selection
+are not accepted features.
+[Technical description](../REPORT_EXPORT.md).
+
 ## References
 
 1. Haworth J. H., Sellens M., Whittaker A. (1985). *Interpretation of Hydrocarbon

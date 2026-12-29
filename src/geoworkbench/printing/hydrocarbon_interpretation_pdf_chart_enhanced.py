@@ -242,12 +242,18 @@ def render_chart_pages(
         canvas.content_rect, DepthPage(depth_min, depth_max, 1000, MIN_CHART_HEIGHT),
         len(panels), geology_track_count=len(geology_tracks), context_track=bool(context),
     )
-    headings = [
-        (base_chart._labels(language)[name], rect.width(),
-         typography.caption_pt if name == "ratios" else typography.table_pt,
-         ratio_scale_header_height(canvas.painter.device()) if name == "ratios" else 20.0)
-        for (name, _curves), rect in zip(panels, provisional.panel_rects, strict=True)
-    ]
+    headings = []
+    for (name, curves), rect in zip(panels, provisional.panel_rects, strict=True):
+        absolute_ratio_lanes = name == "ratios" and bool(
+            ratio_plot_tracks(curves, chart_panels.ratio_scale)
+        )
+        headings.append((
+            base_chart._labels(language)[name] if absolute_ratio_lanes
+            else base_chart._relative_panel_heading(name, language),
+            rect.width(),
+            typography.caption_pt if absolute_ratio_lanes else typography.table_pt,
+            ratio_scale_header_height(canvas.painter.device()) if absolute_ratio_lanes else 20.0,
+        ))
     headings.extend(
         (_geology_track_labels(language)[name], rect.width(), typography.caption_pt, 20.0)
         for name, rect in zip(geology_tracks, provisional.geology_rects, strict=True)
@@ -955,7 +961,7 @@ def _draw_panel(
         )
 
     _draw_candidate_bands(painter, rect, page, candidates)
-    heading = base_chart._labels(language)[panel_name]
+    heading = base_chart._relative_panel_heading(panel_name, language)
     paint_track_heading(
         painter,
         QRectF(rect.left(), rect.top() - header_height + 2.0,
