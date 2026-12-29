@@ -149,9 +149,9 @@ def test_chart_explanations_omit_acquisition_context_rows() -> None:
     ):
         assert unwanted not in html
 
-    assert "Влажность Haworth" in html
-    assert "Баланс Haworth" in html
-    assert "Характер Haworth" in html
+    assert "Доля C2–C5 в сумме C1–C5" in html
+    assert "Баланс лёгких и тяжёлых компонентов" in html
+    assert "Отношение (C4 + C5) / C3" in html
     assert "Отношение C1/C2" in html
 
 

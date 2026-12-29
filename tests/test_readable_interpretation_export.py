@@ -104,7 +104,8 @@ def test_pdf_html_replaces_ambiguous_zero_wetness_with_explicit_gas_readings() -
     assert "Исходный общий газ" in html
     assert "Нормализованный газ" in html
     assert "В интервале C2-C5 не зарегистрированы выше нуля" in html
-    assert "Абсолютный газ: мин / среднее / макс" in html
+    assert html.count('class="interval-measurements"') == len(report.candidates)
+    assert "data-absolute-gas" not in html
     assert "Точек выше порога" not in html
     assert "фон 0.00000" not in html
     assert "Относительная доля C2–C5: интервал 0.00000%" not in html
@@ -251,3 +252,21 @@ def test_raw_primary_gas_is_not_mislabelled_as_normalized_in_reports(tmp_path) -
         assert book["Интерпретация УВ"]["M8"].value == "Основная газовая кривая"
     finally:
         book.close()
+
+
+def test_component_rows_keep_units_order_and_distinguish_zero_from_missing():
+    from geoworkbench.services.interval_gas_statistics import (
+        CandidateIntervalGasStatistics, IntervalCurveStatistics, interval_measurement_rows,
+    )
+    from dataclasses import replace
+
+    methane = IntervalCurveStatistics("C1", "%", 0., 0., 0., 0., None, 3, 0)
+    ethane = IntervalCurveStatistics("C2", "ppm", None, None, None, None, None, 0, 0)
+    stats = CandidateIntervalGasStatistics(None, None, (ethane, methane), None)
+    titles, rows = interval_measurement_rows(stats, AppLanguage.RU)
+    assert titles == ("Компонент газа", "Ед. изм.", "Значение (мин = макс)")
+    assert rows == (("Содержание метана (C1)", "%", "0"), ("Этан (C2)", "ppm", "-"))
+    varied = replace(methane, mean=1., maximum=3., positive_count=1)
+    titles, rows = interval_measurement_rows(replace(stats, components=(varied,)), AppLanguage.RU)
+    assert titles[2:] == ("Мин", "Среднее", "Макс")
+    assert rows[0][2:] == ("0", "1", "3")

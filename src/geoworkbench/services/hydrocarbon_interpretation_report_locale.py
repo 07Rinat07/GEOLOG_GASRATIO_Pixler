@@ -18,6 +18,17 @@ _METHOD_KK = {
     "Jorden–Shirley / Rehm–McClendon d-exponent": "Jorden–Shirley / Rehm–McClendon d-көрсеткіші",
 }
 
+_METHOD_CALCULATION_RU = {
+    "Wh=100×(C2+C3+ΣC4+ΣC5)/(C1+C2+C3+ΣC4+ΣC5); Bh=(C1+C2)/(C3+ΣC4+ΣC5); Ch=(ΣC4+ΣC5)/C3. The fluid label is a preliminary palette-based interpretation.":
+        "Wh = 100 × Σ(C2–C5) / Σ(C1–C5). Bh = (C1 + C2) / Σ(C3–C5). Ch = (ΣC4 + ΣC5) / C3. Оценка фазы предварительная.",
+    "C1/C2, C1/C3, C1/ΣC4 and C1/ΣC5; profile shape is supporting evidence, not a standalone productivity proof.":
+        "Сопоставляют C1/C2, C1/C3, C1/ΣC4 и C1/ΣC5. Форма профиля сама по себе не подтверждает продуктивность.",
+    "Each component is normalized to explicit reference drilling conditions; source and calculated normalized curves remain separate.":
+        "Значения приводят к заданным условиям бурения. Исходные и нормализованные кривые хранят раздельно.",
+    "DEXP is calculated from ROP, RPM, WOB and bit diameter; DEXPC additionally applies the explicitly supplied normal mud density.":
+        "Для расчёта используют скорость проходки, частоту вращения, нагрузку и диаметр долота. Для DEXPC учитывают также заданную нормальную плотность раствора.",
+}
+
 _METHOD_CALCULATION_KK = {
     (
         "Wh=100×(C2+C3+ΣC4+ΣC5)/(C1+C2+C3+ΣC4+ΣC5); "
@@ -174,12 +185,26 @@ _COMPARISON = re.compile(
 
 
 def localize_method_name(value: str, language: AppLanguage) -> str:
+    if value == "Haworth wetness/balance/character":
+        return {
+            AppLanguage.RU: "Газовые отношения Wh, Bh и Ch",
+            AppLanguage.KK: "Wh, Bh және Ch газ қатынастары",
+            AppLanguage.EN: "Gas ratios Wh, Bh and Ch",
+        }[language]
+    if language is AppLanguage.RU:
+        return {
+            "Pixler hydrocarbon ratios": "Профиль Пикслера",
+            "Drilling-normalized C1–C5 / total gas": "Нормализация газа по условиям бурения",
+            "Jorden–Shirley / Rehm–McClendon d-exponent": "D-экспонента",
+        }.get(value, value)
     if language is AppLanguage.KK:
         return _METHOD_KK.get(value, value)
     return value
 
 
 def localize_method_calculation(value: str, language: AppLanguage) -> str:
+    if language is AppLanguage.RU:
+        return _METHOD_CALCULATION_RU.get(value, value)
     if language is AppLanguage.KK:
         return _METHOD_CALCULATION_KK.get(value, value)
     return value

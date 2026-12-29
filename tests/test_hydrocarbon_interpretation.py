@@ -149,17 +149,20 @@ def test_report_detects_relative_anomaly_and_keeps_manual_intervals_separate() -
     assert "background: #ffffff" in html
     assert "td { background: #ffffff; }" in html
     assert "Well &lt;A&gt;" in html
-    assert "Перспективные интервалы" in html
+    assert "Перспективные интервалы УВ-проявлений" not in html
+    assert html.count("Интерпретация по интервалам") == 1
     assert "Кандидатные интервалы" not in html
     assert report.generated_at not in html
     assert "Сформирован" not in html
 
     kk_html = hydrocarbon_interpretation_html(report, AppLanguage.KK)
-    assert "Көмірсутек көріністерінің перспективалы аралықтары" in kk_html
+    assert "Аралықтар бойынша интерпретация" in kk_html
+    assert "Көмірсутек көріністерінің перспективалы аралықтары" not in kk_html
     assert "Көмірсутек көріністерінің кандидат аралықтары" not in kk_html
 
     en_html = hydrocarbon_interpretation_html(report, AppLanguage.EN)
-    assert "Prospective hydrocarbon-show intervals" in en_html
+    assert "Interpretation by interval" in en_html
+    assert "Prospective hydrocarbon-show intervals" not in en_html
     assert "Candidate hydrocarbon-show intervals" not in en_html
     assert "page-break-before: always" in html
     assert "жидкая УВ-фаза" in html
@@ -316,10 +319,11 @@ def test_report_exports_openable_xlsx_and_docx(tmp_path) -> None:
     with zipfile.ZipFile(docx_path) as package:
         assert package.testzip() is None
         document = package.read("word/document.xml").decode("utf-8")
-        assert "Перспективные интервалы" in document
+        assert "Интерпретация по интервалам" in document
+        assert "Перспективные интервалы УВ-проявлений" not in document
         assert "Кандидатные интервалы" not in document
         assert "жидкая УВ-фаза" in document
-        assert "Абсолютный газ: мин / среднее / макс" in document
+        assert "Абсолютный газ: мин / среднее / макс" not in document
         assert "Точек выше порога" not in document
         assert "Медиана" not in document
         assert "Фон" not in document
@@ -401,7 +405,7 @@ def test_report_can_interpret_probable_gas_without_claiming_final_fluid_type() -
     )
     html = hydrocarbon_interpretation_html(report, AppLanguage.RU)
     assert "газовая УВ-фаза" in html
-    assert "Pixler: очень лёгкий метановый газ" in html
+    assert "По Пикслеру — очень лёгкий метановый газ" in html
     assert "Категория «вода» по mud-gas не назначается" not in html
 
 
@@ -421,7 +425,7 @@ def test_sparse_heavy_components_use_integrated_interval_composition() -> None:
     html = hydrocarbon_interpretation_html(report, AppLanguage.RU)
     assert f"{candidate.interval_wetness:.5f}%" in html
     assert "Точек выше порога" not in html
-    assert "Абсолютный газ: мин / среднее / макс" in html
+    assert "Абсолютный газ: мин / среднее / макс" not in html
     assert "фон 0.00000" not in html
 
 

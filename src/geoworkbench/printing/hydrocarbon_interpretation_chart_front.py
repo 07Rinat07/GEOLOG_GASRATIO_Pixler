@@ -4,7 +4,9 @@ from geoworkbench.printing.hydrocarbon_interpretation_curve_selection import cha
 
 from html import escape
 
-from geoworkbench.printing.gas_ratio_reference import ratio_reference_summary_uri
+from geoworkbench.printing.gas_ratio_reference import (
+    interval_ratio_summary_uri as ratio_reference_summary_uri,
+)
 
 from geoworkbench.domain.depth_interval import scope_dataset
 from geoworkbench.domain.models import Dataset
@@ -117,7 +119,8 @@ def hydrocarbon_interpretation_html_with_front_chart(
         layout_profile=layout_profile,
     )
     summary_uri = ratio_reference_summary_uri(
-        scope_dataset(dataset, depth_range), language, candidates=report.candidates,
+        scope_dataset(dataset, depth_range),
+        language, candidates=report.candidates,
     )
     if summary_uri:
         block += (

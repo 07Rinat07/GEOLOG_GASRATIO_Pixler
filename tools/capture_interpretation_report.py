@@ -40,29 +40,24 @@ _COVER_FIELDS = (
     "Скважина:",
     "Набор данных:",
     "Основная кривая:",
-    "Порог robust z:",
 )
 _SECTION_MARKERS = {
     "methods": "Методы и доступность",
-    "prospective_intervals": "Перспективные интервалы УВ-проявлений",
     "details": "Интерпретация по интервалам",
     "manual": "Интервалы, подтверждённые геологом",
 }
 _FORBIDDEN_CLIENT_MARKERS = (
     "Ограничения методики",
     "QC и ограничения",
+    "Перспективные интервалы УВ-проявлений",
+    "Относительная сила аномалии",
     "Сформирован:",
 )
 _DEFAULT_COVER_FORBIDDEN = (
     *_FORBIDDEN_CLIENT_MARKERS,
     "Дата отчёта",
-)
-_PROSPECTIVE_TABLE_HEADERS = (
-    "Интервал",
-    "Относительная сила аномалии",
-    "Предварительная интерпретация",
-    "Абсолютный газ",
-    "Основание",
+    "Порог robust z",
+    "Порог газовой аномалии",
 )
 _METHOD_TABLE_HEADERS = (
     "Метод",
@@ -374,24 +369,11 @@ def _verify_forms(
             artifact_dir / f"{label}-form-{section}.png",
         )
 
-    prospective_pages = _page_indexes(document, "Относительная сила аномалии")
-    if not prospective_pages:
-        raise RuntimeError(f"{label}: prospective-interval table header is missing")
-    for page_index in prospective_pages:
-        _require_text(
-            document[page_index].get_text(),
-            _PROSPECTIVE_TABLE_HEADERS,
-            f"{label} prospective form page {page_index + 1}",
-        )
-    if label == "long" and len(prospective_pages) < 2:
-        raise RuntimeError(
-            "long: prospective-interval table did not create a continuation page"
-        )
-    _render_page(
-        document[prospective_pages[-1]],
-        artifact_dir / f"{label}-prospective-table-continuation.png",
-    )
-    section_pages["prospective_table_headers"] = prospective_pages
+    detail_pages = _page_indexes(document, "Компонент газа")
+    if not detail_pages or (label == "long" and len(detail_pages) < 2):
+        raise RuntimeError(f"{label}: missing interval gas statistics or continuation")
+    _render_page(document[detail_pages[-1]], artifact_dir / f"{label}-details-last.png")
+    section_pages["interval_statistics"] = detail_pages
     return section_pages
 
 
@@ -420,7 +402,7 @@ def _verify_chart_pages(
             text,
             (
                 "Общий и нормализованный газ",
-                "Haworth и Pixler",
+                "Газовые отношения",
                 "Буровой контекст и DEXP",
             ),
             f"{label} chart page {chart_index + 1}",

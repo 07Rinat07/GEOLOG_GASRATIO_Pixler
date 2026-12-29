@@ -34,10 +34,10 @@ def _dataset() -> Dataset:
     return dataset
 
 
-def test_reference_overlay_compares_wh_bh_on_identical_scale() -> None:
+def test_reference_uses_distinct_wh_bh_ch_lanes() -> None:
     tracks = ratio_reference_tracks(tuple(_dataset().curves.values()))
     by_name = {curve.metadata.original_mnemonic: (scale, group) for curve, scale, group in tracks}
-    assert by_name["WH"] == by_name["BH"]
+    assert len({group for _, group in by_name.values()}) == 3
     assert by_name["CH"][1] != by_name["WH"][1]
     assert by_name["CH"][0].logarithmic is False
     assert set(by_name) == {"WH", "BH", "CH"}
@@ -78,7 +78,8 @@ def test_crossplot_uses_labelled_log1p_axis_for_large_outliers(qapp, monkeypatch
     monkeypatch.setattr(reference, "_text", capture)
     reference.ratio_reference_summary_uri(_dataset(), AppLanguage.RU)
     assert "X: log(1+x)" in labels
-    assert any(label.startswith("Точек 100/100 · медиана X:") for label in labels)
+    summary = next(label for label in labels if "/100 · медиана X:" in label)
+    assert 1 < int(summary.split()[1].split("/")[0]) < 100
 
 
 def test_reference_summary_handles_complete_pixler_profiles_without_mutating_source(qapp) -> None:
@@ -128,3 +129,15 @@ def test_pixler_profile_marks_each_component_with_interval_phase(qapp, monkeypat
             and abs(depth_center.y() - center.y()) < 1e-8
             for depth_center in depth_centers
         )
+
+
+def test_auto_scale_covers_positive_readings_and_fixed_modes_are_repeatable():
+    curve = _dataset().curves["BH"]
+    curve.values[:] = [0., 0.03, 8., 430.]
+    saved = curve.values.copy()
+    auto = ratio_reference_tracks([curve])[0][1]
+    assert auto.logarithmic and auto.minimum == 0.01 and auto.maximum == 1000.
+    ref = ratio_reference_tracks([curve], "reference")[0][1]
+    assert ref.logarithmic and (ref.minimum, ref.maximum) == (0.1, 100.)
+    assert ratio_reference_tracks([curve], "wide")[0][1] == auto
+    np.testing.assert_array_equal(curve.values, saved)

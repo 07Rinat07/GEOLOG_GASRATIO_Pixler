@@ -4,7 +4,7 @@ from geoworkbench.printing.interpretation_curve_strokes import curve_line_pen_st
 from geoworkbench.printing.hydrocarbon_interpretation_curve_selection import chart_panel_render_options
 
 from geoworkbench.printing.gas_ratio_reference import (
-    ratio_identifier, ratio_reference_tracks, ratio_reference_color,
+    ratio_minor_ticks, ratio_lane_label, ratio_plot_tracks, ratio_reference_tracks as ratio_reference_tracks, ratio_reference_color,
 )
 
 from geoworkbench.printing.gas_context_track import (
@@ -14,6 +14,7 @@ from geoworkbench.printing.gas_context_track import (
 from dataclasses import dataclass
 from html import escape
 from math import isfinite
+from typing import TypedDict
 
 import numpy as np
 from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QLineF, QPointF, QRectF, Qt
@@ -126,8 +127,6 @@ _PANEL_METHOD_MARKERS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "ROP",
             "BIT",
             "BS",
-            "FLOW_IN",
-            "FLOW_OUT",
         ),
     ),
 )
@@ -265,6 +264,11 @@ class RenderedInterpretationChart:
     geometry: InterpretationChartPlotGeometry | None
 
 
+class _PanelOptions(TypedDict, total=False):
+    presentation_layout: bool
+    ratio_scale: str
+
+
 def render_hydrocarbon_interpretation_chart(
     report: HydrocarbonInterpretationReport,
     dataset: Dataset,
@@ -278,6 +282,7 @@ def render_hydrocarbon_interpretation_chart(
     legend_mode: ReportLegendMode = ReportLegendMode.FULL,
     annotations: tuple[ReportAnnotationRecord, ...] = (),
     chart_panels: ReportChartPanelSettings = DEFAULT_REPORT_CHART_PANELS,
+    presentation_layout: bool = False,
 ) -> RenderedInterpretationChart:
     """Return the original PNG with geometry captured from the same render.
 
@@ -300,7 +305,14 @@ def render_hydrocarbon_interpretation_chart(
     if not panels:
         return RenderedInterpretationChart("", None)
 
+    # The existing landscape preview stays unchanged; the presentation chart
+    # is rendered near the aspect of its own page viewport, never stretched.
+    canvas_width = 1550 if presentation_layout else 2000
+    content_width = float(canvas_width - 180)
     legend_device = QImage(1, 1, QImage.Format.Format_ARGB32_Premultiplied)
+    if presentation_layout:
+        legend_device.setDotsPerMeterX(7087)
+        legend_device.setDotsPerMeterY(7087)
     depth_min = float(np.nanmin(depth[finite_depth]))
     depth_max = float(np.nanmax(depth[finite_depth]))
     if depth_range is not None:
@@ -311,7 +323,7 @@ def render_hydrocarbon_interpretation_chart(
         depth_max = depth_min + 1.0
     context = context_segments(getattr(report, "gas_context_events", ()), depth_min, depth_max)
     context_rows = context_legend_rows(context, language, report.depth_unit)
-    context_legend_size = context_legend_height(context_rows, 1820.0, legend_device, scale=2.0, language=language)
+    context_legend_size = context_legend_height(context_rows, content_width, legend_device, scale=2.0, language=language)
     visible_depth = (
         finite_depth
         & (depth >= depth_min)
@@ -342,13 +354,13 @@ def render_hydrocarbon_interpretation_chart(
         0.0
         if legend_mode is ReportLegendMode.HIDE
         else geology_legend_height(
-            1_820.0,
+            content_width,
             geology_legend,
             compact=legend_compact,
             paint_device=legend_device,
         )
     )
-    outer_margin, depth_width, axis_gap = 35.0, 128.0, 16.0
+    outer_margin, depth_width, axis_gap = (24.0, 148.0, 16.0) if presentation_layout else (35.0, 128.0, 16.0)
     geology_track_width, geology_track_gap, panel_gap = 94.0, 10.0, 20.0
     geology_reserved_width = (
         len(geology_tracks) * geology_track_width
@@ -360,20 +372,41 @@ def render_hydrocarbon_interpretation_chart(
     context_left = panel_left
     if context:
         panel_left += 112.0
-    panel_right = 2_000.0 - outer_margin - depth_width - axis_gap
+    panel_right = float(canvas_width) - outer_margin - depth_width - axis_gap
     panel_width = (panel_right - panel_left - panel_gap * (len(panels) - 1)) / len(panels)
-    header_height = max(62.0, 30.0 + max(
+    minimum_header = 88.0 if presentation_layout else 62.0
+    heading_padding = 54.0 if presentation_layout else 30.0
+    header_height = max(minimum_header, heading_padding + max(
         track_heading_height(_labels(language)[name], panel_width,
                              modern_oilfield_report_profile().typography.section_pt, legend_device)
         for name, _curves in panels
     ))
     if context:
         header_height = max(header_height, 40.0 + context_track_heading_height(language, 96.0, legend_device, scale=2.0))
-    legend_offset = max(0.0, preview_legend_height) + header_height - 62.0
-    image = QImage(
-        2_000, 1_280 + int(np.ceil(legend_offset + context_legend_size)),
-        QImage.Format.Format_ARGB32_Premultiplied,
-    )
+    legend_offset = max(0.0, preview_legend_height) + header_height - minimum_header
+    if presentation_layout:
+        plot_top_base, plot_bottom_base = 174.0, 1265.0
+        max_legend_rows = max(len(curves) for _, curves in panels)
+        fluid_top = plot_bottom_base + 18.0 + max_legend_rows * 42.0
+        fluid_spec_count = len(fluid_marker_legend_specs(
+            [c.fluid_hypothesis for c in report.candidates
+             if c.bottom_depth >= depth_min and c.top_depth <= depth_max]
+        ))
+        fluid_height = max(36.0, 32.0 * int(np.ceil(fluid_spec_count / 3)))
+        footer_top = fluid_top + fluid_height + 8.0
+        context_top = footer_top + 90.0
+        image_height = int(np.ceil(context_top + 20.0 + legend_offset + context_legend_size))
+    else:
+        plot_top_base, plot_bottom_base = 134.0, 1015.0
+        fluid_top, fluid_height = 1136.0, 30.0
+        footer_top, context_top = 1170.0, 1260.0
+        image_height = 1280 + int(np.ceil(legend_offset + context_legend_size))
+    image = QImage(canvas_width, image_height, QImage.Format.Format_ARGB32_Premultiplied)
+    if presentation_layout:
+        # Match the header measurement device; physical tick glyphs are larger
+        # at the common page placement while ordinary report DPI is unchanged.
+        image.setDotsPerMeterX(7087)
+        image.setDotsPerMeterY(7087)
     image.fill(QColor(modern_oilfield_report_profile().palette.page))
     painter = QPainter(image)
     try:
@@ -382,7 +415,7 @@ def render_hydrocarbon_interpretation_chart(
         visual = modern_oilfield_report_profile()
         _paint_preview_text(
             painter,
-            QRectF(90.0, 18.0, 1_820.0, 45.0),
+            QRectF(90.0, 18.0, content_width, 55.0 if presentation_layout else 45.0),
             labels["title"],
             visual.typography.title_pt, visual.palette.text,
             Qt.AlignmentFlag.AlignCenter, bold=True,
@@ -391,15 +424,15 @@ def render_hydrocarbon_interpretation_chart(
         if preview_legend_height > 0.0:
             paint_geology_legend(
                 painter,
-                QRectF(90.0, 72.0, 1_820.0, preview_legend_height),
+                QRectF(90.0, 72.0, content_width, preview_legend_height),
                 geology_legend,
                 language,
                 compact=legend_compact,
             )
 
         # Grow the canvas with the legend, keeping the depth plot height stable.
-        plot_top = 134.0 + legend_offset
-        plot_bottom = 1_015.0 + legend_offset
+        plot_top = plot_top_base + legend_offset
+        plot_bottom = plot_bottom_base + legend_offset
         plot_height = plot_bottom - plot_top
         left_depth_rect = QRectF(
             outer_margin,
@@ -432,6 +465,7 @@ def render_hydrocarbon_interpretation_chart(
             report.depth_unit,
             side="left",
             language=language,
+            **({"presentation_layout": True} if presentation_layout else {}),
         )
         _draw_depth_axis(
             painter,
@@ -441,6 +475,7 @@ def render_hydrocarbon_interpretation_chart(
             report.depth_unit,
             side="right",
             language=language,
+            **({"presentation_layout": True} if presentation_layout else {}),
         )
         if geology_tracks:
             _draw_geology_preview_tracks(
@@ -457,7 +492,7 @@ def render_hydrocarbon_interpretation_chart(
 
         if context:
             paint_context_track(painter, QRectF(context_left, plot_top, 96.0, plot_height), getattr(report, "gas_context_events", ()), depth_min, depth_max, language, header_height=header_height, scale=2.0)
-            paint_context_legend(painter, QRectF(90.0, 1_260.0 + legend_offset, 1_820.0, context_legend_size), context_rows, language, scale=2.0)
+            paint_context_legend(painter, QRectF(90.0, context_top + legend_offset, content_width, context_legend_size), context_rows, language, scale=2.0)
 
         candidates = tuple(
             candidate
@@ -474,6 +509,12 @@ def render_hydrocarbon_interpretation_chart(
             )
             for panel_index in range(len(panels))
         )
+        # Keep the legacy/default draw hook unchanged, forwarding only enabled options.
+        panel_options: _PanelOptions = {}
+        if presentation_layout:
+            panel_options["presentation_layout"] = True
+        if chart_panels.ratio_scale != "auto":
+            panel_options["ratio_scale"] = chart_panels.ratio_scale
         for (panel_name, curves), rect in zip(panels, panel_rects, strict=True):
             _draw_panel(
                 painter,
@@ -488,6 +529,7 @@ def render_hydrocarbon_interpretation_chart(
                 language,
                 display_hints,
                 header_height,
+                **panel_options,
             )
 
         if panel_rects and candidates:
@@ -500,9 +542,10 @@ def render_hydrocarbon_interpretation_chart(
             )
             _draw_whole_well_fluid_legend(
                 painter,
-                QRectF(90.0, 1_136.0 + legend_offset, 1_820.0, 30.0),
+                QRectF(90.0, fluid_top + legend_offset, content_width, fluid_height),
                 candidates,
                 language,
+                **({"presentation_layout": True} if presentation_layout else {}),
             )
 
         if annotations:
@@ -531,7 +574,7 @@ def render_hydrocarbon_interpretation_chart(
 
         _paint_preview_text(
             painter,
-            QRectF(90.0, 1_170.0 + legend_offset, 1_820.0, 84.0),
+            QRectF(90.0, footer_top + legend_offset, content_width, 84.0),
             labels["footer"],
             visual.typography.footer_pt, visual.palette.text_secondary,
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
@@ -603,6 +646,7 @@ def _draw_depth_axis(
     *,
     side: str,
     language: AppLanguage,
+    presentation_layout: bool = False,
 ) -> None:
     labels = _labels(language)
     visual = modern_oilfield_report_profile()
@@ -613,12 +657,14 @@ def _draw_depth_axis(
     title = labels["depth"] + (f", {unit}" if unit else "")
     _paint_preview_text(
         painter,
-        QRectF(rect.left() - 4.0, rect.top() - 38.0, rect.width() + 8.0, 28.0),
+        QRectF(rect.left() - 4.0, rect.top() - (72.0 if presentation_layout else 38.0),
+               rect.width() + 8.0, 38.0 if presentation_layout else 28.0),
         title,
         visual.typography.section_pt, visual.palette.text,
         Qt.AlignmentFlag.AlignCenter, bold=True,
     )
 
+    tick_height = 46.0 if presentation_layout else 20.0
     for major in range(11):
         fraction = major / 10.0
         y = rect.top() + fraction * rect.height()
@@ -628,22 +674,26 @@ def _draw_depth_axis(
             painter.drawLine(QLineF(rect.right() - 12.0, y, rect.right(), y))
             text_rect = QRectF(
                 rect.left() + 3.0,
-                y - 10.0,
+                y - tick_height / 2,
                 rect.width() - 19.0,
-                20.0,
+                tick_height,
             )
             alignment = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         else:
             painter.drawLine(QLineF(rect.left(), y, rect.left() + 12.0, y))
             text_rect = QRectF(
                 rect.left() + 17.0,
-                y - 10.0,
+                y - tick_height / 2,
                 rect.width() - 20.0,
-                20.0,
+                tick_height,
             )
             alignment = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        if presentation_layout and major in (0, 10):
+            # Keep the first and last depth labels clear of the frame stroke.
+            painter.fillRect(text_rect, QColor(visual.palette.table_alt))
         _paint_preview_text(painter, text_rect, f"{depth_value:.1f}",
-                            visual.typography.table_pt, visual.palette.text, alignment)
+                            visual.typography.table_pt * (1.65 if presentation_layout else 1.0),
+                            visual.palette.text, alignment)
 
         if major == 10:
             continue
@@ -659,8 +709,9 @@ def _draw_depth_axis(
                     QLineF(rect.left(), minor_y, rect.left() + 6.0, minor_y)
                 )
 
-    painter.setPen(QPen(QColor(visual.palette.border_strong), 2.4))
-    painter.drawRect(rect)
+    if not presentation_layout:
+        painter.setPen(QPen(QColor(visual.palette.border_strong), 2.4))
+        painter.drawRect(rect)
 
 
 def _draw_geology_preview_tracks(
@@ -737,6 +788,8 @@ def _draw_panel(
     language: AppLanguage,
     display_hints: dict[str, str],
     header_height: float = 62.0,
+    presentation_layout: bool = False,
+    ratio_scale: str = "auto",
 ) -> None:
     if panel_name == "ratios" and _draw_ratio_preview_tracks(
         painter,
@@ -748,7 +801,7 @@ def _draw_panel(
         curves,
         candidates,
         language,
-        header_height=header_height,
+        header_height=header_height, presentation_layout=presentation_layout, ratio_scale=ratio_scale,
     ):
         return
 
@@ -775,7 +828,10 @@ def _draw_panel(
         painter.drawLine(QLineF(x, rect.top(), x, rect.bottom()))
         _paint_preview_text(
             painter,
-            QRectF(x - 22.0, rect.top() - 24.0, 44.0, 18.0),
+            QRectF(x - 22.0, rect.top() - (34.0 if presentation_layout else 24.0),
+                   44.0, 28.0 if presentation_layout else 18.0),
+            # Relative plotting coordinates, not measured gas concentration.
+            # Keep compact numeric ticks and explain the scale in the footer.
             str(tick * 25),
             visual.typography.caption_pt, visual.palette.text_muted,
             Qt.AlignmentFlag.AlignCenter,
@@ -812,9 +868,10 @@ def _draw_panel(
     _paint_preview_text(
         painter,
         QRectF(rect.left(), rect.top() - header_height + 4.0,
-               rect.width(), header_height - 30.0),
+               rect.width(), header_height - (40.0 if presentation_layout else 30.0)),
         labels[panel_name], visual.typography.section_pt, visual.palette.text,
-        Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere,
+        Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap
+        | (Qt.TextFlag(0) if presentation_layout else Qt.TextFlag.TextWrapAnywhere),
         bold=True,
     )
 
@@ -873,7 +930,7 @@ def _draw_panel(
             painter.setBrush(Qt.BrushStyle.NoBrush)
         else:
             stroke_style = curve_line_pen_style(curve_index)
-            painter.setPen(QPen(color, 2.2, stroke_style))
+            painter.setPen(QPen(color, 3.0 if presentation_layout else 2.2, stroke_style))
             for segment in segments:
                 previous: tuple[float, float] | None = None
                 previous_normalized: float | None = None
@@ -957,7 +1014,7 @@ def _draw_panel(
 
     legend_top = rect.bottom() + 12.0
     for row_index, (color, legend, point_marker, stroke) in enumerate(legend_rows):
-        legend_y = legend_top + row_index * 21.0
+        legend_y = legend_top + row_index * (42.0 if presentation_layout else 21.0)
         if point_marker:
             painter.setPen(QPen(color, 1.0))
             painter.setBrush(color)
@@ -983,10 +1040,12 @@ def _draw_panel(
             )
         _paint_preview_text(
             painter,
-            QRectF(rect.left() + 40.0, legend_y, rect.width() - 46.0, 18.0),
+            QRectF(rect.left() + 40.0, legend_y, rect.width() - 46.0,
+                   38.0 if presentation_layout else 18.0),
             legend,
             visual.typography.table_pt, visual.palette.text,
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            | (Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere if presentation_layout else Qt.TextFlag(0)),
         )
 
     painter.setPen(QPen(QColor(visual.palette.border_strong), 2.6))
@@ -1006,10 +1065,12 @@ def _draw_ratio_preview_tracks(
     language: AppLanguage,
     *,
     header_height: float,
+    presentation_layout: bool = False,
+    ratio_scale: str = "auto",
 ) -> bool:
-    """Preview Wh/Bh together and Ch separately using reference scales."""
+    """Preview Wh, Bh and Ch separately using reference scales."""
 
-    tracks = ratio_reference_tracks(curves)
+    tracks = ratio_plot_tracks(curves, ratio_scale)
     if not tracks:
         return False
 
@@ -1039,10 +1100,11 @@ def _draw_ratio_preview_tracks(
             rect.left(),
             rect.top() - header_height + 2.0,
             rect.width(),
-            max(16.0, header_height - 34.0),
+            max(16.0, header_height - (58.0 if presentation_layout else 34.0)),
         ),
         _labels(language)["ratios"], visual.typography.section_pt, visual.palette.text,
-        Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere,
+        Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap
+        | (Qt.TextFlag(0) if presentation_layout else Qt.TextFlag.TextWrapAnywhere),
         bold=True,
     )
 
@@ -1068,24 +1130,22 @@ def _draw_ratio_preview_tracks(
             painter.setPen(QPen(QColor(visual.palette.border), 0.8))
             painter.drawLine(QLineF(lane.left(), y, lane.right(), y))
 
+        painter.setPen(QPen(QColor(visual.palette.text_secondary), 0.8))
+        for fraction in ratio_minor_ticks(scale):
+            x = lane.left() + fraction * lane.width()
+            painter.drawLine(QLineF(x, lane.top(), x, lane.top() + 6.0))
+            painter.drawLine(QLineF(x, lane.bottom(), x, lane.bottom() - 6.0))
         scale_ticks = gas_ratio_scale_ticks(scale)
         for fraction, _label in scale_ticks:
             x = lane.left() + fraction * lane.width()
             painter.setPen(QPen(QColor(visual.palette.border), 0.8))
             painter.drawLine(QLineF(x, lane.top(), x, lane.bottom()))
 
-        mnemonic = (
-            curve.metadata.canonical_mnemonic
-            or curve.metadata.original_mnemonic
-            or "ratio"
-        ).replace("PIXLER_", "").replace("_", "/")
-        if ratio_identifier(curve) in {"WH", "BH"}:
-            mnemonic = {AppLanguage.RU: "Wh (красн.) / Bh (син.)",
-                        AppLanguage.KK: "Wh (қызыл) / Bh (көк)",
-                        AppLanguage.EN: "Wh (red) / Bh (blue)"}[language]
+        mnemonic = ratio_lane_label(curve)
         _paint_preview_text(
             painter,
-            QRectF(lane.left(), lane.top() - 31.0, lane.width(), 13.0),
+            QRectF(lane.left(), lane.top() - (54.0 if presentation_layout else 31.0),
+                   lane.width(), 24.0 if presentation_layout else 13.0),
             mnemonic,
             visual.typography.table_pt, visual.palette.text,
             Qt.AlignmentFlag.AlignCenter,
@@ -1102,9 +1162,9 @@ def _draw_ratio_preview_tracks(
                 painter,
                 QRectF(
                     min(max(x - width / 2.0, lane.left()), lane.right() - width),
-                    lane.top() - 17.0,
+                    lane.top() - (28.0 if presentation_layout else 17.0),
                     width,
-                    13.0,
+                    22.0 if presentation_layout else 13.0,
                 ),
                 label,
                 visual.typography.caption_pt, visual.palette.text_muted,
@@ -1131,7 +1191,7 @@ def _draw_ratio_preview_tracks(
             color = ratio_reference_color(curve)
             painter.save()
             painter.setClipRect(lane.adjusted(1.0, 1.0, -1.0, -1.0))
-            painter.setPen(QPen(color, 1.0, Qt.PenStyle.DashLine))
+            painter.setPen(QPen(color, 2.1 if presentation_layout else 1.0, Qt.PenStyle.DashLine))
             for segment in segments:
                 points: list[QPointF] = []
                 for row_index in segment:
@@ -1298,13 +1358,15 @@ def _draw_whole_well_fluid_legend(
     rect: QRectF,
     candidates: tuple[HydrocarbonCandidateInterval, ...],
     language: AppLanguage,
+    *,
+    presentation_layout: bool = False,
 ) -> None:
     specs = fluid_marker_legend_specs(
         [item.fluid_hypothesis for item in candidates]
     )
     if not specs:
         return
-    columns = min(6, len(specs))
+    columns = min(3 if presentation_layout else 6, len(specs))
     rows = (len(specs) + columns - 1) // columns
     cell_width = rect.width() / columns
     row_height = rect.height() / rows
@@ -1322,7 +1384,8 @@ def _draw_whole_well_fluid_legend(
         )
         _paint_preview_text(
             painter,
-            QRectF(left + 14.0, center_y - 7.0, cell_width - 16.0, 14.0),
+            QRectF(left + 14.0, center_y - (14.0 if presentation_layout else 7.0),
+                   cell_width - 16.0, 28.0 if presentation_layout else 14.0),
             f"{spec.code} {spec.label(language)}",
             visual.typography.caption_pt, visual.palette.text,
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
@@ -1352,14 +1415,13 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             "depth": "Глубина",
             "total": "Общий и нормализованный газ",
             "opus": "Показатели ОПУС",
-            "ratios": "Haworth и Pixler",
+            "ratios": "Газовые отношения",
             "drilling": "Буровой контекст и DEXP",
             "footer": (
-                "Цветные полосы и маркеры формы/цвета показывают перспективные интервалы "
-                "и предварительный тип флюида; расшифровка приведена в легенде, а полная "
-                "формулировка — в таблице. Шкалы глубины продублированы слева и справа; "
-                "Wh/Bh используют общую шкалу; Ch — отдельную. Над дорожками показаны "
-                "значения её фиксированной шкалы; разрывы исходных данных не соединяются."
+                "Для обычных дорожек условная шкала 0–100 соответствует p5–p95 каждой кривой. "
+                "Исходные единицы и границы указаны в легенде. "
+                "Wh, Bh и Ch показаны раздельно. Над каждой дорожкой указаны "
+                "значения её шкалы; разрывы исходных данных не соединяются."
             ),
         },
         AppLanguage.KK: {
@@ -1368,12 +1430,14 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             "depth": "Тереңдік",
             "total": "Жалпы және нормаланған газ",
             "opus": "ОПУС көрсеткіштері",
-            "ratios": "Haworth және Pixler",
+            "ratios": "Газ қатынастары",
             "drilling": "Бұрғылау контексті және DEXP",
             "footer": (
+                "Қалыпты жолдардың 0–100 шартты шкаласы әр қисықтың p5–p95 ауқымына сәйкес; "
+                "бастапқы бірліктер мен шектер легендада. "
                 "Түсті жолақтар мен пішін/түс маркерлері перспективалы аралықтарды және "
                 "флюидтің алдын ала түрін көрсетеді; түсіндірме легендада, толық мәтін "
-                "кестеде беріледі. Тереңдік шкаласы екі жақта қайталанады; 0–100 мәндері "
+                "кестеде беріледі. Тереңдік шкаласы екі жақта қайталанады; "
                 "газ қатынастары үшін әр тар жолдың үстінде оның тұрақты шкаласының "
                 "нақты мәндері көрсетіледі; бастапқы дерек үзілістері қосылмайды."
             ),
@@ -1384,13 +1448,15 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             "depth": "Depth",
             "total": "Total and normalized gas",
             "opus": "OPUS indicators",
-            "ratios": "Haworth and Pixler",
+            "ratios": "Gas ratios",
             "drilling": "Drilling context and DEXP",
             "footer": (
+                "Ordinary tracks use a relative 0–100 scale for each curve’s p5–p95 range; "
+                "original units and limits appear in the legend. "
                 "Colored bands plus shape/colour markers show prospective intervals and "
                 "preliminary fluid type; the legend decodes markers and the table keeps "
-                "the full wording. Depth scales are shown on both sides; 0–100 labels "
-                "gas-ratio lanes show the real values of their fixed scales and "
+                "the full wording. Depth scales are shown on both sides; "
+                "gas-ratio lanes show the real values of their scales and "
                 "never connect across source-data gaps."
             ),
         },

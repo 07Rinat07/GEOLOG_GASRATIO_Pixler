@@ -17,6 +17,19 @@ from test_interpretation_presentation_chart_pages import _build
 from test_interpretation_presentation_chart_selection import _context
 
 
+def _linked_rows(page):
+    links = page.get_links()
+    rows = [link for link in links if link["from"].x0 >= 520]
+    markers = [link for link in links if link["from"].x1 < 520]
+    assert len(rows) + len(markers) == len(links)
+    assert [m["page"] for m in markers] == [r["page"] for r in rows]
+    for marker in markers:
+        assert marker["kind"] == fitz.LINK_GOTO
+        assert page.get_textbox(marker["from"]).strip() == str(marker["page"] + 1)
+        assert all(not marker["from"].intersects(other["from"]) for other in links if other is not marker)
+    return rows
+
+
 def test_static_pages_render_visible_navigation_and_selection(qapp):
     session, _, source, approval = _context("interactive_pdf", ("candidate:1", "candidate:0"))
     layout = _build(session, source, approval, (
@@ -32,7 +45,7 @@ def test_static_pages_render_visible_navigation_and_selection(qapp):
         assert "Interpretation" in pdf[0].get_text()
         assert tuple(pdf[1].rect) == (0, 0, 960, 540)
         for overview, card in ((1, 3), (2, 4)):
-            link, = pdf[overview].get_links()
+            link, = _linked_rows(pdf[overview])
             assert link["page"] == card
             assert f"p. {card + 1}" in pdf[overview].get_textbox(link["from"])
             link, = pdf[card].get_links()
@@ -106,7 +119,7 @@ def test_overview_wraps_long_label_inside_its_own_link(qapp):
     )
     with fitz.open(stream=output, filetype="pdf") as pdf:
         overview = pdf[1]
-        first, second = sorted(overview.get_links(), key=lambda link: link["from"].y0)
+        first, second = sorted(_linked_rows(overview), key=lambda link: link["from"].y0)
         first_text = overview.get_textbox(first["from"])
         assert [word for word in first_text.split() if word.startswith("Интервал-")] == title_words
         assert first["from"].y1 < second["from"].y0
@@ -214,7 +227,7 @@ def test_point_cards_explain_missing_and_exact_measurements(
         for p in points
     ]
     with fitz.open(path) as pdf:
-        links = sorted(pdf[1].get_links(), key=lambda link: link["from"].y0)
+        links = sorted(_linked_rows(pdf[1]), key=lambda link: link["from"].y0)
         assert len(links) == 4
         cards = [pdf[link["page"]].get_text() for link in links]
         if duplicate:
@@ -233,9 +246,9 @@ def test_point_cards_explain_missing_and_exact_measurements(
 
 
 @pytest.mark.parametrize(("language", "names"), (
-    ("ru", ("Круг", "Квадрат", "Ромб", "Треугольник", "Крест")),
-    ("kk", ("Шеңбер", "Шаршы", "Ромб", "Үшбұрыш", "Айқыш")),
-    ("en", ("Circle", "Square", "Diamond", "Triangle", "Cross")),
+    ("ru", ("Круг", "Квадрат", "Ромб", "Треугольник", "Керн", "Крест")),
+    ("kk", ("Шеңбер", "Шаршы", "Ромб", "Үшбұрыш", "Керн", "Айқыш")),
+    ("en", ("Circle", "Square", "Diamond", "Triangle", "Core", "Cross")),
 ))
 def test_textless_author_symbols_retain_visible_identity_in_final_pdf(qapp, tmp_path, language, names):
     from geoworkbench.domain.depth_interval import DepthInterval
@@ -292,14 +305,15 @@ def test_textless_author_symbols_retain_visible_identity_in_final_pdf(qapp, tmp_
     )
     with fitz.open(path) as pdf:
         overview = pdf[1]
-        links = sorted(overview.get_links(), key=lambda link: link["from"].y0)
+        links = sorted(_linked_rows(overview), key=lambda link: link["from"].y0)
         assert len(links) == len(names)
         for link, name in zip(links, names, strict=True):
-            label = f"symbol ({name})"
+            mark = {"ru": "Символ", "kk": "Таңба", "en": "Symbol"}[language]
+            label = f"{mark} ({name})"
             assert label in overview.get_textbox(link["from"])
             card = pdf[link["page"]]
             assert label in card.get_text()
-            assert all(f"symbol ({other})" not in card.get_text() for other in names if other != name)
+            assert all(f"{mark} ({other})" not in card.get_text() for other in names if other != name)
             assert "101.0" in card.get_text()
             assert card.get_links()[0]["page"] == 1
 
@@ -382,3 +396,53 @@ def test_overlong_reviewed_title_is_not_silently_dropped_or_published(qapp, tmp_
             report_source=source, report_name="Presentation", overwrite=True,
         )
     assert (path.read_bytes(), prior.passport_path.read_bytes()) == previous
+
+
+def test_pdf_markers_keep_visible_depths_separate_and_skip_clipped_objects(qapp):
+    from geoworkbench.printing.interpretation_presentation_pdf_markers import draw_overview_markers
+    from geoworkbench.services.interpretation_presentation_chart_placement import PlacementRect
+
+    session, _, source, approval = _context("interactive_pdf", ("candidate:1", "candidate:0"))
+    layout = _build(session, source, approval, (
+        PresentationCardPagination("candidate:1", 1), PresentationCardPagination("candidate:0", 1),
+    ), overview_rows_per_page=2)
+    item = layout.pages[1]
+    rows = {key: PlacementRect(520, 82 + i * 50, 934, 127 + i * 50)
+            for i, key in enumerate(item.page.object_ids)}
+    with fitz.open() as doc:
+        for _ in layout.pages:
+            doc.new_page(width=960, height=540)
+        for depth in (2, 538):
+            overlays = tuple(replace(o, band=None, line=((30, depth), (480, depth)))
+                             for o in item.chart.overlays)
+            page = replace(item, chart=replace(item.chart, overlays=overlays))
+            areas = draw_overview_markers(doc, replace(layout, pages=(page,)), rows)
+            first, second = areas.values()
+            assert 0 <= first.top < first.bottom < second.top < second.bottom <= 540
+        clipped = replace(item.chart, overlays=tuple(replace(o, band=None, line=None) for o in item.chart.overlays))
+        assert not draw_overview_markers(doc, replace(layout, pages=(replace(item, chart=clipped),)), rows)
+
+
+@pytest.mark.parametrize("mutation", ("source", "page-map"))
+def test_measured_pdf_text_rejects_changed_capture_and_preserves_prior_output(qapp, tmp_path, monkeypatch, mutation):
+    from geoworkbench.printing import interpretation_presentation_pdf_export as seam
+
+    session, _, source, approval = _context("interactive_pdf", ("candidate:1", "candidate:0"))
+    path = tmp_path / "existing_interactive.pdf"
+    kwargs = dict(get_active_confirmation=lambda: approval, report_source=source, report_name="Interpretation")
+    result = export_static_presentation_pdf(path, session, source.report, approval, **kwargs)
+    before = (path.read_bytes(), result.passport_path.read_bytes())
+    actual_prepare = seam.prepare_presentation_chart_pages
+
+    def prepare(*args, **kw):
+        layout = actual_prepare(*args, **kw)
+        if mutation == "source":
+            objects = (replace(layout.capture.objects[0], label="Unreviewed replacement"), *layout.capture.objects[1:])
+            return replace(layout, capture=replace(layout.capture, objects=objects))
+        nav = layout.navigation
+        return replace(layout, navigation=(replace(nav[0], overview_row=nav[0].overview_row + 1), *nav[1:]))
+
+    monkeypatch.setattr(seam, "prepare_presentation_chart_pages", prepare)
+    with pytest.raises(ValueError, match="differs from measured PDF text plan"):
+        export_static_presentation_pdf(path, session, source.report, approval, overwrite=True, **kwargs)
+    assert (path.read_bytes(), result.passport_path.read_bytes()) == before

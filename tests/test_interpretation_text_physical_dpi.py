@@ -85,7 +85,7 @@ def test_real_chart_title_axes_and_legends_retain_physical_sizes_and_values(
             titles = [span for span in spans if span["text"] == title]
             assert titles and all(0 < span["size"] <= typography.title_pt + 0.08 for span in titles)
             assert all(span["bbox"][3] - span["bbox"][1] <= 25.3 for span in titles)
-            percentages = [span for span in spans if span["text"] in ("25", "75")]
+            percentages = [span for span in spans if span["text"] in ("25%", "75%")]
             assert percentages and all(span["size"] == pytest.approx(typography.caption_pt, abs=0.08)
                                        for span in percentages)
             axis_numbers = [span for span in spans if

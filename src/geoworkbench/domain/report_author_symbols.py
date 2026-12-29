@@ -7,6 +7,7 @@ class AuthorSymbolId(StrEnum):
     SQUARE = "square"
     DIAMOND = "diamond"
     TRIANGLE = "triangle"
+    CORE = "core"
     CROSS = "cross"
 
 

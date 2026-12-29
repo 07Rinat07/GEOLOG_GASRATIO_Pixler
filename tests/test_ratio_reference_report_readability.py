@@ -82,17 +82,33 @@ def test_production_reference_page_reports_missing_tail_and_preserves_phase_evid
 
     dataset = _dataset()
     dataset.curves["C1_C5"].values[-1] = np.nan
+    from dataclasses import replace
+    from geoworkbench.services.gas_ratio_interpretation import classify_pixler_ratios
+    from geoworkbench.services.hydrocarbon_interpretation import HydrocarbonCandidateInterval
     report = _minimal_report(dataset_id=dataset.dataset_id)
+    empty = tmp_path / "no-calculated-intervals.pdf"
+    export_hydrocarbon_interpretation_pdf(report, empty, dataset=dataset, include_chart=True, language=language)
+    with fitz.open(empty) as pdf:
+        assert all("Pixler ·" not in page.get_text() for page in pdf)
+    candidates = tuple(
+        HydrocarbonCandidateInterval(
+            depth, depth, 1, "medium", "C1", 4., 3., "insufficient_data", 20., None, None,
+            2., 1., classify_pixler_ratios(c1_c2=4. + i, c1_c3=8., c1_c4=12., c1_c5=16. if i < 3 else None),
+            (), "gas_only", (), (),
+        )
+        for i, depth in enumerate(dataset.depth)
+    )
+    report = replace(report, candidates=candidates)
     target = tmp_path / "profile-coverage.pdf"
     export_hydrocarbon_interpretation_pdf(report, target, dataset=dataset, include_chart=True, language=language)
     with fitz.open(target) as pdf:
         pages = [page for page in pdf if "Pixler ·" in page.get_text() and "102.00" in page.get_text()
-                 and "103.00" in page.get_text()]
+]
         assert pages
         page = pages[0]
         text = page.get_text()
-        assert "100.00–102.00" in text
-        assert "100.00–103.00" in text
+        assert "100.00 m ·" in text and "102.00 m ·" in text
+        assert any(marker in text for marker in ("3 из 3", "3 / 3", "3 of 3"))
         assert "103.00 m ·" not in text
         spans = [span for block in page.get_text("dict")["blocks"] if "lines" in block
                  for line in block["lines"] for span in line["spans"]]

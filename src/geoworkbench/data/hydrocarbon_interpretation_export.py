@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from pathlib import Path
 from functools import partial
 from typing import Literal
@@ -21,17 +22,16 @@ from geoworkbench.printing.report_visual_system import modern_oilfield_report_pr
 from geoworkbench.printing.report_document_control_docx import report_document_control_docx_footer
 from geoworkbench.printing.docx_xml_characters import docx_xml_safe_text, docx_word_text_parts
 from geoworkbench.domain.models import Dataset
+from geoworkbench.services.hydrocarbon_interpretation_legacy import candidate_method_evidence
 from geoworkbench.services.hydrocarbon_interpretation import (
     HydrocarbonInterpretationReport,
-    candidate_evidence_summary,
     fluid_hypothesis_basis,
     fluid_hypothesis_label,
 )
 from geoworkbench.services.interval_gas_statistics import (
     CandidateIntervalGasStatistics,
-    absolute_gas_components_summary,
     build_candidate_interval_statistics,
-    enhanced_fluid_hypothesis_basis,
+    enhanced_fluid_hypothesis_basis, interval_measurement_rows,
 )
 from geoworkbench.printing.hydrocarbon_report_i18n import hydrocarbon_report_labels
 from geoworkbench.services.localization import AppLanguage
@@ -377,7 +377,6 @@ def _write_docx(
             f"{labels.primary_gas_curve}: "
             f"{localized_curve_reference(report.primary_mnemonic, language=language) if report.primary_mnemonic else '—'}"
         ),
-        _paragraph(f"{labels.robust_z_threshold}: {report.threshold:.2f}"),
         _paragraph(labels.methods_heading, style="Heading1"),
         _table(
             (
@@ -444,39 +443,6 @@ def _write_docx(
                 tuple(zip(gis_presentation.headings[1:], row[1:], strict=True)),
                 widths=(4800, 9200),
             ))
-    body.append(_paragraph(labels.prospective_heading, style="Heading1"))
-    if report.candidates:
-        body.append(
-            _table(
-                (
-                    labels.interval,
-                    labels.strength,
-                    labels.preliminary_interpretation,
-                    labels.absolute_gas,
-                    labels.basis,
-                ),
-                tuple(
-                    (
-                        f"{candidate.top_depth:.2f}–{candidate.bottom_depth:.2f} {report.depth_unit}",
-                        {
-                            "low": labels.strength_low,
-                            "medium": labels.strength_medium,
-                            "high": labels.strength_high,
-                        }.get(candidate.anomaly_strength, candidate.anomaly_strength),
-                        fluid_hypothesis_label(candidate, language),
-                        absolute_gas_components_summary(item.components, language)
-                        if item is not None
-                        else labels.no_data,
-                        candidate_evidence_summary(candidate, language),
-                    )
-                    for candidate, item in zip(report.candidates, statistics, strict=True)
-                ),
-                widths=(2_100, 1_600, 3_000, 5_000, 3_400),
-            )
-        )
-    else:
-        body.append(_paragraph(labels.no_intervals))
-
     body.append(_paragraph(labels.details_heading, style="Heading1"))
     if report.candidates:
         for candidate, item in zip(report.candidates, statistics, strict=True):
@@ -485,7 +451,7 @@ def _write_docx(
                 basis = enhanced_fluid_hypothesis_basis(
                     basis,
                     candidate,
-                    item,
+                    replace(item, components=()),
                     language,
                 )
             body.append(
@@ -495,6 +461,12 @@ def _write_docx(
                     f"{fluid_hypothesis_label(candidate, language)}. {basis}"
                 )
             )
+            if item is not None:
+                headers, rows = interval_measurement_rows(item, language)
+                if rows:
+                    widths = (4800, 2000, 3200) if len(headers) == 3 else (3600, 1600, 1600, 1600, 1600)
+                    body.append(_table(headers, rows, widths=widths))
+            body.extend(_paragraph(evidence) for evidence in candidate_method_evidence(candidate))
     else:
         body.append(_paragraph(labels.no_intervals))
 

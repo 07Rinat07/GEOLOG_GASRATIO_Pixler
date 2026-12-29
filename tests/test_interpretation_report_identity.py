@@ -133,7 +133,7 @@ def test_default_pdf_cover_hides_generation_timestamp(qapp, tmp_path) -> None:
         cover_text = document[0].get_text()
 
     assert "Дата отчёта" not in cover_text
-    assert "Порог robust z" in cover_text
+    assert "Порог" not in cover_text and "robust" not in cover_text.lower()
     assert "Сформирован" not in cover_text
     assert "2026-08-01T11:30:00+05:00" not in cover_text
     assert "11:30" not in cover_text

@@ -70,9 +70,7 @@ def test_ratio_preview_labels_fit_full_text_without_changing_scales(qapp, monkey
     lane_count = max(group for curve, scale, group in tracks) + 1
     for curve, scale, group in tracks:
         name = curve.metadata.canonical_mnemonic.replace("PIXLER_", "").replace("_", "/")
-        if chart.ratio_identifier(curve) in {"WH", "BH"}:
-            name = {AppLanguage.RU: "Wh (красн.) / Bh (син.)", AppLanguage.KK: "Wh (қызыл) / Bh (көк)",
-                    AppLanguage.EN: "Wh (red) / Bh (blue)"}[language]
+        name = {"WH": "Wh, %", "BH": "Bh", "CH": "Ch"}.get(name, name)
         ticks = chart.gas_ratio_scale_ticks(scale)
         ticks = ticks if len(ticks) <= 3 else (ticks[0], ticks[len(ticks) // 2], ticks[-1])
         expected.append((name, visual.typography.table_pt, visual.palette.text))

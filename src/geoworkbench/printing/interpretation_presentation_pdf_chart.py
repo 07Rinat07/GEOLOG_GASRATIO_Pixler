@@ -10,7 +10,8 @@ from geoworkbench.services.interpretation_presentation_chart_pages import Presen
 from geoworkbench.services.interpretation_presentation_chart_placement import PlacementRect
 
 
-_HIGHLIGHT = (0.12, 0.35, 0.70)
+_HIGHLIGHT = (0.02, 0.30, 0.72)
+_INTERVAL = (0.73, 0.23, 0.03)
 _PNG_PREFIX = "data:image/png;base64,"
 
 
@@ -63,8 +64,9 @@ def draw_presentation_pdf_charts(document: fitz.Document, layout: PresentationCh
                 band = highlight.band
                 pdf_page.draw_rect(
                     fitz.Rect(band.left, band.top, band.right, band.bottom),
-                    color=None, fill=_HIGHLIGHT, fill_opacity=0.20,
+                    color=_INTERVAL, width=min(1.1, band.height / 3),
+                    fill=(1, 0.58, 0.03), fill_opacity=0.34,
                 )
             if highlight.line is not None:
                 start, end = highlight.line
-                pdf_page.draw_line(fitz.Point(*start), fitz.Point(*end), color=_HIGHLIGHT, width=1)
+                pdf_page.draw_line(fitz.Point(*start), fitz.Point(*end), color=_HIGHLIGHT, width=2)

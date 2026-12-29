@@ -3,6 +3,7 @@ from __future__ import annotations
 from PySide6.QtCore import QLineF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 
+from geoworkbench.services.parameter_labels import localized_curve_reference
 from geoworkbench.printing.hydrocarbon_interpretation_pdf_canvas import PageCanvas
 from geoworkbench.printing.interpretation_cover_text_layout import cover_text_layout, paint_cover_text
 from geoworkbench.printing.hydrocarbon_interpretation_report_identity import (
@@ -33,7 +34,6 @@ _LABELS = {
         "dataset": "Набор данных",
         "interval": "Интервал отчёта",
         "primary": "Основная кривая",
-        "threshold": "Порог robust z",
         "document": "Документ",
         "revision": "Ревизия",
         "status": "Статус",
@@ -56,7 +56,6 @@ _LABELS = {
         "dataset": "Деректер жинағы",
         "interval": "Есеп аралығы",
         "primary": "Негізгі қисық",
-        "threshold": "Robust z шегі",
         "document": "Құжат",
         "revision": "Ревизия",
         "status": "Күйі",
@@ -79,7 +78,6 @@ _LABELS = {
         "dataset": "Dataset",
         "interval": "Report interval",
         "primary": "Primary curve",
-        "threshold": "Robust z threshold",
         "document": "Document",
         "revision": "Revision",
         "status": "Status",
@@ -283,8 +281,7 @@ def render_report_cover(
         )
 
         rows = document_control.context + (
-            (labels["primary"], report.primary_mnemonic or "—"),
-            (labels["threshold"], f"{report.threshold:.2f}"),
+            (labels["primary"], localized_curve_reference(report.primary_mnemonic, language=language) if report.primary_mnemonic else "—"),
         )
         card_top = subtitle_top + subtitle_height + (16.0 if short_page else 10.0)
         card_width = rect.width() * (0.94 if compact else 0.90)

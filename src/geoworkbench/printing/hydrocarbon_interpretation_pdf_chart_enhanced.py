@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from typing import TypedDict
+
 from geoworkbench.printing.hydrocarbon_interpretation_curve_selection import chart_panel_render_options
 
 from geoworkbench.printing.gas_ratio_reference import (
-    ratio_identifier, ratio_reference_tracks, ratio_reference_color,
+    ratio_minor_ticks, ratio_lane_label, ratio_plot_tracks, ratio_reference_color,
 )
 
 from geoworkbench.printing.gas_context_track import (
@@ -187,6 +189,9 @@ def render_chart_pages(
     finite_depth = np.isfinite(depth)
     if depth.ndim != 1 or np.count_nonzero(finite_depth) < 2:
         return
+    scale_options: _ScaleOptions = {}
+    if chart_panels.ratio_scale != "auto":
+        scale_options["ratio_scale"] = chart_panels.ratio_scale
     panels = tuple(
         (name, curves)
         for name, curves in base_chart._panel_curves(report, dataset, **chart_panel_render_options(chart_panels))
@@ -401,6 +406,7 @@ def render_chart_pages(
                     empty_state_tracks,
                     chart_legend,
                     None,
+                    **scale_options,
                     annotations=annotations,
                     geology_legend_compact=True,
                 )
@@ -422,6 +428,7 @@ def render_chart_pages(
                     empty_state_tracks,
                     chart_legend,
                     None,
+                    **scale_options,
                     annotations=annotations,
                 )
         elif legend_compact:
@@ -442,6 +449,7 @@ def render_chart_pages(
                 empty_state_tracks,
                 chart_legend,
                 None,
+                **scale_options,
                 geology_legend_compact=True,
             )
         else:
@@ -464,6 +472,7 @@ def render_chart_pages(
                 empty_state_tracks,
                 chart_legend,
                 None,
+                **scale_options,
             )
         canvas.y = canvas.content_rect.bottom()
     _render_geology_legend_pages(canvas, deferred_legend_pages, language, compact=legend_compact)
@@ -623,6 +632,10 @@ def minor_depth_ticks(page: DepthPage) -> tuple[float, ...]:
     return tuple(ticks)
 
 
+class _ScaleOptions(TypedDict, total=False):
+    ratio_scale: str
+
+
 def _draw_chart_page(
     painter: QPainter,
     geometry: ChartGeometry,
@@ -643,6 +656,7 @@ def _draw_chart_page(
     *,
     annotations: tuple[ReportAnnotationRecord, ...] = (),
     geology_legend_compact: bool = False,
+    ratio_scale: str = "auto",
 ) -> None:
     palette = modern_oilfield_report_profile().palette
     labels = base_chart._labels(language)
@@ -745,7 +759,7 @@ def _draw_chart_page(
             ranges,
             candidates,
             language,
-            header_height=geometry.track_header_height,
+            header_height=geometry.track_header_height, ratio_scale=ratio_scale,
         )
         base_chart._draw_legend(
             painter,
@@ -754,6 +768,7 @@ def _draw_chart_page(
             len(panels),
             curves,
             percentiles,
+            ratio_lanes=panel_name == "ratios",
             language=language,
             display_hints=display_hints,
             point_series=False,
@@ -888,6 +903,7 @@ def _draw_panel(
     language: AppLanguage,
     *,
     header_height: float = CHART_TRACK_HEADER_HEIGHT,
+    ratio_scale: str = "auto",
 ) -> None:
     visual = modern_oilfield_report_profile()
     palette = visual.palette
@@ -901,7 +917,7 @@ def _draw_panel(
         curves,
         candidates,
         language,
-        header_height=header_height,
+        header_height=header_height, ratio_scale=ratio_scale,
     ):
         return
 
@@ -924,7 +940,10 @@ def _draw_panel(
         x = rect.left() + index / 4.0 * rect.width()
         painter.setPen(QPen(QColor(palette.border), layout.thin_rule_pt))
         painter.drawLine(QLineF(x, rect.top(), x, rect.bottom()))
-        painter.setFont(point_coordinate_font(typography.caption_pt, text="100", paint_device=painter.device()))
+        painter.setPen(QPen(QColor(palette.text_secondary), layout.thin_rule_pt))
+        painter.drawLine(QLineF(x, rect.top(), x, rect.top() + 3.0))
+        painter.drawLine(QLineF(x, rect.bottom(), x, rect.bottom() - 3.0))
+        painter.setFont(point_coordinate_font(typography.caption_pt, text="100%", paint_device=painter.device()))
         painter.setPen(QColor(palette.text_secondary))
         label_left = (
             rect.left() + 2.0 if index == 0 else rect.right() - 30.0 if index == 4 else x - 14.0
@@ -932,7 +951,7 @@ def _draw_panel(
         painter.drawText(
             QRectF(label_left, rect.top() - 19.0, 28.0, 12.0),
             Qt.AlignmentFlag.AlignCenter,
-            str(index * 25),
+            f"{index * 25}%",
         )
 
     _draw_candidate_bands(painter, rect, page, candidates)
@@ -974,14 +993,15 @@ def _draw_ratio_tracks(
     language: AppLanguage,
     *,
     header_height: float,
+    ratio_scale: str = "auto",
 ) -> bool:
-    """Draw Wh/Bh on a shared axis and Ch on its own reference axis."""
+    """Draw Wh, Bh and Ch on separate axes."""
     visual = modern_oilfield_report_profile()
     palette = visual.palette
     typography = visual.typography
     layout = visual.layout
 
-    tracks = ratio_reference_tracks(curves)
+    tracks = ratio_plot_tracks(curves, ratio_scale)
     if not tracks:
         return False
 
@@ -1034,19 +1054,18 @@ def _draw_ratio_tracks(
             painter.setPen(QPen(QColor(palette.border), layout.thin_rule_pt))
             painter.drawLine(QLineF(lane.left(), y, lane.right(), y))
 
+        painter.setPen(QPen(QColor(palette.text_secondary), layout.thin_rule_pt))
+        for fraction in ratio_minor_ticks(scale):
+            x = lane.left() + fraction * lane.width()
+            painter.drawLine(QLineF(x, lane.top(), x, lane.top() + 3.0))
+            painter.drawLine(QLineF(x, lane.bottom(), x, lane.bottom() - 3.0))
         scale_ticks = gas_ratio_scale_ticks(scale)
         for fraction, label in scale_ticks:
             x = lane.left() + fraction * lane.width()
             painter.setPen(QPen(QColor(palette.border), layout.thin_rule_pt * 0.5))
             painter.drawLine(QLineF(x, lane.top(), x, lane.bottom()))
 
-        mnemonic = (
-            curve.metadata.canonical_mnemonic
-            or curve.metadata.original_mnemonic
-            or "ratio"
-        ).replace("PIXLER_", "").replace("_", "/")
-        if ratio_identifier(curve) in {"WH", "BH"}:
-            mnemonic = "Wh / Bh"
+        mnemonic = ratio_lane_label(curve)
         if lane_index not in labelled_lanes:
             paint_ratio_scale_heading(painter, lane, mnemonic, scale_ticks)
             labelled_lanes.add(lane_index)

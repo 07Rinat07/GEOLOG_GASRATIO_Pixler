@@ -269,6 +269,13 @@ class InterpretationPrintLayoutDialog(QDialog):
         panel_layout = QVBoxLayout(panel_box)
         panel_layout.setContentsMargins(0, 0, 0, 0)
         panel_layout.addWidget(self.chart_panel_list)
+        self.ratio_scale = QComboBox()
+        self.ratio_scale.setObjectName("report-ratio-scale")
+        self.ratio_scale.addItem(self._text("Wh, Bh · Авто", "Wh, Bh · Авто", "Wh, Bh · Auto"), "auto")
+        self.ratio_scale.addItem("Wh, Bh · 0.1 – 100 (log)", "reference")
+        self.ratio_scale.addItem("Wh, Bh · 0.01 – 1000 (log)", "wide")
+        self.ratio_scale.setCurrentIndex(self.ratio_scale.findData(settings.ratio_scale))
+        panel_layout.addWidget(self.ratio_scale)
         moves = QHBoxLayout()
         for offset, caption in (
             (-1, self._text("Выше", "Жоғары", "Move up")),
@@ -413,7 +420,7 @@ class InterpretationPrintLayoutDialog(QDialog):
             order.append(panel)
             if item.checkState() == Qt.CheckState.Unchecked:
                 hidden.append(panel)
-        return ReportChartPanelSettings(tuple(order), tuple(hidden))
+        return ReportChartPanelSettings(tuple(order), tuple(hidden), self.ratio_scale.currentData())
 
     def _apply_initial(
         self,

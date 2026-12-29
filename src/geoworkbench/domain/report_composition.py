@@ -68,8 +68,11 @@ def normalize_report_chart_panels(value: object) -> tuple[ReportChartPanel, ...]
 class ReportChartPanelSettings:
     order: tuple[ReportChartPanel, ...] = DEFAULT_REPORT_CHART_PANEL_ORDER
     hidden: tuple[ReportChartPanel, ...] = ()
+    ratio_scale: str = "auto"
 
     def __post_init__(self) -> None:
+        if self.ratio_scale not in ("auto", "reference", "wide"):
+            raise ValueError("Invalid gas ratio scale")
         order = normalize_report_chart_panels(self.order)
         hidden = normalize_report_chart_panels(self.hidden)
         if set(order) != set(ReportChartPanel):
@@ -85,11 +88,12 @@ REPORT_CHART_DEPTH_PRESETS = (100.0, 250.0, 500.0)
 
 
 def report_chart_panels_from_mapping(value: object) -> ReportChartPanelSettings:
-    if not isinstance(value, dict) or set(value) != {"order", "hidden"}:
+    if not isinstance(value, dict) or set(value) - {"ratio_scale"} != {"order", "hidden"}:
         raise ValueError("Invalid report chart panel settings")
     return ReportChartPanelSettings(
         normalize_report_chart_panels(value["order"]),
         normalize_report_chart_panels(value["hidden"]),
+        value.get("ratio_scale", "auto"),
     )
 
 

@@ -94,6 +94,7 @@ def _verify_pptx(path: Path, language: AppLanguage) -> dict[str, object]:
 def _verify_pdf(path: Path, language: AppLanguage) -> dict[str, object]:
     title, summary, conclusion, point, back_label = _LABELS[language]
     forward: list[tuple[int, int]] = []
+    markers: list[tuple[int, int]] = []
     returns: dict[int, int] = {}
     with fitz.open(path) as doc:
         assert all(tuple(page.rect) == (0, 0, 960, 540) for page in doc)
@@ -104,11 +105,17 @@ def _verify_pdf(path: Path, language: AppLanguage) -> dict[str, object]:
             for link in page.get_links():
                 assert link["kind"] == fitz.LINK_GOTO
                 if link["page"] > i:
-                    forward.append((i + 1, link["page"] + 1))
+                    pair = (i + 1, link["page"] + 1)
+                    if link["from"].x1 < 520:
+                        assert page.get_textbox(link["from"]).strip() == str(pair[1])
+                        markers.append(pair)
+                    else:
+                        forward.append(pair)
                 else:
                     assert i + 1 not in returns and back_label in texts[i]
                     returns[i + 1] = link["page"] + 1
         assert len(forward) == len(_SELECTED)
+        assert sorted(markers) == sorted(forward)
         forward.sort()
         for idx, (overview, card) in enumerate(forward):
             next_card = forward[idx + 1][1] if idx + 1 < len(forward) else max(returns) + 1
@@ -212,6 +219,7 @@ def create_linked_presentation_acceptance_bundle(output_dir: Path) -> dict[str, 
         "   на всех продолжениях, затем повторно выберите первый объект.\n"
         "3. Проверьте читаемость заголовков, графика, текста и чисел; отредактируйте\n"
         "   текст и выделение в КОПИИ, сохраните и откройте её повторно.\n"
+        "   В PDF нажмите каждый номер у края планшета и сравните с переходом из строки обзора.\n"
         "4. Повторите навигацию PDF в Acrobat Reader/Edge/Chrome и мобильном viewer;\n"
         "   проверьте листание и печать статических страниц. Зафиксируйте версии.\n"
         "5. Повторите для ru, kk, en. manifest.json содержит фактические номера страниц\n"

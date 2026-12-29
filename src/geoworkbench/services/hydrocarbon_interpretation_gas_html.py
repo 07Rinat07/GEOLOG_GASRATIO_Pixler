@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from html import escape
+from dataclasses import replace
 
 from geoworkbench.domain.models import Dataset
 from geoworkbench.services.hydrocarbon_interpretation import (
@@ -8,9 +9,8 @@ from geoworkbench.services.hydrocarbon_interpretation import (
     fluid_hypothesis_basis,
 )
 from geoworkbench.services.interval_gas_statistics import (
-    absolute_gas_components_summary,
-    build_candidate_interval_statistics,
-    enhanced_fluid_hypothesis_basis,
+    IntervalGasStatisticsIndex,
+    enhanced_fluid_hypothesis_basis, interval_measurement_rows,
 )
 from geoworkbench.services.localization import AppLanguage
 
@@ -26,33 +26,39 @@ def inject_interval_gas_statistics_html(
     if dataset.dataset_id != report.dataset_id or not report.candidates:
         return html
     enriched = html
+    readings = IntervalGasStatisticsIndex(dataset)
     for index, candidate in enumerate(report.candidates):
-        statistics = build_candidate_interval_statistics(dataset, candidate)
-        old_basis = fluid_hypothesis_basis(candidate, language)
-        new_basis = enhanced_fluid_hypothesis_basis(
-            old_basis,
-            candidate,
-            statistics,
-            language,
+        statistics = readings.build(candidate.top_depth, candidate.bottom_depth,
+                                    primary_mnemonic=candidate.primary_mnemonic)
+        context = enhanced_fluid_hypothesis_basis(
+            "", candidate,
+            replace(statistics, components=()), language,
         )
-        enriched = enriched.replace(
-            f"<p>{escape(old_basis)}</p>",
-            f"<p>{escape(new_basis)}</p>",
-            1,
+        headers, rows = interval_measurement_rows(statistics, language)
+
+        widths = (48, 20, 32) if len(headers) == 3 else (36, 16, 16, 16, 16)
+        columns = "".join(f'<col style="width:{w}%">' for w in widths)
+        headings = "".join(f"<th>{escape(title)}</th>" for title in headers)
+        lines = []
+        for row_index, row in enumerate(rows):
+            shade = "#f2f6fa" if row_index % 2 else "#ffffff"
+            cells = []
+            for column, value in enumerate(row):
+                align = "left" if not column else "center" if column == 1 else "right"
+                cells.append(f'<td style="background:{shade};text-align:{align}">{escape(value)}</td>')
+            lines.append("<tr>" + "".join(cells) + "</tr>")
+        table = (
+            f'<table class="interval-measurements"><colgroup>{columns}</colgroup>'
+            f'<thead><tr>{headings}</tr></thead><tbody>{"".join(lines)}</tbody></table>'
         )
-        component_text = absolute_gas_components_summary(
-            statistics.components,
-            language,
-        )
-        component_html = "<br>".join(
-            escape(component)
-            for component in component_text.split("; ")
-        )
-        enriched = enriched.replace(
-            f"<td data-absolute-gas='{index}'>—</td>",
-            f"<td data-absolute-gas='{index}'>{component_html}</td>",
-            1,
-        )
+        if not rows:
+            table = ""
+        # Use the interval index, since adjacent intervals may have identical prose.
+        start = enriched.find(f"<p class='interval-basis-{index}'>")
+        if start >= 0 and (end := enriched.find("</p>", start)) >= 0:
+            basis = escape(fluid_hypothesis_basis(candidate, language))
+            description = f"{escape(context)}<br>{basis}" if context else basis
+            enriched = enriched[:start] + f"<p>{description}</p>" + table + enriched[end + 4:]
     return enriched
 
 
