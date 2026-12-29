@@ -92,3 +92,41 @@ def test_pptx_corpus_survives_font_metrics_change_during_chart_capture(qapp, tmp
     assert len(manifest["files"]) == 6
     assert len(measures) == 3 and all(not after_capture for after_capture, _ in measures)
     assert line_measurements and not any(line_measurements)
+
+
+def test_pdf_corpus_survives_font_metrics_change_during_chart_capture(qapp, tmp_path, monkeypatch):
+    from geoworkbench.printing import interpretation_presentation_pdf_export as seam
+    from geoworkbench.printing import interpretation_presentation_pdf_static_pages as pages
+
+    real_prepare = seam.prepare_presentation_chart_pages
+    real_export = seam.export_presentation_pdf
+    real_font = pages._body_font
+    switched = False
+    fonts = []
+
+    def font():
+        fonts.append(switched)
+        value = real_font()
+        if switched:
+            value.setStretch(260)
+        return value
+
+    def prepare(*args, **kwargs):
+        nonlocal switched
+        layout = real_prepare(*args, **kwargs)
+        switched = True
+        return layout
+
+    def export(*args, **kwargs):
+        nonlocal switched
+        try:
+            return real_export(*args, **kwargs)
+        finally:
+            switched = False
+
+    monkeypatch.setattr(pages, "_body_font", font)
+    monkeypatch.setattr(seam, "prepare_presentation_chart_pages", prepare)
+    monkeypatch.setattr(pages, "export_presentation_pdf", export)
+    manifest = create_linked_presentation_acceptance_bundle(tmp_path)
+    assert len(manifest["files"]) == 6
+    assert fonts == [False, False, False]

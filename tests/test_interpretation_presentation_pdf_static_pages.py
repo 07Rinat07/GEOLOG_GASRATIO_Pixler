@@ -382,3 +382,28 @@ def test_overlong_reviewed_title_is_not_silently_dropped_or_published(qapp, tmp_
             report_source=source, report_name="Presentation", overwrite=True,
         )
     assert (path.read_bytes(), prior.passport_path.read_bytes()) == previous
+
+
+@pytest.mark.parametrize("mutation", ("source", "page-map"))
+def test_measured_pdf_text_rejects_changed_capture_and_preserves_prior_output(qapp, tmp_path, monkeypatch, mutation):
+    from geoworkbench.printing import interpretation_presentation_pdf_export as seam
+
+    session, _, source, approval = _context("interactive_pdf", ("candidate:1", "candidate:0"))
+    path = tmp_path / "existing_interactive.pdf"
+    kwargs = dict(get_active_confirmation=lambda: approval, report_source=source, report_name="Interpretation")
+    result = export_static_presentation_pdf(path, session, source.report, approval, **kwargs)
+    before = (path.read_bytes(), result.passport_path.read_bytes())
+    actual_prepare = seam.prepare_presentation_chart_pages
+
+    def prepare(*args, **kw):
+        layout = actual_prepare(*args, **kw)
+        if mutation == "source":
+            objects = (replace(layout.capture.objects[0], label="Unreviewed replacement"), *layout.capture.objects[1:])
+            return replace(layout, capture=replace(layout.capture, objects=objects))
+        nav = layout.navigation
+        return replace(layout, navigation=(replace(nav[0], overview_row=nav[0].overview_row + 1), *nav[1:]))
+
+    monkeypatch.setattr(seam, "prepare_presentation_chart_pages", prepare)
+    with pytest.raises(ValueError, match="differs from measured PDF text plan"):
+        export_static_presentation_pdf(path, session, source.report, approval, overwrite=True, **kwargs)
+    assert (path.read_bytes(), result.passport_path.read_bytes()) == before
