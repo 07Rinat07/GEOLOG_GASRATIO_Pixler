@@ -23,6 +23,7 @@ from geoworkbench.services.interpretation_presentation_chart_selection import pr
 from geoworkbench.services.interpretation_presentation_content import (
     ConfirmedPresentationContent, PresentationAnnotationCard,
 )
+from geoworkbench.services.interpretation_presentation_document_scope import PresentationDocumentScope
 from geoworkbench.services.interpretation_presentation_intervals import PresentationReportInterval
 from geoworkbench.services.interpretation_presentation_legacy_alignment import (
     ConfirmedPresentationLegacyAlignment, PresentationLegacyAlignmentData,
@@ -42,6 +43,7 @@ class PresentationChartCapture:
     target: PresentationTarget
     language: str
     objects: tuple[PresentationReportInterval | PresentationAnnotationCard, ...]
+    document_scope: PresentationDocumentScope
     legacy_alignment: PresentationLegacyAlignmentData | None = None
 
 
@@ -97,5 +99,5 @@ def capture_presentation_chart(
         raise ValueError("Presentation chart has no verified plot geometry")
     return PresentationChartCapture(
         rendered.data_uri, geometry, data.well_id, data.dataset_id, data.axis_id,
-        data.axis_type, target, data.language, data.objects, alignment,
+        data.axis_type, target, data.language, data.objects, data.document_scope, alignment,
     )

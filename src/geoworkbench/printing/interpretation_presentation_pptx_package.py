@@ -34,6 +34,8 @@ class PptxText:
     font_pt: float = 16
     language: str = "en-US"
     jump_to: int | None = None  # Zero-based index in the supplied slide sequence.
+    fill_color: str | None = None  # Solid control background, including click area.
+    line_spacing_pt: float | None = None  # Explicit paragraph spacing for measured cards.
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +152,8 @@ def _shape(tree: ET.Element, shape: PptxShape, number: int, relations: list[tupl
     if isinstance(shape, PptxHighlight):
         color = _sub(_sub(geometry, "a:solidFill"), "a:srgbClr", val=shape.color)
         _sub(color, "a:alpha", val=str(shape.opacity * 1000))
+    elif shape.fill_color is not None:
+        _sub(_sub(geometry, "a:solidFill"), "a:srgbClr", val=shape.fill_color)
     else:
         _sub(geometry, "a:noFill")
     _sub(_sub(geometry, "a:ln"), "a:noFill")
@@ -159,6 +163,9 @@ def _shape(tree: ET.Element, shape: PptxShape, number: int, relations: list[tupl
         _sub(body, "a:lstStyle")
         for line in shape.text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
             paragraph = _sub(body, "a:p")
+            if shape.line_spacing_pt is not None:
+                spacing = _sub(_sub(paragraph, "a:pPr"), "a:lnSpc")
+                _sub(spacing, "a:spcPts", val=str(round(shape.line_spacing_pt * 100)))
             run = _sub(paragraph, "a:r")
             style = _sub(run, "a:rPr", lang=shape.language, sz=str(round(shape.font_pt * 100)))
             _sub(_sub(style, "a:solidFill"), "a:srgbClr", val="202020")
@@ -233,6 +240,14 @@ def _validate(slides: tuple[PptxSlide, ...], png: bytes | None) -> None:
                         or not isfinite(shape.font_pt) or not 1 <= shape.font_pt <= 400
                         or shape.language not in ("ru-RU", "kk-KZ", "en-US")):
                     raise ValueError("Invalid text properties")
+                if shape.fill_color is not None and (
+                    len(shape.fill_color) != 6 or any(c not in "0123456789abcdefABCDEF" for c in shape.fill_color)
+                ):
+                    raise ValueError("Invalid text fill color")
+                if shape.line_spacing_pt is not None and (
+                    not isfinite(shape.line_spacing_pt) or not shape.font_pt <= shape.line_spacing_pt <= 400
+                ):
+                    raise ValueError("Invalid text line spacing")
             else:
                 if len(shape.color) != 6 or any(c not in "0123456789abcdefABCDEF" for c in shape.color):
                     raise ValueError("Invalid highlight color")

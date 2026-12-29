@@ -147,8 +147,14 @@ def _verify_native_text(node: Element, shape: PptxText) -> set[Element]:
     _native_shape_element(body[1], {}, ())
     result = set()
     for paragraph, line in zip(list(body)[2:], lines, strict=True):
-        _native_shape_element(paragraph, {}, (_A + "r",))
-        run = paragraph[0]
+        if shape.line_spacing_pt is None:
+            _native_shape_element(paragraph, {}, (_A + "r",))
+        else:
+            _native_shape_element(paragraph, {}, (_A + "pPr", _A + "r"))
+            _native_shape_element(paragraph[0], {}, (_A + "lnSpc",))
+            _native_shape_element(paragraph[0][0], {}, (_A + "spcPts",))
+            _native_shape_element(paragraph[0][0][0], {"val": str(round(shape.line_spacing_pt * 100))}, ())
+        run = paragraph[-1]
         _native_shape_element(run, {}, (_A + "rPr", _A + "t"))
         style, text = run
         _native_shape_element(style, {"lang": shape.language, "sz": str(round(shape.font_pt * 100))},
@@ -214,7 +220,7 @@ def _slide(
             style_elements: tuple[str, ...] = ()
         elif isinstance(shape, PptxDepthLine):
             style_elements = (_A + "ln",)
-        elif isinstance(shape, PptxHighlight):
+        elif isinstance(shape, PptxHighlight) or (isinstance(shape, PptxText) and shape.fill_color is not None):
             style_elements = (_A + "solidFill", _A + "ln")
         else:
             style_elements = (_A + "noFill", _A + "ln")
@@ -263,7 +269,11 @@ def _slide(
             approved_links.add(click)
         if isinstance(shape, PptxText):
             approved_text.update(_verify_native_text(node, shape))
-            _native_shape_element(shape_properties[2], {}, ())
+            if shape.fill_color is None:
+                _native_shape_element(shape_properties[2], {}, ())
+            else:
+                _native_shape_element(shape_properties[2], {}, (_A + "srgbClr",))
+                _native_shape_element(shape_properties[2][0], {"val": shape.fill_color}, ())
             _native_shape_element(shape_properties[3], {}, (_A + "noFill",))
             _native_shape_element(shape_properties[3][0], {}, ())
         elif isinstance(shape, PptxDepthLine):

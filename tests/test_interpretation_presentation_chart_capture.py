@@ -63,6 +63,7 @@ def test_capture_png_and_geometry_use_reviewed_scope(qapp, target, language):
     assert g.depth_y(1080.) == g.plot_bottom
     assert g.depth_y(1029.) is None
     assert (result.target, result.language, result.axis_id) == (target, language, dataset.active_index_id)
+    assert result.document_scope is approval.review.data.document_scope
 
 
 def test_capture_refuses_hidden_all_panels(qapp):
