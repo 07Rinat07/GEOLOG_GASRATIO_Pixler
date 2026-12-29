@@ -217,3 +217,60 @@ def test_reject_unplanned_image_crop_and_shape_style(mutation):
 
     with pytest.raises(ValueError):
         verify_linked_presentation_pptx(_changed(data, "ppt/slides/slide1.xml", mutate), slides, PNG)
+
+
+@pytest.mark.parametrize("part", (
+    "ppt/slides/slide1.xml", "ppt/slideMasters/slideMaster1.xml", "ppt/slideLayouts/slideLayout1.xml",
+))
+def test_reject_unplanned_background_in_slide_or_template(part):
+    slides = _fixture()
+    data = render_presentation_pptx_package(slides, PNG)
+
+    def add_background(root):
+        common = root.find("p:cSld", NS)
+        bg = ET.Element("{" + NS["p"] + "}bg")
+        props = ET.SubElement(bg, "{" + NS["p"] + "}bgPr")
+        fill = ET.SubElement(props, "{" + NS["a"] + "}solidFill")
+        ET.SubElement(fill, "{" + NS["a"] + "}srgbClr", val="202020")
+        common.insert(0, bg)
+
+    with pytest.raises(ValueError):
+        verify_linked_presentation_pptx(_changed(data, part, add_background), slides, PNG)
+
+
+@pytest.mark.parametrize("mutation", ("theme_white", "theme_font", "master_color_map", "slide_color_override",
+                                        "theme_background_style", "custom_show_range", "hidden_layout"))
+def test_reject_unplanned_template_and_show_configuration(mutation):
+    slides = _fixture()
+    data = render_presentation_pptx_package(slides, PNG)
+    part = "ppt/theme/theme1.xml"
+
+    def mutate(root):
+        if mutation == "theme_white":
+            root.find(".//a:lt1/a:srgbClr", NS).set("val", "202020")
+        elif mutation == "theme_font":
+            root.find(".//a:majorFont/a:latin", NS).set("typeface", "Unexpected")
+        elif mutation == "master_color_map":
+            root.find("p:clrMap", NS).set("bg1", "dk2")
+        elif mutation == "slide_color_override":
+            mapping = root.find("p:clrMapOvr", NS)
+            mapping[0].tag = "{" + NS["a"] + "}overrideClrMapping"
+            mapping[0].set("bg1", "dk2")
+        elif mutation == "theme_background_style":
+            root.find(".//a:bgFillStyleLst/a:solidFill/a:schemeClr", NS).set("val", "dk2")
+        elif mutation == "custom_show_range":
+            show = ET.SubElement(root, "{" + NS["p"] + "}showPr")
+            ET.SubElement(show, "{" + NS["p"] + "}sldRg", st="1", end="1")
+        else:
+            root.set("showMasterSp", "0")
+
+    if mutation == "master_color_map":
+        part = "ppt/slideMasters/slideMaster1.xml"
+    elif mutation == "slide_color_override":
+        part = "ppt/slides/slide1.xml"
+    elif mutation == "custom_show_range":
+        part = "ppt/presentation.xml"
+    elif mutation == "hidden_layout":
+        part = "ppt/slideLayouts/slideLayout1.xml"
+    with pytest.raises(ValueError):
+        verify_linked_presentation_pptx(_changed(data, part, mutate), slides, PNG)

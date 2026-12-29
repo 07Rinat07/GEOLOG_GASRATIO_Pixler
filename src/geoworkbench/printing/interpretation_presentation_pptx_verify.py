@@ -65,7 +65,9 @@ def _target(relations: dict[str, tuple[str, str]], rid: str | None, kind: str, d
 
 
 def _shape_tree(root: Element) -> list[Element]:
-    tree = _require(root, _P + "cSld/" + _P + "spTree")
+    common = _require(root, _P + "cSld")
+    _native_shape_element(common, {}, (_P + "spTree",))
+    tree = common[0]
     if len(tree) < 2 or [node.tag for node in tree[:2]] != [_P + "nvGrpSpPr", _P + "grpSpPr"]:
         raise ValueError("Invalid native presentation shape tree")
     group, transform = tree[:2]
@@ -87,6 +89,53 @@ def _native_shape_element(
 ) -> None:
     if element.attrib != attrs or tuple(child.tag for child in element) != children:
         raise ValueError("Unplanned native presentation formatting")
+
+
+def _native_clr_override(root: Element) -> None:
+    override = _require(root, _P + "clrMapOvr")
+    _native_shape_element(override, {}, (_A + "masterClrMapping",))
+    _native_shape_element(override[0], {}, ())
+
+
+def _verify_native_theme(root: Element) -> None:
+    """The native linked writer has one fixed, reviewed light template."""
+    _native_shape_element(root, {"name": "Geoworkbench"}, (_A + "themeElements",))
+    elements = root[0]
+    _native_shape_element(elements, {}, (_A + "clrScheme", _A + "fontScheme", _A + "fmtScheme"))
+    colors, fonts, styles = elements
+    palette = (
+        ("dk1", "000000"), ("lt1", "FFFFFF"), ("dk2", "202020"), ("lt2", "F4F4F4"),
+        ("accent1", "396C98"), ("accent2", "B54A41"), ("accent3", "50855B"),
+        ("accent4", "7463A1"), ("accent5", "2F8298"), ("accent6", "C38B3C"),
+        ("hlink", "165EA5"), ("folHlink", "745398"),
+    )
+    _native_shape_element(colors, {"name": "Geoworkbench"}, tuple(_A + key for key, _ in palette))
+    for color, (_, value) in zip(colors, palette, strict=True):
+        _native_shape_element(color, {}, (_A + "srgbClr",))
+        _native_shape_element(color[0], {"val": value}, ())
+    _native_shape_element(fonts, {"name": "Arial"}, (_A + "majorFont", _A + "minorFont"))
+    for font in fonts:
+        _native_shape_element(font, {}, (_A + "latin", _A + "ea", _A + "cs"))
+        for child, face in zip(font, ("Arial", "", ""), strict=True):
+            _native_shape_element(child, {"typeface": face}, ())
+    _native_shape_element(styles, {"name": "Geoworkbench"}, (
+        _A + "fillStyleLst", _A + "lnStyleLst", _A + "effectStyleLst", _A + "bgFillStyleLst",
+    ))
+    fills, lines, effects, backgrounds = styles
+    for group in (fills, backgrounds):
+        _native_shape_element(group, {}, (_A + "solidFill",) * 3)
+        for fill in group:
+            _native_shape_element(fill, {}, (_A + "schemeClr",))
+            _native_shape_element(fill[0], {"val": "phClr"}, ())
+    _native_shape_element(lines, {}, (_A + "ln",) * 3)
+    for line, width in zip(lines, (9525, 25400, 38100), strict=True):
+        _native_shape_element(line, {"w": str(width)}, (_A + "solidFill",))
+        _native_shape_element(line[0], {}, (_A + "schemeClr",))
+        _native_shape_element(line[0][0], {"val": "phClr"}, ())
+    _native_shape_element(effects, {}, (_A + "effectStyle",) * 3)
+    for effect in effects:
+        _native_shape_element(effect, {}, (_A + "effectLst",))
+        _native_shape_element(effect[0], {}, ())
 
 
 def _verify_native_text(node: Element, shape: PptxText) -> set[Element]:
@@ -118,8 +167,10 @@ def _verify_native_text(node: Element, shape: PptxText) -> set[Element]:
 def _slide(
     root: Element, planned: PptxSlide, relations: dict[str, tuple[str, str]],
 ) -> set[Element]:
-    if root.tag != _P + "sld" or root.attrib:
-        raise ValueError("Invalid or hidden native presentation slide")
+    if root.tag != _P + "sld":
+        raise ValueError("Invalid native presentation slide")
+    _native_shape_element(root, {}, (_P + "cSld", _P + "clrMapOvr"))
+    _native_clr_override(root)
     shapes = _shape_tree(root)
     if len(shapes) != len(planned.shapes):
         raise ValueError("Native presentation shape count mismatch")
@@ -304,26 +355,45 @@ def verify_linked_presentation_pptx(
     pres = roots["ppt/presentation.xml"]
     if pres.tag != _P + "presentation":
         raise ValueError("Invalid native presentation document")
-    size = _require(pres, _P + "sldSz")
-    if (size.get("cx"), size.get("cy")) != (str(960 * _EMU), str(540 * _EMU)):
-        raise ValueError("Native presentation slide size mismatch")
-    master_id = _require(pres, _P + "sldMasterIdLst/" + _P + "sldMasterId")
+    _native_shape_element(pres, {}, (_P + "sldMasterIdLst", _P + "sldIdLst", _P + "sldSz", _P + "notesSz"))
+    master_list, slide_list, size, notes_size = pres
+    _native_shape_element(size, {"cx": str(960 * _EMU), "cy": str(540 * _EMU), "type": "screen16x9"}, ())
+    _native_shape_element(notes_size, {"cx": "6858000", "cy": "9144000"}, ())
+    _native_shape_element(master_list, {}, (_P + "sldMasterId",))
+    master_id = master_list[0]
+    if set(master_id.attrib) != {"id", _R + "id"} or master_id.get("id") != "2147483648" or len(master_id):
+        raise ValueError("Invalid native presentation master identity")
     _target(relations["ppt/_rels/presentation.xml.rels"], master_id.get(_R + "id"),
             "slideMaster", "slideMasters/slideMaster1.xml")
     master = roots["ppt/slideMasters/slideMaster1.xml"]
     layout = roots["ppt/slideLayouts/slideLayout1.xml"]
-    if master.tag != _P + "sldMaster" or layout.tag != _P + "sldLayout" or _shape_tree(master) or _shape_tree(layout):
+    if master.tag != _P + "sldMaster" or layout.tag != _P + "sldLayout":
+        raise ValueError("Invalid native presentation template")
+    _native_shape_element(master, {}, (_P + "cSld", _P + "clrMap", _P + "sldLayoutIdLst"))
+    _native_shape_element(layout, {"type": "blank", "preserve": "1"}, (_P + "cSld", _P + "clrMapOvr"))
+    if _shape_tree(master) or _shape_tree(layout):
         raise ValueError("Unexpected shapes in native presentation template")
-    layout_id = _require(master, _P + "sldLayoutIdLst/" + _P + "sldLayoutId")
+    _native_shape_element(master[1], {
+        "bg1": "lt1", "tx1": "dk1", "bg2": "lt2", "tx2": "dk2",
+        **{f"accent{i}": f"accent{i}" for i in range(1, 7)}, "hlink": "hlink", "folHlink": "folHlink",
+    }, ())
+    _native_clr_override(layout)
+    _native_shape_element(master[2], {}, (_P + "sldLayoutId",))
+    layout_id = master[2][0]
+    if set(layout_id.attrib) != {"id", _R + "id"} or layout_id.get("id") != "2147483649" or len(layout_id):
+        raise ValueError("Invalid native presentation layout identity")
     _target(relations["ppt/slideMasters/_rels/slideMaster1.xml.rels"], layout_id.get(_R + "id"),
             "slideLayout", "../slideLayouts/slideLayout1.xml")
-    if roots["ppt/theme/theme1.xml"].tag != _A + "theme":
+    theme = roots["ppt/theme/theme1.xml"]
+    if theme.tag != _A + "theme":
         raise ValueError("Invalid native presentation theme")
-    slide_ids = list(_require(pres, _P + "sldIdLst"))
+    _verify_native_theme(theme)
+    _native_shape_element(slide_list, {}, (_P + "sldId",) * len(slides))
+    slide_ids = list(slide_list)
     if len(slide_ids) != len(slides) or len({e.get("id") for e in slide_ids}) != len(slides):
         raise ValueError("Native presentation slide count or identity mismatch")
     for i, entry in enumerate(slide_ids, 1):
-        if entry.tag != _P + "sldId":
+        if set(entry.attrib) != {"id", _R + "id"} or entry.get("id") != str(255 + i) or len(entry):
             raise ValueError("Invalid native presentation slide order")
         _target(relations["ppt/_rels/presentation.xml.rels"], entry.get(_R + "id"), "slide", f"slides/slide{i}.xml")
     approved_links: set[Element] = set()
