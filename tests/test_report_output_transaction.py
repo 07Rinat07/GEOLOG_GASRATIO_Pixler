@@ -293,3 +293,27 @@ def test_report_output_media_type_does_not_depend_on_windows_registry(monkeypatc
     assert report_passport._stable_output_media_type("unknown.bin") == (
         "application/octet-stream"
     )
+
+
+@pytest.mark.parametrize("unexpected_output", ("multiple", "different_name"))
+def test_single_file_mode_rejects_unplanned_outputs_without_replacing_existing_pair(tmp_path, unexpected_output):
+    from geoworkbench.services.report_output_transaction import ReportOutputTransactionError
+
+    output = tmp_path / "report.pdf"
+    first = execute_report_output_transaction(output, _write(b"old"), _passport("Old"), single_file_only=True)
+    neighbor = tmp_path / "report_page_001.pdf"
+    neighbor.write_bytes(b"unrelated")
+    original = output.read_bytes(), first.passport_path.read_bytes(), neighbor.read_bytes()
+
+    def producer(target):
+        extra = target.with_name("different.pdf")
+        extra.write_bytes(b"extra")
+        if unexpected_output == "different_name":
+            return extra
+        target.write_bytes(b"new")
+        return target, extra
+
+    with pytest.raises(ReportOutputTransactionError, match="Single-file transaction"):
+        execute_report_output_transaction(output, producer, _passport("New"), overwrite=True, single_file_only=True)
+    assert (output.read_bytes(), first.passport_path.read_bytes(), neighbor.read_bytes()) == original
+    assert set(tmp_path.iterdir()) == {output, first.passport_path, neighbor}

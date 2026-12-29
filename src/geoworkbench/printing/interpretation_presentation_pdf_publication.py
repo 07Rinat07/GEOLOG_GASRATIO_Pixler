@@ -31,7 +31,7 @@ from geoworkbench.services.report_passport import (
 PRESENTATION_LINK_NAVIGATION = ("presentation_mode", "link-navigation")
 
 
-def presentation_pdf_render_options(capture: PresentationChartCapture) -> tuple[tuple[str, str], ...]:
+def presentation_render_options(capture: PresentationChartCapture) -> tuple[tuple[str, str], ...]:
     """Record selected objects, explicit point requests and verified legacy-axis consent.
 
     This is current-axis operator acceptance, not proof of historical alignment
@@ -115,6 +115,11 @@ def presentation_pdf_render_options(capture: PresentationChartCapture) -> tuple[
     )),)
 
 
+
+def presentation_pdf_render_options(capture: PresentationChartCapture) -> tuple[tuple[str, str], ...]:
+    """Keep the existing PDF API; both linked formats share the provenance contract."""
+    return presentation_render_options(capture)
+
 def _validate_replacement(target: Path) -> None:
     """Only replace a complete, verified interactive PDF output pair."""
     sidecar = passport_sidecar_path(target)
@@ -189,5 +194,5 @@ def publish_presentation_pdf(
 
     return execute_report_output_transaction(
         target, produce, passport, overwrite=overwrite,
-        validate_before_publish=validate_publication,
+        validate_before_publish=validate_publication, single_file_only=True,
     )

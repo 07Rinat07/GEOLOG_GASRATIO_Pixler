@@ -161,3 +161,20 @@ def test_publication_can_replace_previous_format_without_selection_manifest(qapp
     result = _publish(path, _prepared(), lambda: None, overwrite=True)
     options = dict(load_report_passport(result.passport_path)["render"]["options"])
     assert options["selected_object_ids"] == '["candidate:1", "candidate:0"]'
+
+
+@pytest.mark.parametrize("existing_pair", (False, True))
+def test_overwrite_preserves_unrelated_numbered_pdf_and_passport(qapp, tmp_path, existing_pair):
+    path = tmp_path / "report.pdf"
+    neighbor = tmp_path / "report_page_001.pdf"
+    prepared = _prepared()
+    neighbor_result = _publish(neighbor, prepared, lambda: None)
+    prior = neighbor.read_bytes(), neighbor_result.passport_path.read_bytes()
+    if existing_pair:
+        _publish(path, prepared, lambda: None)
+    result = _publish(path, prepared, lambda: None, overwrite=True)
+    assert result.primary_path == path
+    assert load_report_passport(result.passport_path)["artifacts"][0]["file_name"] == path.name
+    assert (neighbor.read_bytes(), neighbor_result.passport_path.read_bytes()) == prior
+    assert load_report_passport(neighbor_result.passport_path)["artifacts"][0]["file_name"] == neighbor.name
+    assert set(tmp_path.iterdir()) == {path, result.passport_path, neighbor, neighbor_result.passport_path}
