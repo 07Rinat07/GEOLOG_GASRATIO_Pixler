@@ -68,6 +68,7 @@ def execute_report_output_transaction(
     *,
     overwrite: bool = False,
     validate_before_publish: Callable[[], None] | None = None,
+    single_file_only: bool = False,
 ) -> ReportOutputTransactionResult:
     """Render output and passport as one recoverable filesystem transaction.
 
@@ -75,6 +76,9 @@ def execute_report_output_transaction(
     completed staged bytes, signs the final passport, journals backups and replacements, then
     verifies the installed files before declaring the transaction committed. The optional
     validator runs after staging both artifacts and before replacing existing outputs.
+    Single-file publishers must opt in to single_file_only: only the requested
+    output and its passport may be replaced; legacy numbered-page cleanup is
+    never run for that transaction.
     """
 
     target = Path(output)
@@ -101,6 +105,8 @@ def execute_report_output_transaction(
         produced_value = producer(staged_target)
         staged_outputs = _normalize_staged_outputs(produced_value, workspace)
         final_outputs = tuple(target.parent / path.relative_to(workspace) for path in staged_outputs)
+        if single_file_only and final_outputs != (target,):
+            raise ReportOutputTransactionError("Single-file transaction must produce only the requested output")
         if len(set(final_outputs)) != len(final_outputs):
             raise ReportOutputTransactionError("Транзакция содержит повторяющиеся output-файлы")
         if not overwrite:
@@ -119,7 +125,7 @@ def execute_report_output_transaction(
             overwrite=False,
         )
 
-        obsolete = _obsolete_output_paths(target, final_outputs, sidecar) if overwrite else ()
+        obsolete = _obsolete_output_paths(target, final_outputs, sidecar) if overwrite and not single_file_only else ()
         destinations: list[tuple[Path, Path | None]] = list(zip(final_outputs, staged_outputs, strict=True))
         destinations.append((sidecar, staged_sidecar))
         destinations.extend((path, None) for path in obsolete)

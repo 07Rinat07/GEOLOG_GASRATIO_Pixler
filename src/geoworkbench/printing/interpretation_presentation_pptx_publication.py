@@ -148,5 +148,5 @@ def publish_linked_presentation_pptx(
 
     return execute_report_output_transaction(
         target, produce, passport, overwrite=overwrite,
-        validate_before_publish=validate_publication,
+        validate_before_publish=validate_publication, single_file_only=True,
     )

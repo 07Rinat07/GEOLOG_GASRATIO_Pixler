@@ -210,3 +210,20 @@ def test_export_seam_rechecks_live_approval_after_renderer(qapp, tmp_path, stale
         result = export()
         assert path.is_file()
         assert load_report_passport(result.passport_path)["render"]["output_format"] == "pptx"
+
+
+@pytest.mark.parametrize("existing_pair", (False, True))
+def test_overwrite_preserves_unrelated_numbered_pptx_and_passport(qapp, tmp_path, existing_pair):
+    path = tmp_path / "report.pptx"
+    neighbor = tmp_path / "report_page_001.pptx"
+    prepared = _prepared()
+    neighbor_result = _publish(neighbor, prepared)
+    prior = neighbor.read_bytes(), neighbor_result.passport_path.read_bytes()
+    if existing_pair:
+        _publish(path, prepared)
+    result = _publish(path, prepared, overwrite=True)
+    assert result.primary_path == path
+    assert load_report_passport(result.passport_path)["artifacts"][0]["file_name"] == path.name
+    assert (neighbor.read_bytes(), neighbor_result.passport_path.read_bytes()) == prior
+    assert load_report_passport(neighbor_result.passport_path)["artifacts"][0]["file_name"] == neighbor.name
+    assert set(tmp_path.iterdir()) == {path, result.passport_path, neighbor, neighbor_result.passport_path}
