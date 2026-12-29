@@ -9,7 +9,7 @@ import pytest
 from geoworkbench.printing import interpretation_presentation_pptx_publication as publication
 from geoworkbench.printing.interpretation_presentation_pptx_chart import prepare_presentation_pptx_charts
 from geoworkbench.printing.interpretation_presentation_pptx_export import export_linked_presentation_pptx
-from geoworkbench.printing.interpretation_presentation_pptx_package import PptxSlide, PptxText
+from geoworkbench.printing.interpretation_presentation_pptx_package import PptxHighlight, PptxSlide, PptxText
 from geoworkbench.services.interpretation_presentation_chart_placement import PlacementRect
 from geoworkbench.services.interpretation_presentation_page_map import PresentationCardPagination
 from geoworkbench.services.report_output_transaction import execute_report_output_transaction
@@ -40,11 +40,11 @@ def _render_slides(layout):
     return tuple(slides)
 
 
-def _prepared(selected=("candidate:1", "candidate:0"), *, renderer=publication.LINKED_PPTX_RENDERER):
+def _prepared(selected=("candidate:1", "candidate:0"), *, renderer=publication.LINKED_PPTX_RENDERER, overview_rows_per_page=1):
     session, _, source, approval = _context("pptx", selected)
     layout = _build(session, source, approval, tuple(
         PresentationCardPagination(key, 2 if i == 0 else 1) for i, key in enumerate(selected)
-    ))
+    ), overview_rows_per_page=overview_rows_per_page)
     slides = _render_slides(layout)
     capture = layout.capture
     geo = capture.geometry
@@ -227,3 +227,49 @@ def test_overwrite_preserves_unrelated_numbered_pptx_and_passport(qapp, tmp_path
     assert (neighbor.read_bytes(), neighbor_result.passport_path.read_bytes()) == prior
     assert load_report_passport(neighbor_result.passport_path)["artifacts"][0]["file_name"] == neighbor.name
     assert set(tmp_path.iterdir()) == {path, result.passport_path, neighbor, neighbor_result.passport_path}
+
+
+
+@pytest.mark.parametrize("case", ("swapped", "coincident", "partial", "covered", "duplicate", "return_covered", "unlabeled", "wrong_name"))
+def test_linked_navigation_rows_remain_independent_and_reachable(qapp, tmp_path, case):
+    layout, slides, passport = _prepared(overview_rows_per_page=2)
+    modified = list(slides)
+    page_index = 2 if case == "return_covered" else 1
+    shapes = list(modified[page_index].shapes)
+    last = shapes[-1]
+    first = shapes[-2]
+    assert isinstance(last, PptxText)
+    if case == "swapped":
+        shapes[-2] = replace(first, jump_to=last.jump_to)
+        shapes[-1] = replace(last, jump_to=first.jump_to)
+    elif case == "coincident":
+        shapes[-1] = replace(last, rect=first.rect)
+    elif case == "partial":
+        shapes[-1] = replace(last, rect=PlacementRect(520, 125, 930, 155))
+    elif case in {"covered", "return_covered"}:
+        shapes.append(PptxHighlight("cover", last.rect, "FFFFFF", opacity=100))
+    elif case == "unlabeled":
+        shapes[-1] = PptxHighlight(last.name, last.rect, "4080A0", opacity=80, jump_to=last.jump_to)
+    elif case == "wrong_name":
+        shapes[-1] = replace(last, name="wrong-id")
+    elif case == "duplicate":
+        shapes.append(replace(last, name="extra-link", rect=PlacementRect(520, 200, 930, 230)))
+    modified[page_index] = PptxSlide(tuple(shapes))
+    path = tmp_path / "report.pptx"
+    original = _publish(path, (layout, slides, passport))
+    before = path.read_bytes(), original.passport_path.read_bytes()
+    with pytest.raises(ValueError):
+        _publish(path, (layout, tuple(modified), passport), overwrite=True)
+    assert (path.read_bytes(), original.passport_path.read_bytes()) == before
+
+
+
+def test_nonlinked_background_behind_navigation_text_is_allowed(qapp, tmp_path):
+    layout, slides, passport = _prepared(overview_rows_per_page=2)
+    shapes = list(slides[1].shapes)
+    row = shapes[-1]
+    shapes.insert(len(shapes) - 1, PptxHighlight("row-background", row.rect, "DDEEFF", opacity=100))
+    modified = list(slides)
+    modified[1] = PptxSlide(tuple(shapes))
+    result = _publish(tmp_path / "report.pptx", (layout, tuple(modified), passport))
+    assert result.primary_path.is_file()

@@ -28,6 +28,12 @@ from geoworkbench.services.report_passport import (
 )
 
 LINKED_PPTX_RENDERER = "presentation-pptx-linked:1"
+PPTX_RETURN_CONTROL_NAME = "return"
+
+
+def presentation_pptx_overview_row_name(object_id: str) -> str:
+    """Bind an editable overview row to the approved stable object ID."""
+    return f"row:{object_id}"
 
 
 def presentation_pptx_render_options(capture: PresentationChartCapture) -> tuple[tuple[str, str], ...]:
@@ -75,26 +81,42 @@ def _validate_slides(layout: PresentationChartPages, slides: tuple[PptxSlide, ..
         controls = slide.shapes[len(prefix):]
         if not any(isinstance(shape, PptxText) and shape.text.strip() for shape in controls):
             raise ValueError("PPTX slide has no visible report text")
-        targets: set[int] = set()
-        for shape in controls:
+        page = item.page
+        expected: dict[str, int] = {}
+        if page.kind == "overview":
+            expected = {
+                presentation_pptx_overview_row_name(key): destinations[key]
+                for key in page.object_ids
+            }
+        elif page.kind == "card":
+            if page.return_overview_index is None:
+                raise ValueError("PPTX card has no approved overview")
+            expected = {PPTX_RETURN_CONTROL_NAME: page.return_overview_index}
+        targets: dict[str, int] = {}
+        for index, shape in enumerate(controls):
             if not isinstance(shape, (PptxText, PptxHighlight)):
                 raise ValueError("Unexpected non-text PPTX control")
             if item.chart is not None and item.chart.placement.destination.intersection(shape.rect):
                 raise ValueError("PPTX controls overlap the approved chart")
-            if shape.jump_to is not None:
-                if isinstance(shape, PptxHighlight) and shape.opacity == 0:
-                    raise ValueError("Invisible PPTX navigation control")
-                if isinstance(shape, PptxText) and not shape.text.strip():
-                    raise ValueError("Empty PPTX navigation control")
-                targets.add(shape.jump_to)
-        page = item.page
-        expected: set[int] = set()
-        if page.kind == "overview":
-            expected = {destinations[key] for key in page.object_ids}
-        elif page.kind == "card":
-            if page.return_overview_index is None:
-                raise ValueError("PPTX card has no approved overview")
-            expected = {page.return_overview_index}
+            if shape.jump_to is None:
+                continue
+            # Chart hot spots are already verified in the required prefix.
+            # The independent list/return control must be labeled, bound to
+            # the exact selected object, and not obscured by another shape.
+            if not isinstance(shape, PptxText) or not shape.text.strip():
+                raise ValueError("PPTX navigation requires a labeled text control")
+            if shape.name in targets or expected.get(shape.name) != shape.jump_to:
+                raise ValueError("PPTX navigation control does not match its approved object")
+            for other_index, other in enumerate(controls):
+                if other_index == index:
+                    continue
+                if not isinstance(other, (PptxText, PptxHighlight)):
+                    raise ValueError("Unexpected non-text PPTX control")
+                if shape.rect.intersection(other.rect) and (
+                    other.jump_to is not None or isinstance(other, PptxText) or other_index > index
+                ):
+                    raise ValueError("PPTX navigation control overlaps another control")
+            targets[shape.name] = shape.jump_to
         if targets != expected:
             raise ValueError("PPTX visible navigation does not cover the approved destinations")
     return charts.png
@@ -112,7 +134,9 @@ def publish_linked_presentation_pptx(
     """Write, reopen and fingerprint the final native PPTX before replacement.
 
     This is a linked-only seam, not a timing/animation verifier. The caller
-    must build slides from the confirmed content and provide a live validator
+    must build slides from the confirmed content, name linked overview rows
+    via presentation_pptx_overview_row_name and card return links via
+    PPTX_RETURN_CONTROL_NAME, and provide a live validator
     for consent, dataset/source and axis after any UI event or dialog.
     """
     target = Path(output)
