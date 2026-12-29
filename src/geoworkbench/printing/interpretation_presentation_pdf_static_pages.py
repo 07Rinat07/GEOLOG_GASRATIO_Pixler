@@ -18,7 +18,9 @@ from geoworkbench.printing.interpretation_presentation_text_layout import (
     PresentationTextPage,
     paginate_presentation_text,
 )
-from geoworkbench.printing.report_author_symbols import AUTHOR_SYMBOLS
+from geoworkbench.printing.interpretation_presentation_card_text import (
+    PRESENTATION_LABELS, presentation_object_text,
+)
 from geoworkbench.printing.unicode_support import print_font
 from geoworkbench.project.session import ProjectSession
 from geoworkbench.services.hydrocarbon_interpretation_legacy import HydrocarbonInterpretationReport
@@ -35,12 +37,10 @@ from geoworkbench.services.interpretation_presentation_intervals import Presenta
 from geoworkbench.services.interpretation_presentation_legacy_alignment import (
     ConfirmedPresentationLegacyAlignment,
 )
-from geoworkbench.services.interpretation_presentation_points import point_measurement_details
 from geoworkbench.services.interpretation_presentation_page_map import (
     MAX_PRESENTATION_PAGES,
     PresentationCardPagination,
 )
-from geoworkbench.services.localization import AppLanguage
 from geoworkbench.services.report_output_transaction import ReportOutputTransactionResult
 
 
@@ -52,48 +52,6 @@ _ROW_HORIZONTAL_PADDING, _ROW_VERTICAL_PADDING = 8, 4
 _ROW_PAGE_NUMBER_LEFT = _PANEL_RIGHT - 72
 _CARD_TEXT_HEIGHT = 350
 _CHART_VIEWPORT = PlacementRect(24, 24, _PANEL_LEFT - 20, _PAGE_HEIGHT - 24)
-_LABELS = {
-    "ru": ("Обзор", "Карточка", "К обзору", "стр.", "Нет выбранных объектов"),
-    "kk": ("Шолу", "Карточка", "Шолуға", "б.", "Таңдалған нысандар жоқ"),
-    "en": ("Overview", "Card", "Back to overview", "p.", "No selected objects"),
-}
-_SOURCE_LABELS = {
-    "ru": ("Источник", "кандидат по методике", "авторский интервал", "авторская отметка"),
-    "kk": ("Дереккөз", "әдістеме бойынша үміткер", "авторлық аралық", "авторлық белгі"),
-    "en": ("Source", "Method candidate", "Authored interval", "Authored annotation"),
-}
-
-
-def _object_text(
-    item: PresentationReportInterval | PresentationAnnotationCard,
-    unit: str,
-    axis: IndexType,
-    language: str,
-) -> tuple[str, str]:
-    source_label, candidate_label, interval_label, annotation_label = _SOURCE_LABELS[language]
-    details: tuple[str | None, ...]
-    if isinstance(item, PresentationReportInterval):
-        source = candidate_label if item.source == "method_candidate" else interval_label
-        title = item.label or item.object_id
-        depth = f"{item.top_depth} – {item.bottom_depth} {unit}"
-        details = (item.interpretation_name, item.interval_type, item.primary_mnemonic,
-                   item.fluid_hypothesis, item.comment)
-    else:
-        source = annotation_label
-        annotation = item.annotation
-        title = annotation.kind.value
-        if annotation.symbol_id is not None:
-            # The catalogue name distinguishes textless marks at the same depth
-            # without inventing geological significance or altering coordinates.
-            symbol = next(spec for spec in AUTHOR_SYMBOLS if spec.symbol_id == annotation.symbol_id)
-            title = f"{title} ({symbol.label(AppLanguage(language))})"
-        depth = f"{annotation.top_depth} {unit}"
-        if annotation.top_depth != annotation.bottom_depth:
-            depth = f"{annotation.top_depth} – {annotation.bottom_depth} {unit}"
-        details = (annotation.text, *point_measurement_details(item.measurements, item.requested_curve_keys, language))
-    card_lines = (title, f"{depth} ({axis.value.upper()})", f"{source_label}: {source}")
-    return f"{title}\n{depth}", "\n".join((*card_lines, *(detail for detail in details if detail)))
-
 
 def _draw_lines(
     painter: QPainter, page: PresentationTextPage, font: QFont, left: float, top: float,
@@ -129,7 +87,7 @@ def _measure_overview(
     summaries = {}
     row_height = _ROW_MIN_HEIGHT
     for item in objects:
-        summary, _ = _object_text(item, unit, axis, language)
+        summary, _ = presentation_object_text(item, unit, axis, language)
         page, = paginate_presentation_text(
             summary, font, writer, width=width, first_page_height=height,
             continuation_height=height, max_pages=1,
@@ -180,7 +138,7 @@ def _plan_presentation_pdf(
         for item in data.objects:
             if remaining < 1:
                 raise ValueError("Presentation PDF page limit exceeded")
-            _, detail = _object_text(item, data.depth_unit, data.axis_type, data.language)
+            _, detail = presentation_object_text(item, data.depth_unit, data.axis_type, data.language)
             pages = _measure_card(detail, writer, remaining)
             plans.append(PresentationCardPagination(item.object_id, len(pages)))
             remaining -= len(pages)
@@ -228,7 +186,7 @@ def render_presentation_pdf_static_pages(
     if layout.capture.target != "interactive_pdf":
         raise ValueError("Interactive PDF layout required")
     capture = layout.capture
-    overview_label, card_label, return_label, page_label, empty_label = _LABELS[capture.language]
+    overview_label, card_label, return_label, page_label, empty_label = PRESENTATION_LABELS[capture.language]
     objects = {item.object_id: item for item in layout.capture.objects}
     links = {entry.object_id: entry for entry in layout.navigation}
     rows: dict[str, PlacementRect] = {}
@@ -290,7 +248,7 @@ def render_presentation_pdf_static_pages(
                     rows[object_id] = area
             elif page.kind == "card":
                 object_id, = page.object_ids
-                _, detail = _object_text(
+                _, detail = presentation_object_text(
                     objects[object_id], capture.geometry.depth_unit, capture.axis_type, capture.language,
                 )
                 if page.card_part is None or page.card_parts is None:
