@@ -716,3 +716,17 @@ def ratio_reference_summary_uri(
     if not image.save(buffer, "PNG"):  # type: ignore[call-overload]
         raise RuntimeError("Не удалось создать диаграммы газовых отношений")
     return "data:image/png;base64," + base64.b64encode(buffer_data.data()).decode("ascii")
+
+
+def interval_ratio_summary_uri(
+    dataset: Dataset, language: AppLanguage,
+    *, candidates: Sequence[HydrocarbonCandidateInterval],
+) -> str:
+    """Report-specific summary, using only paired calculated interval values.
+
+    Keep raw measured sample diagrams available to the standalone renderer.
+    The report adapter never falls back to raw samples when no interval exists.
+    """
+    return ratio_reference_summary_uri(
+        interval_ratio_dataset(dataset, candidates), language, candidates=candidates,
+    )
