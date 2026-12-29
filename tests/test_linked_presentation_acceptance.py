@@ -9,7 +9,10 @@ import pymupdf as fitz
 from tools.capture_linked_presentation_exports import create_linked_presentation_acceptance_bundle
 
 
-def test_linked_presentation_acceptance_corpus(qapp, tmp_path: Path):
+def test_linked_presentation_acceptance_corpus(qapp, tmp_path: Path, monkeypatch):
+    from geoworkbench.services import report_passport
+
+    monkeypatch.setattr(report_passport.mimetypes, "guess_type", lambda _name: (None, None))
     manifest = create_linked_presentation_acceptance_bundle(tmp_path)
     assert manifest["status"] == "generated_and_structurally_validated"
     assert manifest["powerpoint_2016_slideshow"] == "not_performed_by_ci"

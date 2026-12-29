@@ -179,6 +179,11 @@ def create_linked_presentation_acceptance_bundle(output_dir: Path) -> dict[str, 
             )
             passport = load_report_passport(result.passport_path)
             verify_report_output_artifacts(passport, folder)
+            expected_media_type = (
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                if suffix == "pptx" else "application/pdf"
+            )
+            assert passport["artifacts"][0]["media_type"] == expected_media_type
             options = dict(passport["render"]["options"])
             assert loads(options["selected_object_ids"]) == list(_SELECTED)
             assert passport["language"] == language.value
