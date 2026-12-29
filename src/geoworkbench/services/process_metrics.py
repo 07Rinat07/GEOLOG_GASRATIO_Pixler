@@ -26,6 +26,8 @@ def process_memory_snapshot() -> ProcessMemorySnapshot:
 
 
 def _windows_process_memory_snapshot() -> ProcessMemorySnapshot:
+    if sys.platform != "win32":
+        return ProcessMemorySnapshot(None, None)
     try:
         import ctypes
         from ctypes import wintypes
