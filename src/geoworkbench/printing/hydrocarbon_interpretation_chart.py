@@ -14,6 +14,7 @@ from geoworkbench.printing.gas_context_track import (
 from dataclasses import dataclass
 from html import escape
 from math import isfinite
+from typing import TypedDict
 
 import numpy as np
 from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QLineF, QPointF, QRectF, Qt
@@ -263,6 +264,11 @@ class RenderedInterpretationChart:
     geometry: InterpretationChartPlotGeometry | None
 
 
+class _PanelOptions(TypedDict, total=False):
+    presentation_layout: bool
+    ratio_scale: str
+
+
 def render_hydrocarbon_interpretation_chart(
     report: HydrocarbonInterpretationReport,
     dataset: Dataset,
@@ -503,6 +509,12 @@ def render_hydrocarbon_interpretation_chart(
             )
             for panel_index in range(len(panels))
         )
+        # Keep the legacy/default draw hook unchanged, forwarding only enabled options.
+        panel_options: _PanelOptions = {}
+        if presentation_layout:
+            panel_options["presentation_layout"] = True
+        if chart_panels.ratio_scale != "auto":
+            panel_options["ratio_scale"] = chart_panels.ratio_scale
         for (panel_name, curves), rect in zip(panels, panel_rects, strict=True):
             _draw_panel(
                 painter,
@@ -517,8 +529,7 @@ def render_hydrocarbon_interpretation_chart(
                 language,
                 display_hints,
                 header_height,
-                ratio_scale=chart_panels.ratio_scale,
-                **({"presentation_layout": True} if presentation_layout else {}),
+                **panel_options,
             )
 
         if panel_rects and candidates:
