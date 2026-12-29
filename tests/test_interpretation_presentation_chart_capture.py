@@ -52,7 +52,7 @@ def test_capture_png_and_geometry_use_reviewed_scope(qapp, target, language):
         target=target, report_source=source,
     )
     expected = render_hydrocarbon_interpretation_chart(
-        projected, dataset, AppLanguage(language), chart_panels=panels,
+        projected, dataset, AppLanguage(language), chart_panels=panels, presentation_layout=True,
     )
     assert (result.data_uri, result.geometry) == (expected.data_uri, expected.geometry)
     image = QImage.fromData(b64decode(result.data_uri.split(",", 1)[1]))
@@ -89,3 +89,42 @@ def test_capture_revalidates_after_render(qapp, monkeypatch):
     monkeypatch.setattr(capture, "render_hydrocarbon_interpretation_chart", changed)
     with pytest.raises(ValueError, match="gas candidate changed"):
         _capture(session, source, approval)
+
+
+@pytest.mark.parametrize("target", ("interactive_pdf", "pptx"))
+@pytest.mark.parametrize("language", ("ru", "kk", "en"))
+def test_presentation_chart_fills_vertical_space_and_keeps_depth_ticks_readable(qapp, target, language):
+    import numpy as np
+    import pymupdf as fitz
+    from geoworkbench.services.interpretation_presentation_chart_placement import PlacementRect, fit_chart_image
+
+    session, dataset, source, approval = _review(target, language)
+    selected = _capture(session, source, approval)
+    data = approval.review.data
+    projected = prepare_presentation_chart_report(
+        session, source.report, approval, active_confirmation=approval, target=target, report_source=source,
+    )
+    ordinary = render_hydrocarbon_interpretation_chart(projected, dataset, AppLanguage(language),
+                                                       chart_panels=data.document_scope.chart_panels)
+    def metrics(rendered):
+        g = rendered.geometry
+        placement = fit_chart_image(g.image_width, g.image_height, PlacementRect(24, 24, 500, 516))
+        factor = placement.destination.width / g.image_width
+        pix = fitz.Pixmap(b64decode(rendered.data_uri.split(",", 1)[1]))
+        arr = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, pix.n)[:, :, :3]
+        y = round(g.depth_y(1055.0))
+        x = round(g.plot_left)
+        # Actual dark glyph pixels, excluding the axis border/grid and tick stroke.
+        ink = np.all(arr[y-25:y+26, x+8:x+105] < 120, axis=2)
+        occupied = np.flatnonzero(ink.any(axis=1))
+        assert occupied.size
+        return (g.plot_bottom-g.plot_top)*factor, (occupied[-1]-occupied[0]+1)*factor
+
+    baseline_height, baseline_tick = metrics(ordinary)
+    height, tick = metrics(selected)
+    assert height >= 1.40 * baseline_height
+    assert tick >= 1.40 * baseline_tick
+    assert tick >= 5.0
+    assert selected.geometry.top_depth == ordinary.geometry.top_depth
+    assert selected.geometry.bottom_depth == ordinary.geometry.bottom_depth
+    assert selected.geometry.depth_unit == ordinary.geometry.depth_unit
