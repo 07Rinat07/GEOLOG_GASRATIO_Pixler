@@ -150,3 +150,27 @@ def test_pencil_resolved_before_copy_analysis(imported_window, monkeypatch, acti
     getattr(window, action)()
     assert calls == [dataset]
     assert not view.has_pending_curve_pencil_points
+
+
+def test_hidden_pencil_mode_controls_have_native_owner(imported_window):
+    from shiboken6 import isValid
+
+    view = imported_window.tablet_view
+    label = view._curve_pencil_mode_label
+    selector = view._curve_pencil_mode_selector
+    assert isValid(label) and isValid(selector)
+    assert label.parent() is view._curve_pencil_bar
+    assert selector.parent() is view._curve_pencil_bar
+    assert label.isHidden() and selector.isHidden()
+
+
+def test_las_import_releases_each_completed_progress_dialog(imported_window):
+    from PySide6.QtWidgets import QProgressDialog
+
+    window = imported_window
+    assert not window.findChildren(QProgressDialog)
+    source = Path(__file__).parent / "fixtures/las_sync/01_initial.las"
+    original = source.read_bytes()
+    window._open_las_files((source,), LasImportMode.COMPATIBLE)
+    assert not window.findChildren(QProgressDialog)
+    assert source.read_bytes() == original

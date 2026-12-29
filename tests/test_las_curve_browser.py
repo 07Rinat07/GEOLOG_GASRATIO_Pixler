@@ -1,4 +1,5 @@
 import numpy as np
+from shiboken6 import delete
 
 from geoworkbench.domain.models import (
     CurveData,
@@ -54,6 +55,7 @@ def test_curve_browser_shows_metadata_and_recommended_selection(qapp) -> None:
     )
     assert empty.isDisabled()
     browser.close()
+    delete(browser)
 
 
 def test_curve_browser_filters_by_description(qapp) -> None:
@@ -69,6 +71,7 @@ def test_curve_browser_filters_by_description(qapp) -> None:
     ]
     assert visible == ["BIT_RPM"]
     browser.close()
+    delete(browser)
 
 
 def test_curve_browser_shows_canonical_mnemonic_and_reference_range(qapp) -> None:
@@ -86,3 +89,4 @@ def test_curve_browser_shows_canonical_mnemonic_and_reference_range(qapp) -> Non
     assert c1.text(6) != "—"
     assert "Sensors.DB" in c1.toolTip(0)
     browser.close()
+    delete(browser)

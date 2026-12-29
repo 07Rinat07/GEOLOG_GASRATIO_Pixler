@@ -1,4 +1,5 @@
 from PySide6.QtWidgets import QTableWidget
+from shiboken6 import delete
 
 from geoworkbench.calculations.interval_statistics import CurveIntervalStatistics
 from geoworkbench.services.localization import AppLanguage
@@ -30,6 +31,7 @@ def test_interval_statistics_panel_renders_and_copies(qapp) -> None:
     assert "Dataset\tDataset A" in qapp.clipboard().text()
     assert "Rate of Penetration\tROP\tm/h\tAvailable\t3\t0\t1\t75" in qapp.clipboard().text()
     panel.close()
+    delete(panel)
 
 
 def test_interval_statistics_panel_marks_missing_values(qapp) -> None:
@@ -48,6 +50,7 @@ def test_interval_statistics_panel_marks_missing_values(qapp) -> None:
     assert panel.table.item(0, 2).text() == "—"
     assert panel.table.item(0, 3).text() == "—"
     panel.close()
+    delete(panel)
 
 
 def test_interval_statistics_panel_switches_between_side_and_bottom_modes(qapp) -> None:
@@ -62,3 +65,4 @@ def test_interval_statistics_panel_switches_between_side_and_bottom_modes(qapp) 
     assert panel.summary.wordWrap() is True
     assert panel.table.columnWidth(1) == 58
     panel.close()
+    delete(panel)
