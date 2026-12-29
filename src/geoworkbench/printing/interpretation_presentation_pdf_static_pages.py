@@ -30,15 +30,18 @@ from geoworkbench.services.interpretation_presentation_content import (
     PresentationAnnotationCard,
     PresentationContentData,
 )
-from geoworkbench.services.interpretation_presentation_document_text import presentation_title_lines
+from geoworkbench.services.interpretation_presentation_document_text import (
+    PresentationNarrativeKind, presentation_narratives, presentation_title_lines,
+)
 from geoworkbench.services.interpretation_presentation_intervals import PresentationReportInterval
+from geoworkbench.services.interpretation_presentation_document_scope import PresentationDocumentScope
 
 from geoworkbench.services.interpretation_presentation_legacy_alignment import (
     ConfirmedPresentationLegacyAlignment,
 )
 from geoworkbench.services.interpretation_presentation_page_map import (
     MAX_PRESENTATION_PAGES,
-    PresentationCardPagination,
+    PresentationCardPagination, PresentationNarrativePagination, validate_presentation_narrative_pages,
 )
 from geoworkbench.services.report_output_transaction import ReportOutputTransactionResult
 
@@ -50,6 +53,8 @@ _ROW_BOTTOM, _ROW_GAP = _PAGE_HEIGHT - 24, 3
 _ROW_HORIZONTAL_PADDING, _ROW_VERTICAL_PADDING = 8, 4
 _ROW_PAGE_NUMBER_LEFT = _PANEL_RIGHT - 72
 _CARD_TEXT_HEIGHT = 350
+_NARRATIVE_HEADING = PlacementRect(50, 34, 910, 90)
+_NARRATIVE_BODY = PlacementRect(50, 105, 910, 512)
 _CHART_VIEWPORT = PlacementRect(24, 24, _PANEL_LEFT - 20, _PAGE_HEIGHT - 24)
 
 
@@ -107,15 +112,26 @@ def _measure_card(
     )
 
 
+def _measure_narratives(
+    scope: PresentationDocumentScope, language: str, writer: QPdfWriter,
+) -> dict[PresentationNarrativeKind, tuple[PresentationTextPage, ...]]:
+    return {
+        section.kind: paginate_presentation_text(
+            section.text, _body_font(), writer, width=_NARRATIVE_BODY.width,
+            first_page_height=_NARRATIVE_BODY.height, continuation_height=_NARRATIVE_BODY.height,
+        ) for section in presentation_narratives(scope, language)
+    }
+
+
 def plan_presentation_pdf_cards(data: PresentationContentData) -> tuple[PresentationCardPagination, ...]:
     """Measure all continuations with the same PDF device as the renderer."""
-    _, plans = _plan_presentation_pdf(data)
+    _, plans, _ = _plan_presentation_pdf(data)
     return plans
 
 
 def _plan_presentation_pdf(
     data: PresentationContentData,
-) -> tuple[int, tuple[PresentationCardPagination, ...]]:
+) -> tuple[int, tuple[PresentationCardPagination, ...], tuple[PresentationNarrativePagination, ...]]:
     if data.target != "interactive_pdf":
         raise ValueError("Interactive PDF layout required")
     if len(data.objects) > MAX_PRESENTATION_PAGES - 2:
@@ -131,8 +147,12 @@ def _plan_presentation_pdf(
             data.objects, data.depth_unit, data.axis_type, data.language, writer,
         )
         capacity = (_ROW_BOTTOM - _ROW_TOP + _ROW_GAP) // row_height
+        if capacity < 1:
+            raise ValueError("Overview label does not fit the reserved page area")
+        narrative_pages = _measure_narratives(data.document_scope, data.language, writer)
+        narratives = tuple(PresentationNarrativePagination(kind, len(pages)) for kind, pages in narrative_pages.items())
         overviews = max(1, (len(data.objects) + capacity - 1) // capacity)
-        remaining = MAX_PRESENTATION_PAGES - 1 - overviews
+        remaining = MAX_PRESENTATION_PAGES - 1 - overviews - sum(spec.page_count for spec in narratives)
         if len(data.objects) > remaining:
             raise ValueError("Presentation PDF page limit exceeded")
         for item in data.objects:
@@ -142,7 +162,7 @@ def _plan_presentation_pdf(
             pages = _measure_card(detail, writer, remaining)
             plans.append(PresentationCardPagination(item.object_id, len(pages)))
             remaining -= len(pages)
-        return capacity, tuple(plans)
+        return capacity, tuple(plans), narratives
     finally:
         del writer
         buffer.close()
@@ -164,11 +184,11 @@ def export_static_presentation_pdf(
     """Measure, render and publish the link-navigation presentation PDF."""
     if confirmation is not get_active_confirmation():
         raise ValueError("Combined presentation confirmation is not active")
-    overview_capacity, pagination = _plan_presentation_pdf(confirmation.review.data)
+    overview_capacity, pagination, narratives = _plan_presentation_pdf(confirmation.review.data)
     return export_presentation_pdf(
         output, session, report, confirmation, get_active_confirmation=get_active_confirmation,
         report_source=report_source, report_name=report_name, overview_rows_per_page=overview_capacity,
-        card_paginations=pagination, overview_viewport=_CHART_VIEWPORT, card_viewport=_CHART_VIEWPORT,
+        card_paginations=pagination, narrative_paginations=narratives, overview_viewport=_CHART_VIEWPORT, card_viewport=_CHART_VIEWPORT,
         render_pages=lambda layout: render_presentation_pdf_static_pages(layout, report_name),
         legacy_alignment=legacy_alignment, get_active_legacy_alignment=get_active_legacy_alignment,
         overwrite=overwrite,
@@ -186,6 +206,7 @@ def render_presentation_pdf_static_pages(
     if layout.capture.target != "interactive_pdf":
         raise ValueError("Interactive PDF layout required")
     capture = layout.capture
+    validate_presentation_narrative_pages(tuple(item.page for item in layout.pages), capture.document_scope, capture.language)
     overview_label, card_label, return_label, page_label, empty_label = PRESENTATION_LABELS[capture.language]
     objects = {item.object_id: item for item in layout.capture.objects}
     links = {entry.object_id: entry for entry in layout.navigation}
@@ -217,6 +238,8 @@ def render_presentation_pdf_static_pages(
         row_height, summaries = _measure_overview(
             objects.values(), capture.geometry.depth_unit, capture.axis_type, capture.language, writer,
         )
+        sections = {section.kind: section for section in presentation_narratives(capture.document_scope, capture.language)}
+        narrative_pages = _measure_narratives(capture.document_scope, capture.language, writer)
         for index, item in enumerate(layout.pages):
             if item.page.index != index or (index and not writer.newPage()):
                 raise ValueError("Cannot render presentation page in planned order")
@@ -232,6 +255,13 @@ def render_presentation_pdf_static_pages(
                     bottom_depth=capture.geometry.bottom_depth,
                 )
                 text("\n".join(details), body_font, PlacementRect(50, 115, 910, 512))
+            elif page.kind in ("summary", "conclusion", "remarks"):
+                chunks = narrative_pages[page.kind]
+                if item.chart is not None or page.section_part is None or page.section_parts != len(chunks):
+                    raise ValueError("Measured narrative does not match the presentation page plan")
+                text(f"{sections[page.kind].label} {page.section_part}/{page.section_parts}", heading_font,
+                     _NARRATIVE_HEADING)
+                _draw_lines(painter, chunks[page.section_part - 1], body_font, _NARRATIVE_BODY.left, _NARRATIVE_BODY.top)
             elif page.kind == "overview":
                 text(overview_label, heading_font, PlacementRect(_PANEL_LEFT, 26, _PANEL_RIGHT, 69))
                 if not page.object_ids:

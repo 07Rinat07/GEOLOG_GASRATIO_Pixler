@@ -24,10 +24,15 @@ from geoworkbench.services.interpretation_presentation_chart_placement import Pl
 from geoworkbench.services.interpretation_presentation_content import (
     ConfirmedPresentationContent, PresentationAnnotationCard, PresentationContentData,
 )
-from geoworkbench.services.interpretation_presentation_document_text import presentation_title_lines
+from geoworkbench.services.interpretation_presentation_document_text import (
+    PresentationNarrativeKind, presentation_narratives, presentation_title_lines,
+)
 from geoworkbench.services.interpretation_presentation_intervals import PresentationReportInterval
+from geoworkbench.services.interpretation_presentation_document_scope import PresentationDocumentScope
 from geoworkbench.services.interpretation_presentation_legacy_alignment import ConfirmedPresentationLegacyAlignment
-from geoworkbench.services.interpretation_presentation_page_map import MAX_PRESENTATION_PAGES, PresentationCardPagination
+from geoworkbench.services.interpretation_presentation_page_map import (
+    MAX_PRESENTATION_PAGES, PresentationCardPagination, PresentationNarrativePagination,
+)
 from geoworkbench.services.report_output_transaction import ReportOutputTransactionResult
 
 _PANEL = PlacementRect(520, 82, 934, 512)
@@ -35,6 +40,8 @@ _CARD = PlacementRect(520, 82, 934, 442)
 _RETURN = PlacementRect(520, 466, 934, 510)
 _HEADING = PlacementRect(520, 25, 934, 69)
 _CHART = PlacementRect(24, 24, 500, 516)
+_NARRATIVE_HEADING = PlacementRect(50, 34, 910, 90)
+_NARRATIVE_BODY = PlacementRect(50, 105, 910, 512)
 _BODY, _BODY_SPACING = 14, 22
 _HEADING_FONT, _HEADING_SPACING = 20, 30
 _GAP = 6
@@ -113,6 +120,17 @@ def _measure(
     return _MeasuredCards(row_height, capacity, summaries, cards)
 
 
+def _measure_narratives(
+    scope: PresentationDocumentScope, language: str,
+) -> dict[PresentationNarrativeKind, tuple[tuple[str, ...], ...]]:
+    capacity = int(_NARRATIVE_BODY.height // _BODY_SPACING) - 1
+    result = {}
+    for section in presentation_narratives(scope, language):
+        lines = _lines(section.text, _NARRATIVE_BODY.width, _BODY, _BODY_SPACING)
+        result[section.kind] = tuple(lines[i:i + capacity] for i in range(0, len(lines), capacity))
+    return result
+
+
 def plan_presentation_pptx_cards(data: PresentationContentData) -> tuple[int, tuple[PresentationCardPagination, ...]]:
     if data.target != "pptx":
         raise ValueError("PPTX layout required")
@@ -127,6 +145,8 @@ def render_presentation_pptx_static_slides(layout: PresentationChartPages, repor
     language = capture.language
     overview, card, back, page_label, empty = PRESENTATION_LABELS[language]
     measured = _measure(capture.objects, capture.geometry.depth_unit, capture.axis_type, language)
+    sections = {section.kind: section for section in presentation_narratives(capture.document_scope, language)}
+    narratives = _measure_narratives(capture.document_scope, language)
     links = {entry.object_id: entry for entry in layout.navigation}
     slides = []
     for item, chart_slide in zip(layout.pages, charts.slides, strict=True):
@@ -143,6 +163,14 @@ def render_presentation_pptx_static_slides(layout: PresentationChartPages, repor
                 bottom_depth=capture.geometry.bottom_depth,
             )
             shapes.append(_text("document", "\n".join(lines), PlacementRect(50, 115, 910, 512), language, font_pt=12, spacing=18))
+        elif page.kind in ("summary", "conclusion", "remarks"):
+            chunks = narratives[page.kind]
+            if item.chart is not None or page.section_part is None or page.section_parts != len(chunks):
+                raise ValueError("Measured narrative does not match the presentation page plan")
+            shapes.append(_text("section-heading", f"{sections[page.kind].label} {page.section_part}/{page.section_parts}",
+                                _NARRATIVE_HEADING, language, font_pt=_HEADING_FONT, spacing=_HEADING_SPACING))
+            shapes.append(PptxText("section-text", _NARRATIVE_BODY, "\n".join(chunks[page.section_part - 1]),
+                                   _BODY, _LANG[language], line_spacing_pt=_BODY_SPACING))
         elif page.kind == "overview":
             shapes.append(_text("heading", overview, _HEADING, language,
                                 font_pt=_HEADING_FONT, spacing=_HEADING_SPACING))
@@ -184,11 +212,14 @@ def export_static_presentation_pptx(
     """Plan the text, capture the exact selected chart and publish the linked slides."""
     if confirmation is not get_active_confirmation():
         raise ValueError("Combined presentation confirmation is not active")
-    capacity, pagination = plan_presentation_pptx_cards(confirmation.review.data)
+    data = confirmation.review.data
+    capacity, pagination = plan_presentation_pptx_cards(data)
+    narratives = tuple(PresentationNarrativePagination(kind, len(pages))
+                       for kind, pages in _measure_narratives(data.document_scope, data.language).items())
     return export_linked_presentation_pptx(
         output, session, report, confirmation, get_active_confirmation=get_active_confirmation,
         report_source=report_source, report_name=report_name, overview_rows_per_page=capacity,
-        card_paginations=pagination, overview_viewport=_CHART, card_viewport=_CHART,
+        card_paginations=pagination, narrative_paginations=narratives, overview_viewport=_CHART, card_viewport=_CHART,
         render_slides=lambda layout: render_presentation_pptx_static_slides(layout, report_name),
         legacy_alignment=legacy_alignment, get_active_legacy_alignment=get_active_legacy_alignment,
         overwrite=overwrite,

@@ -22,7 +22,7 @@ from geoworkbench.services.interpretation_presentation_legacy_alignment import (
     ConfirmedPresentationLegacyAlignment,
 )
 from geoworkbench.services.interpretation_presentation_page_map import (
-    PresentationCardPagination,
+    PresentationCardPagination, PresentationNarrativePagination,
     PresentationObjectNavigation,
     PresentationPage,
     build_presentation_page_map,
@@ -52,6 +52,7 @@ def prepare_presentation_chart_pages(
     report_source: PresentationCandidateReport | None,
     overview_rows_per_page: int,
     card_paginations: tuple[PresentationCardPagination, ...],
+    narrative_paginations: tuple[PresentationNarrativePagination, ...] = (),
     overview_viewport: PlacementRect,
     card_viewport: PlacementRect,
     legacy_alignment: ConfirmedPresentationLegacyAlignment | None = None,
@@ -66,7 +67,7 @@ def prepare_presentation_chart_pages(
     page_map = build_presentation_page_map(
         confirmation.review.data,
         overview_rows_per_page=overview_rows_per_page,
-        card_paginations=card_paginations,
+        card_paginations=card_paginations, narrative_paginations=narrative_paginations,
     )
     capture = capture_presentation_chart(
         session, report, confirmation,

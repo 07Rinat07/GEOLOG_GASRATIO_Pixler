@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from hashlib import sha256
 from json import dumps
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from geoworkbench.services.interpretation_presentation_chart_pages import Presen
 from geoworkbench.services.interpretation_presentation_chart_placement import PlacementRect
 from geoworkbench.services.interpretation_presentation_content import PresentationAnnotationCard
 from geoworkbench.services.interpretation_presentation_intervals import PresentationReportInterval
+from geoworkbench.services.interpretation_presentation_document_text import presentation_narratives
 from geoworkbench.services.interpretation_presentation_legacy_alignment import (
     presentation_legacy_alignment_rows,
 )
@@ -41,6 +43,12 @@ def presentation_render_options(capture: PresentationChartCapture) -> tuple[tupl
         PRESENTATION_LINK_NAVIGATION,
         ("selected_object_ids", dumps([item.object_id for item in capture.objects], ensure_ascii=False)),
     )
+    narratives = presentation_narratives(capture.document_scope, capture.language)
+    if narratives:
+        options += (("reviewed_narratives", dumps([
+            {"kind": section.kind, "sha256": sha256(section.text.encode("utf-8")).hexdigest()}
+            for section in narratives
+        ], ensure_ascii=False, sort_keys=True)),)
     point_requests = []
     for item in capture.objects:
         if not isinstance(item, PresentationAnnotationCard) or not item.requested_curve_keys:
