@@ -878,7 +878,7 @@ def _draw_panel(
             left = max(lane.left(), min(x - width / 2, lane.right() - width))
             _paint_preview_text(
                 painter, QRectF(left, lane.top() - height * 0.49, width, height * 0.40),
-                f"{tick * 25}%", visual.typography.caption_pt, visual.palette.text_muted,
+                str(tick * 25), visual.typography.caption_pt, visual.palette.text_muted,
                 Qt.AlignmentFlag.AlignCenter,
             )
         painter.setBrush(Qt.BrushStyle.NoBrush)
