@@ -20,7 +20,7 @@ from geoworkbench.services.interpretation_presentation_chart_overlays import (
 )
 from geoworkbench.services.interpretation_presentation_chart_pages import PresentationChartPages
 from geoworkbench.services.interpretation_presentation_chart_placement import PlacementRect
-from geoworkbench.services.interpretation_presentation_page_map import MAX_PRESENTATION_PAGES
+from geoworkbench.services.interpretation_presentation_page_map import (MAX_PRESENTATION_PAGES, validate_presentation_narrative_pages)
 
 _PNG_PREFIX = "data:image/png;base64,"
 _HIGHLIGHT_COLOR = "1F59B3"
@@ -45,21 +45,22 @@ def _validate_page_map(layout: PresentationChartPages) -> None:
         raise ValueError("PPTX requires an empty title page")
     if tuple(entry.object_id for entry in layout.navigation) != ids:
         raise ValueError("PPTX navigation does not match the selected objects")
+    first_overview, cards_end = validate_presentation_narrative_pages(pages, layout.capture.document_scope, layout.capture.language)
     overview_pages = tuple(page for page in pages if page.kind == "overview")
     if not overview_pages or tuple(obj for page in overview_pages for obj in page.object_ids) != ids:
         raise ValueError("PPTX overviews do not match the selected objects")
-    if tuple(page.index for page in overview_pages) != tuple(range(1, 1 + len(overview_pages))):
+    if tuple(page.index for page in overview_pages) != tuple(range(first_overview, first_overview + len(overview_pages))):
         raise ValueError("PPTX overviews are not consecutive")
     if any(not page.object_ids for page in overview_pages) and (ids or len(overview_pages) != 1):
         raise ValueError("Unexpected empty PPTX overview")
-    next_card = 1 + len(overview_pages)
+    next_card = first_overview + len(overview_pages)
     for entry in layout.navigation:
         if not (
-            1 <= entry.overview_index <= len(overview_pages)
+            first_overview <= entry.overview_index < first_overview + len(overview_pages)
             and 0 <= entry.overview_row < len(pages[entry.overview_index].object_ids)
             and pages[entry.overview_index].object_ids[entry.overview_row] == entry.object_id
             and entry.first_card_index == next_card
-            and 1 <= entry.card_page_count <= len(pages) - next_card
+            and 1 <= entry.card_page_count <= cards_end - next_card
         ):
             raise ValueError("Invalid PPTX navigation destination")
         for part in range(1, entry.card_page_count + 1):
@@ -71,7 +72,7 @@ def _validate_page_map(layout: PresentationChartPages) -> None:
             ):
                 raise ValueError("PPTX card does not match its planned destination")
             next_card += 1
-    if next_card != len(pages):
+    if next_card != cards_end:
         raise ValueError("Unexpected PPTX card pages")
 
 
@@ -95,9 +96,9 @@ def prepare_presentation_pptx_charts(layout: PresentationChartPages) -> Presenta
     slides = []
     for item in layout.pages:
         page, chart = item.page, item.chart
-        if page.kind == "title":
+        if page.kind in ("title", "summary", "conclusion", "remarks"):
             if chart is not None:
-                raise ValueError("PPTX title must not include the chart")
+                raise ValueError("PPTX text-only page must not include the chart")
             slides.append(PptxSlide(()))
             continue
         if chart is None or chart.placement.source != full_image:

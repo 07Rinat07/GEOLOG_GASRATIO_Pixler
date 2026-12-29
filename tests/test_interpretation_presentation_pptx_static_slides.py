@@ -324,3 +324,103 @@ def test_multiple_overviews_and_overlapping_points_preserve_every_return(qapp, t
                 assert card["return"][1] == f"slide{overview}.xml"
                 found.extend(line for line in card["card-text"][0] if line.startswith("Long-remark-"))
         assert first > 0 and found == remarks
+
+
+@pytest.mark.parametrize("mutation", ("source", "page-map"))
+def test_measured_plan_rejects_changed_capture_without_replacing_previous_output(qapp, tmp_path, monkeypatch, mutation):
+    from geoworkbench.printing import interpretation_presentation_pptx_export as seam
+
+    session, _, source, approval = _context("pptx", ("candidate:1", "candidate:0"))
+    path = tmp_path / "existing.pptx"
+    kwargs = dict(get_active_confirmation=lambda: approval, report_source=source, report_name="Presentation")
+    result = export_static_presentation_pptx(path, session, source.report, approval, **kwargs)
+    before = (path.read_bytes(), result.passport_path.read_bytes())
+    real_prepare = seam.prepare_presentation_chart_pages
+
+    def prepare(*args, **kw):
+        layout = real_prepare(*args, **kw)
+        if mutation == "source":
+            objects = (replace(layout.capture.objects[0], label="Unreviewed replacement"), *layout.capture.objects[1:])
+            return replace(layout, capture=replace(layout.capture, objects=objects))
+        nav = layout.navigation
+        return replace(layout, navigation=(replace(nav[0], overview_row=nav[0].overview_row + 1), *nav[1:]))
+
+    monkeypatch.setattr(seam, "prepare_presentation_chart_pages", prepare)
+    with pytest.raises(ValueError, match="differs from measured text plan"):
+        export_static_presentation_pptx(path, session, source.report, approval, overwrite=True, **kwargs)
+    assert (path.read_bytes(), result.passport_path.read_bytes()) == before
+
+
+def test_export_uses_one_measured_text_plan_across_chart_capture(qapp, tmp_path, monkeypatch):
+    from PySide6.QtGui import QFont
+    from geoworkbench.printing import interpretation_presentation_pptx_export as seam
+    from geoworkbench.printing import interpretation_presentation_pptx_static_slides as slides
+    from geoworkbench.project.interpretation_controller import InterpretationController
+    from geoworkbench.services.interpretation_presentation_candidate_source import build_presentation_candidate_report
+    from geoworkbench.services.interpretation_presentation_legacy_alignment import (
+        confirm_presentation_legacy_alignment, prepare_presentation_legacy_alignment,
+    )
+    from tools.capture_interpretation_report import _session
+
+    session = _session()
+    from geoworkbench.domain.report_composition import ReportTrackVisibility
+    assert session.current_dataset is not None
+    session.report_compositions[session.current_dataset.dataset_id] = InterpretationReportComposition(
+        cuttings=ReportTrackVisibility.HIDE, lba=ReportTrackVisibility.HIDE,
+    )
+    interval = DepthInterval(1010., 1090.)
+    source = build_presentation_candidate_report(session, threshold=3., depth_interval=interval)
+    candidate, = source.report.candidates
+    controller = InterpretationController(session)
+    controller.add_interpretation("Synthetic acceptance")
+    notes = [f"Note {i:03d}" for i in range(55)]
+    controller.add_interval(candidate.top_depth - .25, candidate.bottom_depth + .25,
+                            "synthetic", "Overlap", comment="\n".join(notes))
+    source = build_presentation_candidate_report(session, threshold=3., depth_interval=interval)
+    review = prepare_presentation_content_review(session, source.report, target="pptx", depth_range=interval,
+        language="ru", interval_ids=("candidate:0", "manual:0"), annotation_ids=(), candidate_report=source)
+    approval = confirm_presentation_content(session, source.report, review)
+    alignment_review = prepare_presentation_legacy_alignment(
+        session, source.report, approval, active_content=approval, target="pptx",
+    )
+    alignment = confirm_presentation_legacy_alignment(
+        session, source.report, alignment_review, active_content=approval, target="pptx",
+        accepted_object_ids=tuple(row.object_id for row in alignment_review.data.rows),
+    )
+    real_prepare = seam.prepare_presentation_chart_pages
+    real_measure = slides._measure
+    captured = False
+    measurements = []
+
+    def measure(*args):
+        def font(*args):
+            value = QFont(*args)
+            if captured:
+                value.setStretch(300)
+            return value
+        with monkeypatch.context() as patch:
+            patch.setattr(slides, "QFont", font)
+            result = real_measure(*args)
+        measurements.append(captured)
+        return result
+
+    def prepare(*args, **kwargs):
+        nonlocal captured
+        layout = real_prepare(*args, **kwargs)
+        captured = True
+        return layout
+
+    monkeypatch.setattr(slides, "_measure", measure)
+    monkeypatch.setattr(seam, "prepare_presentation_chart_pages", prepare)
+    path = tmp_path / "frozen.pptx"
+    result = export_static_presentation_pptx(path, session, source.report, approval,
+        get_active_confirmation=lambda: approval, report_source=source, report_name="Presentation",
+        legacy_alignment=alignment, get_active_legacy_alignment=lambda: alignment)
+    assert measurements == [False]
+    verify_report_output_artifacts(load_report_passport(result.passport_path), tmp_path)
+    with ZipFile(path) as archive:
+        pages = [_slide(archive, i) for i in range(1, 1 + len([n for n in archive.namelist()
+                 if n.startswith("ppt/slides/slide") and n.endswith(".xml")]))]
+        found = [line for page in pages if "card-text" in page
+                 for line in page["card-text"][0] if line.startswith("Note ")]
+        assert found == notes
