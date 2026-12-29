@@ -10,6 +10,7 @@ from typing import Callable, Iterable, Sequence
 
 from geoworkbench.services.report_passport import (
     ReportPassport,
+    ReportPassportError,
     finalize_report_passport,
     load_report_passport,
     passport_sidecar_path,
@@ -78,13 +79,18 @@ def execute_report_output_transaction(
     validator runs after staging both artifacts and before replacing existing outputs.
     Single-file publishers must opt in to single_file_only: only the requested
     output and its passport may be replaced; legacy numbered-page cleanup is
-    never run for that transaction.
+    never run for that transaction. Page-series exporters may replace the
+    requested output and only numbered pages owned by its verified passport.
+    An unrelated numbered destination is a collision, not overwrite consent.
     """
 
     target = Path(output)
     target.parent.mkdir(parents=True, exist_ok=True)
     recover_report_output_transaction(target)
     sidecar = passport_sidecar_path(target)
+    for existing in (target, sidecar):
+        if existing.is_symlink() or (existing.exists() and not existing.is_file()):
+            raise FileExistsError(existing)
     if not overwrite:
         for existing in (target, sidecar):
             if existing.exists():
@@ -107,12 +113,28 @@ def execute_report_output_transaction(
         final_outputs = tuple(target.parent / path.relative_to(workspace) for path in staged_outputs)
         if single_file_only and final_outputs != (target,):
             raise ReportOutputTransactionError("Single-file transaction must produce only the requested output")
+        if not single_file_only and final_outputs != _series_output_paths(target, len(final_outputs)):
+            raise ReportOutputTransactionError("Page-series transaction produced unexpected output names")
         if len(set(final_outputs)) != len(final_outputs):
             raise ReportOutputTransactionError("Транзакция содержит повторяющиеся output-файлы")
-        if not overwrite:
-            for destination in final_outputs:
-                if destination.exists():
+        owned = (
+            _verified_series_paths(target, sidecar) if overwrite and not single_file_only else ()
+        )
+        for destination in final_outputs:
+            if destination.is_symlink() or (destination.exists() and not destination.is_file()):
+                raise FileExistsError(destination)
+            if destination != target:
+                own_sidecar = passport_sidecar_path(destination)
+                own_journal = report_transaction_journal_path(destination)
+                if (
+                    own_sidecar.exists() or own_sidecar.is_symlink()
+                    or own_journal.exists() or own_journal.is_symlink()
+                ):
                     raise FileExistsError(destination)
+            if destination.exists() and (
+                not overwrite or (destination != target and destination not in owned)
+            ):
+                raise FileExistsError(destination)
 
         finalized_passport = finalize_report_passport(
             passport,
@@ -125,7 +147,9 @@ def execute_report_output_transaction(
             overwrite=False,
         )
 
-        obsolete = _obsolete_output_paths(target, final_outputs, sidecar) if overwrite and not single_file_only else ()
+        obsolete = tuple(path for path in owned if path not in final_outputs)
+        if overwrite and not single_file_only and target not in final_outputs and target.exists():
+            obsolete += (target,)
         destinations: list[tuple[Path, Path | None]] = list(zip(final_outputs, staged_outputs, strict=True))
         destinations.append((sidecar, staged_sidecar))
         destinations.extend((path, None) for path in obsolete)
@@ -237,35 +261,46 @@ def _build_operations(
     return tuple(operations)
 
 
-def _obsolete_output_paths(
-    target: Path,
-    final_outputs: Sequence[Path],
-    sidecar: Path,
-) -> tuple[Path, ...]:
-    keep = {path.resolve() for path in final_outputs}
-    obsolete: set[Path] = set()
-    if sidecar.exists():
-        try:
-            payload = json.loads(sidecar.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError):
-            payload = {}
+def _series_output_paths(target: Path, count: int) -> tuple[Path, ...]:
+    if count == 1:
+        return (target,)
+    return tuple(
+        target.with_name(f"{target.stem}_page_{index:03d}{target.suffix}")
+        for index in range(1, count + 1)
+    )
+
+
+def _verified_series_paths(target: Path, sidecar: Path) -> tuple[Path, ...]:
+    # A matching filename is not proof of ownership. The previous passport
+    # must describe the exact ordered series and every byte must still match.
+    # A separate passport/journal at a page path also reserves it independently.
+    if not sidecar.is_file() or sidecar.is_symlink():
+        return ()
+    try:
+        payload = json.loads(sidecar.read_text(encoding="utf-8"))
         artifacts = payload.get("artifacts") if isinstance(payload, dict) else None
-        if isinstance(artifacts, list):
-            for item in artifacts:
-                if not isinstance(item, dict):
-                    continue
-                name = item.get("file_name")
-                if isinstance(name, str) and name == Path(name).name:
-                    candidate = target.parent / name
-                    if candidate.resolve() not in keep and candidate.exists():
-                        obsolete.add(candidate)
-    legacy_pattern = f"{target.stem}_page_[0-9][0-9][0-9]{target.suffix}"
-    for candidate in target.parent.glob(legacy_pattern):
-        if candidate.resolve() not in keep:
-            obsolete.add(candidate)
-    if target.resolve() not in keep and target.exists():
-        obsolete.add(target)
-    return tuple(sorted(obsolete))
+        if not isinstance(artifacts, list) or len(artifacts) < 2:
+            return ()
+        paths = _series_output_paths(target, len(artifacts))
+        for index, (artifact, path) in enumerate(zip(artifacts, paths, strict=True), start=1):
+            if (
+                not isinstance(artifact, dict)
+                or artifact.get("file_name") != path.name
+                or artifact.get("role") != "page"
+                or artifact.get("page_number") != index
+                or not path.is_file()
+                or path.is_symlink()
+                or passport_sidecar_path(path).exists()
+                or passport_sidecar_path(path).is_symlink()
+                or report_transaction_journal_path(path).exists()
+                or report_transaction_journal_path(path).is_symlink()
+            ):
+                return ()
+        if load_report_passport(sidecar) != payload:
+            return ()
+    except (OSError, UnicodeError, json.JSONDecodeError, ReportPassportError):
+        return ()
+    return paths
 
 
 def _write_journal(
