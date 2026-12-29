@@ -288,6 +288,10 @@ def test_report_output_media_type_does_not_depend_on_windows_registry(monkeypatc
     assert report_passport._stable_output_media_type("report.docx") == (
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     )
+    for name in ("report.pptx", "report.PPTX"):
+        assert report_passport._stable_output_media_type(name) == (
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        )
     assert report_passport._stable_output_media_type("report.html") == "text/html"
     assert report_passport._stable_output_media_type("report.pdf") == "application/pdf"
     assert report_passport._stable_output_media_type("unknown.bin") == (

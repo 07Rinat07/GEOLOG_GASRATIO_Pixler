@@ -96,8 +96,17 @@ def _configure_writer(writer: QPdfWriter) -> None:
     writer.setPageMargins(QMarginsF(), QPageLayout.Unit.Point)
 
 
+def _searchable_font(size: float, *, bold: bool = False) -> QFont:
+    font = print_font(size, bold=bold)
+    # QPdfWriter can encode optional Latin ligatures as compatibility characters.
+    # Keep the same font for measuring and drawing, with required shaping enabled.
+    if hasattr(QFont, "Tag") and hasattr(font, "setFeature"):
+        font.setFeature(QFont.Tag("liga"), 0)
+    return font
+
+
 def _body_font() -> QFont:
-    return print_font(13)
+    return _searchable_font(13)
 
 
 def _measure_overview(
@@ -311,7 +320,7 @@ def _render_presentation_pdf_text(
     if not painter.begin(writer):
         raise RuntimeError("Cannot start presentation PDF painter")
     body_font = _body_font()
-    heading_font = print_font(18, bold=True)
+    heading_font = _searchable_font(18, bold=True)
 
     def text(value: str, font: QFont, area: PlacementRect, ink: str = "#172638") -> None:
         pages = paginate_presentation_text(
@@ -349,7 +358,7 @@ def _render_presentation_pdf_text(
                 title_text = "\n".join(details)
                 # Allow short identity blocks to use the available title area.
                 for size in (19, 16, 13):
-                    detail_font = body_font if size == 13 else print_font(size)
+                    detail_font = body_font if size == 13 else _searchable_font(size)
                     trial = paginate_presentation_text(
                         title_text, detail_font, writer, width=860, first_page_height=397,
                         continuation_height=397, max_pages=MAX_PRESENTATION_PAGES,

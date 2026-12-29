@@ -4,7 +4,7 @@ from geoworkbench.printing.interpretation_curve_strokes import curve_line_pen_st
 from geoworkbench.printing.hydrocarbon_interpretation_curve_selection import chart_panel_render_options
 
 from geoworkbench.printing.gas_ratio_reference import (
-    ratio_minor_ticks, ratio_lane_label, ratio_reference_tracks, ratio_reference_color,
+    ratio_minor_ticks, ratio_lane_label, ratio_plot_tracks, ratio_reference_tracks as ratio_reference_tracks, ratio_reference_color,
 )
 
 from geoworkbench.printing.gas_context_track import (
@@ -1059,7 +1059,7 @@ def _draw_ratio_preview_tracks(
 ) -> bool:
     """Preview Wh, Bh and Ch separately using reference scales."""
 
-    tracks = ratio_reference_tracks(curves, ratio_scale)
+    tracks = ratio_plot_tracks(curves, ratio_scale)
     if not tracks:
         return False
 

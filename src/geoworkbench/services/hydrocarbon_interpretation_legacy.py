@@ -1244,12 +1244,12 @@ _HTML_LABELS = {
             "Интерпретация үшін үйлесімді C1–C5 және аралықтан тыс жеткілікті дұрыс есеп қажет."
         ),
         "ratio_basis": "Газ қатынастары: Wh={wh}, Bh={bh}, Ch={ch}.",
-        "phase_productive_gas_phase": "Ch өнімді газ фазасын растайды.",
+        "phase_productive_gas_phase": "Ch газ фазасын көрсетеді. Өнімділігі растауды қажет етеді.",
         "phase_productive_liquid_phase": (
             "Ch сұйық фазаға бейімділікті қолдайды, бірақ мұнайды жеке өзі растамайды."
         ),
         "phase_phase_boundary": "Ch 0,5 шекарасында.",
-        "pixler_basis": ("По Пикслеру — {label}. C1/C2 = {c1_c2}, профиль {shape}{water}."),
+        "pixler_basis": ("Пикслер әдісі бойынша — {label}. C1/C2 = {c1_c2}, {shape} профиль{water}."),
         "pixler_nonproductive_residual_or_very_heavy_oil": ("қалдық немесе өте ауыр өнімсіз мұнай"),
         "pixler_low_api_oil": "API төмен ауыр мұнай",
         "pixler_medium_api_oil": "орташа тығыздықтағы мұнай",
@@ -1385,7 +1385,7 @@ _HTML_LABELS = {
             "Interpretation requires consistent C1–C5 and enough valid samples outside the interval."
         ),
         "ratio_basis": "Gas ratios: Wh={wh}, Bh={bh}, Ch={ch}.",
-        "phase_productive_gas_phase": "Ch supports a productive gas phase.",
+        "phase_productive_gas_phase": "Ch indicates a gas phase. Productivity requires confirmation.",
         "phase_productive_liquid_phase": (
             "Ch supports a liquid-phase tendency but does not confirm oil by itself."
         ),

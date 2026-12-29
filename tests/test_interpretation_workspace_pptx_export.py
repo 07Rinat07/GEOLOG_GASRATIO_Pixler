@@ -51,6 +51,9 @@ def _select(dialog, key=None):
 @pytest.mark.parametrize("language", tuple(AppLanguage))
 @pytest.mark.parametrize("selected", (False, True))
 def test_pptx_button_exports_actual_selected_cards(pptx_workspace, tmp_path, monkeypatch, language, selected):
+    from geoworkbench.services import report_passport
+
+    monkeypatch.setattr(report_passport.mimetypes, "guess_type", lambda _name: (None, None))
     workspace, _ = pptx_workspace
     workspace.set_language(language)
     original = workspace.report
@@ -74,6 +77,9 @@ def test_pptx_button_exports_actual_selected_cards(pptx_workspace, tmp_path, mon
     payload = load_report_passport(passport_sidecar_path(path))
     verify_report_output_artifacts(payload, tmp_path)
     assert payload["render"]["output_format"] == "pptx"
+    assert payload["artifacts"][0]["media_type"] == (
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    )
     assert payload["language"] == language.value
     assert loads(dict(payload["render"]["options"])["selected_object_ids"]) == (["candidate:0"] if selected else [])
     with ZipFile(path) as archive:

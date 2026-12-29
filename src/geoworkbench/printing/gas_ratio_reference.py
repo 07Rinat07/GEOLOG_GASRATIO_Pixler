@@ -111,9 +111,36 @@ def ratio_reference_tracks(
     )
 
 
+
+def ratio_plot_tracks(
+    curves: Sequence[CurveData], mode: str = "auto",
+) -> tuple[tuple[CurveData, GasRatioScale, int], ...]:
+    """Draw every selected, recognized depth ratio, not only the reference trio.
+
+    The reference method summary is separate and uses calculated interval values.
+    A mixed depth-panel selection must not silently discard a selected Pixler ratio.
+    Each appended curve has a dedicated lane and the existing factual ratio scale.
+    """
+    tracks = list(ratio_reference_tracks(curves, mode))
+    shown = {id(curve) for curve, _, _ in tracks}
+    lane = max((group for _, _, group in tracks), default=-1) + 1
+    for curve in curves:
+        if id(curve) in shown:
+            continue
+        scale = gas_ratio_scale((curve.metadata.original_mnemonic, curve.metadata.canonical_mnemonic))
+        if scale is not None:
+            tracks.append((curve, scale, lane))
+            shown.add(id(curve))
+            lane += 1
+    return tuple(tracks)
+
+
 def ratio_reference_color(curve: CurveData) -> QColor:
     return QColor(
-        {"WH": "#ef4444", "BH": "#1d4ed8", "CH": "#15803d"}.get(ratio_identifier(curve), "#7c3aed")
+        {
+            "WH": "#ef4444", "BH": "#1d4ed8", "CH": "#15803d",
+            "C1_C2": "#7c3aed", "C1_C3": "#ea580c", "C1_C4": "#0891b2", "C1_C5": "#854d0e",
+        }.get(ratio_identifier(curve), "#7c3aed")
     )
 
 

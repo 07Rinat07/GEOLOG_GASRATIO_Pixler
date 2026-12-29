@@ -5,8 +5,7 @@ from typing import TypedDict
 from geoworkbench.printing.hydrocarbon_interpretation_curve_selection import chart_panel_render_options
 
 from geoworkbench.printing.gas_ratio_reference import (
-    ratio_identifier,
-    ratio_minor_ticks, ratio_lane_label, ratio_reference_tracks, ratio_reference_color,
+    ratio_minor_ticks, ratio_lane_label, ratio_plot_tracks, ratio_reference_color,
 )
 
 from geoworkbench.printing.gas_context_track import (
@@ -762,15 +761,12 @@ def _draw_chart_page(
             language,
             header_height=geometry.track_header_height, ratio_scale=ratio_scale,
         )
-        legend_curves = curves
-        if panel_name == "ratios" and any(ratio_identifier(c) in {"WH", "BH", "CH"} for c in curves):
-            legend_curves = tuple(c for c in curves if ratio_identifier(c) in {"WH", "BH", "CH"})
         base_chart._draw_legend(
             painter,
             geometry.legend_rect,
             panel_index,
             len(panels),
-            legend_curves,
+            curves,
             percentiles,
             ratio_lanes=panel_name == "ratios",
             language=language,
@@ -1005,7 +1001,7 @@ def _draw_ratio_tracks(
     typography = visual.typography
     layout = visual.layout
 
-    tracks = ratio_reference_tracks(curves, ratio_scale)
+    tracks = ratio_plot_tracks(curves, ratio_scale)
     if not tracks:
         return False
 
