@@ -1146,8 +1146,10 @@ class MasterlogHeaderDialog(QDialog):
         parent=None,
         *,
         language: AppLanguage = AppLanguage.RU,
+        catalog_draft: bool = False,
     ) -> None:
         super().__init__(parent)
+        self.catalog_draft = catalog_draft
         self.controller, self.template_id = controller, template_id
         self.localizer = Localizer.create(language)
         self.saved_catalog_id: str | None = None
@@ -1379,8 +1381,21 @@ class MasterlogHeaderDialog(QDialog):
             Qt.Orientation.Horizontal if side_by_side else Qt.Orientation.Vertical
         )
 
-        close_buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        close_buttons.button(QDialogButtonBox.StandardButton.Close).clicked.connect(self.accept)
+        if catalog_draft:
+            standard = QDialogButtonBox.StandardButton
+            close_buttons = QDialogButtonBox(standard.Save | standard.Cancel)
+            save, cancel = {
+                AppLanguage.RU: ("Сохранить", "Отмена"),
+                AppLanguage.KK: ("Сақтау", "Бас тарту"),
+                AppLanguage.EN: ("Save", "Cancel"),
+            }[language]
+            close_buttons.button(standard.Save).setText(save)
+            close_buttons.button(standard.Cancel).setText(cancel)
+            close_buttons.accepted.connect(self.accept)
+            close_buttons.rejected.connect(self.reject)
+        else:
+            close_buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+            close_buttons.button(QDialogButtonBox.StandardButton.Close).clicked.connect(self.accept)
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.toolbar)
@@ -2236,6 +2251,9 @@ class MasterlogHeaderDialog(QDialog):
             self.saved_catalog_id = template.template_id
         except ValueError as exc:
             QMessageBox.warning(self, self.windowTitle(), str(exc))
+            return
+        if self.catalog_draft:
+            self.accept()
             return
         QMessageBox.information(
             self,

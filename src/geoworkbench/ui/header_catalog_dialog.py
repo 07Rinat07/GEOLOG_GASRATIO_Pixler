@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from geoworkbench.importers.skf_importer import import_skf_file
+from geoworkbench.project.header_catalog_draft import HeaderCatalogDraft
 from geoworkbench.project.masterlog_template_controller import MasterlogTemplateController
 from geoworkbench.printing.header_catalog import (
     HeaderCatalogItem,
@@ -473,20 +474,20 @@ class HeaderCatalogDialog(QDialog):
         name = self._ask_name(self._t("new_title"), self._t("new_default"))
         if name is None:
             return
+        draft = HeaderCatalogDraft(self.controller.session)
         try:
-            template = self.controller.create_header_template(
+            template = draft.controller.create_header_template(
                 name,
                 preferred_orientation=str(self.orientation.currentData() or "both"),
             )
         except ValueError as exc:
             QMessageBox.warning(self, self.windowTitle(), str(exc))
             return
-        self.controller.set_header_variant_metadata(
+        draft.controller.set_header_variant_metadata(
             template.template_id, language=self.header_language_combo.currentData(),
             family_id=self.header_family_combo.currentData(),
         )
-        self.refresh(template.template_id)
-        self._open_editor(template.template_id)
+        self._open_editor(template.template_id, draft)
 
     def _import_skf(self) -> None:
         filename, _ = QFileDialog.getOpenFileName(
@@ -548,31 +549,34 @@ class HeaderCatalogDialog(QDialog):
         item = self._selected_item()
         if item is None:
             return
+        draft = HeaderCatalogDraft(self.controller.session)
         catalog_id = item.catalog_id
         if item.read_only:
             name = self._ask_name(self._t("copy_factory"), item.name)
             if name is None:
                 return
             try:
-                template = self.controller.copy_header_catalog_item(catalog_id, name)
+                template = draft.controller.copy_header_catalog_item(catalog_id, name)
             except ValueError as exc:
                 QMessageBox.warning(self, self.windowTitle(), str(exc))
                 return
             catalog_id = template.template_id
-            self.refresh(catalog_id)
-        self._open_editor(catalog_id)
+        self._open_editor(catalog_id, draft)
 
-    def _open_editor(self, template_id: str) -> None:
+    def _open_editor(self, template_id: str, draft: HeaderCatalogDraft | None = None) -> None:
         from geoworkbench.ui.masterlog_header_dialog import MasterlogHeaderDialog
 
+        draft = draft or HeaderCatalogDraft(self.controller.session)
         editor = MasterlogHeaderDialog(
-            self.controller,
-            template_id,
-            self,
-            language=self.language,
+            draft.controller, template_id, self, language=self.language, catalog_draft=True,
         )
-        editor.exec()
-        self.refresh(editor.saved_catalog_id or template_id)
+        try:
+            if editor.exec() == QDialog.DialogCode.Accepted:
+                selected = editor.saved_catalog_id or template_id
+                draft.commit(selected)
+                self.refresh(selected)
+        finally:
+            editor.deleteLater()
 
     def _duplicate(self) -> None:
         item = self._selected_item()
