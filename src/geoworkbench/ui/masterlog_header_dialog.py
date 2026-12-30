@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
+from html import escape
 from pathlib import Path
 from typing import Callable
 
@@ -1652,7 +1653,9 @@ class MasterlogHeaderDialog(QDialog):
                 header_height_mm=self.template.header_height_mm,
             )
             return
-        self.inspector_title.setText(f"<b>{self._preview_text(element)}</b><br>{element.element_type}")
+        self.inspector_title.setText(
+            f"<b>{escape(self._preview_text(element))}</b><br>{escape(element.element_type)}"
+        )
         for control, value in zip(self.geometry_inputs, (element.x_mm, element.y_mm, element.width_mm, element.height_mm), strict=True):
             control.blockSignals(True)
             control.setValue(value)

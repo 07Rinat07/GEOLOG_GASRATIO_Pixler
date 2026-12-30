@@ -311,6 +311,7 @@ class PrintCenterDialog(QDialog):
         header_layout.addLayout(data_actions)
         self.linked_form_label = QLabel()
         self.linked_form_label.setObjectName("print-center-linked-form")
+        self.linked_form_label.setTextFormat(Qt.TextFormat.PlainText)
         self.linked_form_label.setWordWrap(True)
         self.linked_form_label.setVisible(False)
         header_layout.addWidget(self.linked_form_label)

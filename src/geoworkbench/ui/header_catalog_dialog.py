@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
@@ -390,12 +391,12 @@ class HeaderCatalogDialog(QDialog):
         self.preview_button.setEnabled(template is not None)
         orientation_names = {key: self._t(key) for key in ("both", "portrait", "landscape")}
         self.details.setText(
-            f"<b>{item.name}</b><br>"
+            f"<b>{escape(item.name)}</b><br>"
             f"{self._t('elements')}: {item.element_count}<br>"
             f"{self._t('height')}: {item.header_height_mm:g} {self._t('mm')}<br>"
             f"{self._t('kind')}: {self._t('factory_read_only' if item.read_only else 'user')}<br>"
-            f"{self._t('orientation')}: {orientation_names.get(item.preferred_orientation, item.preferred_orientation)}"
-            + (f"<br><br>{item.description}" if item.description else "")
+            f"{self._t('orientation')}: {escape(orientation_names.get(item.preferred_orientation, item.preferred_orientation))}"
+            + (f"<br><br>{escape(item.description)}" if item.description else "")
         )
         index = self.orientation.findData(item.preferred_orientation)
         self.orientation.blockSignals(True)
