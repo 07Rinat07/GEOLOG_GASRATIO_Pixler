@@ -812,11 +812,8 @@ class FormStructureEditorDialog(QDialog):
 
     def _compatible_header_choices(self) -> tuple[HeaderCatalogItem, ...]:
         form = self.editor.form
-        return tuple(item for item in self.header_choices if (
-            item.preferred_orientation in {"both", form.preferred_page_orientation.value}
-            and (item.preferred_language in {None, "all", "both"}
-                 or item.preferred_language == form.authored_language)
-            and (item.form_family_id is None or item.form_family_id == form.family_id)
+        return tuple(item for item in self.header_choices if item.supports_form(
+            form.family_id, form.authored_language, form.preferred_page_orientation.value,
         ))
 
     def _refresh_linked_header_choices(self) -> None:

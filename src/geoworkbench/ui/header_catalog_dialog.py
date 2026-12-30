@@ -483,10 +483,6 @@ class HeaderCatalogDialog(QDialog):
         except ValueError as exc:
             QMessageBox.warning(self, self.windowTitle(), str(exc))
             return
-        draft.controller.set_header_variant_metadata(
-            template.template_id, language=self.header_language_combo.currentData(),
-            family_id=self.header_family_combo.currentData(),
-        )
         self._open_editor(template.template_id, draft)
 
     def _import_skf(self) -> None:

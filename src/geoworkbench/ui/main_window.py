@@ -205,7 +205,7 @@ from geoworkbench.ui.stable_print_preview_dialog import StablePrintPreviewDialog
 from geoworkbench.ui.file_workspace_widget import FileWorkspaceWidget
 from geoworkbench.printing.pagination import PrintRangeMode
 from geoworkbench.printing.page_settings import PrintOrientation
-from geoworkbench.forms.print_variants import factory_print_variants
+from geoworkbench.forms.print_variants import factory_print_variants, retain_compatible_headers
 from geoworkbench.forms.models import FormPageOrientation
 from geoworkbench.printing.print_variant_handoff import (
     PrintVariantPresentation, choose_header_variant, describe_variant_print, prepare_variant_print,
@@ -7444,6 +7444,12 @@ class MainWindow(QMainWindow):
                 form.style_id = existing.style_id
                 form.print_header_template_id = existing.print_header_template_id
                 form.print_header_template_ids = dict(existing.print_header_template_ids)
+                if form.authored_language != existing.authored_language:
+                    retain_compatible_headers(form, catalog_items(
+                        self.session.project.masterlog_templates,
+                        self.language,
+                        include_language_variants=True,
+                    ))
                 form.revision = existing.revision + 1
                 form.validate()
             target = self.form_repository.save(form)

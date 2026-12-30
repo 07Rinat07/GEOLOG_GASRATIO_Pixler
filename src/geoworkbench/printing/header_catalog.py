@@ -29,6 +29,13 @@ class HeaderCatalogItem:
     preferred_language: str | None = None
     form_family_id: str | None = None
 
+    def supports_form(self, family_id: str, language: str | None, orientation: str) -> bool:
+        return (
+            self.preferred_orientation in {"both", orientation}
+            and self.preferred_language in {None, "all", "both", language}
+            and self.form_family_id in {None, family_id}
+        )
+
 
 def factory_header_catalog_id(
     preset_id: str, language: AppLanguage | None = None, family_id: str | None = None,
