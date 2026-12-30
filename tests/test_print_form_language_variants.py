@@ -19,6 +19,7 @@ def test_every_visible_factory_family_has_six_authored_print_variants():
     assert len(expected_families) >= 5
     assert len(variants) == 6 * len(expected_families)
     assert len({v.form.form_id for v in variants}) == len(variants)
+    assert len({v.header_catalog_id for v in variants}) == len(variants)
     for family in expected_families:
         for language in AppLanguage:
             canonical = {form.preferred_page_orientation: form for form in visible_factory_forms(None, language.value)
@@ -35,6 +36,7 @@ def test_every_visible_factory_family_has_six_authored_print_variants():
                 header = resolve_catalog_header({}, v.header_catalog_id)
                 assert header.properties["preferred_language"] == language.value
                 assert header.properties["preferred_orientation"] == orientation.value
+                assert header.properties["form_family_id"] == family
                 assert v.form.print_header_for_orientation(orientation.value) == v.header_catalog_id
                 assert resolve_print_variant(
                     [x.form for x in variants], family_id=family,

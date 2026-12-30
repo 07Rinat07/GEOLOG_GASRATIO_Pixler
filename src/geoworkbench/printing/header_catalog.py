@@ -28,17 +28,27 @@ class HeaderCatalogItem:
     preferred_orientation: str
 
 
-def factory_header_catalog_id(preset_id: str, language: AppLanguage | None = None) -> str:
+def factory_header_catalog_id(
+    preset_id: str, language: AppLanguage | None = None, family_id: str | None = None,
+) -> str:
     base = f"{FACTORY_HEADER_PREFIX}{preset_id}"
-    return base if language is None else f"{base}:lang:{language.value}"
+    if family_id is not None and language is None:
+        raise ValueError("A family-specific factory header needs an explicit language")
+    if language is None:
+        return base
+    localized = f"{base}:lang:{language.value}"
+    return localized if family_id is None else f"{localized}:family:{family_id}"
 
 
-def _factory_header_identity(catalog_id: str) -> tuple[str, AppLanguage | None]:
+def _factory_header_identity(catalog_id: str) -> tuple[str, AppLanguage | None, str | None]:
     preset_id = catalog_id.removeprefix(FACTORY_HEADER_PREFIX)
+    localized, family_separator, family = preset_id.rpartition(":family:")
+    if family_separator:
+        preset_id = localized
     base, separator, suffix = preset_id.rpartition(":lang:")
     if separator and suffix in {"ru", "kk", "en"}:
-        return base, AppLanguage(suffix)
-    return preset_id, None
+        return base, AppLanguage(suffix), family if family_separator else None
+    return preset_id, None, None
 
 
 def is_factory_header_catalog_id(catalog_id: str) -> bool:
@@ -46,7 +56,7 @@ def is_factory_header_catalog_id(catalog_id: str) -> bool:
 
 
 def factory_header_preset(catalog_id: str) -> MasterlogHeaderPreset:
-    preset_id, _ = _factory_header_identity(catalog_id)
+    preset_id, _, _ = _factory_header_identity(catalog_id)
     try:
         return next(
             item for item in BUILTIN_MASTERLOG_HEADER_PRESETS if item.preset_id == preset_id
@@ -125,13 +135,15 @@ def resolve_catalog_header(
 ) -> MasterlogTemplate:
     if is_factory_header_catalog_id(catalog_id):
         preset = factory_header_preset(catalog_id)
-        _, language = _factory_header_identity(catalog_id)
+        _, language, family_id = _factory_header_identity(catalog_id)
         if language is None:
             return header_template_from_preset(preset)
         variant = header_template_from_preset(
             preset, catalog_id=catalog_id, name=preset.name(language),
         )
         variant.properties["preferred_language"] = language.value
+        if family_id is not None:
+            variant.properties["form_family_id"] = family_id
         return variant
     try:
         template = templates[catalog_id]

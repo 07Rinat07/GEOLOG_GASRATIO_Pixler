@@ -38,7 +38,9 @@ def factory_print_variants() -> tuple[FactoryPrintVariant, ...]:
                 raise ValueError("Ambiguous factory print variant")
             seen.add(key)
             localized_headers = {
-                direction: factory_header_catalog_id(factory_header_preset(catalog_id).preset_id, language)
+                direction: factory_header_catalog_id(
+                    factory_header_preset(catalog_id).preset_id, language, form.family_id,
+                )
                 for direction, catalog_id in form.print_header_template_ids.items()
             }
             catalog_id = localized_headers[orientation.value]

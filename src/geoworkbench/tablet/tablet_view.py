@@ -565,6 +565,12 @@ class CurveRenderKey:
     maximum: float
 
 
+class TabletPrintVariantError(ValueError):
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
 @dataclass(frozen=True, slots=True)
 class TabletPrintDensitySample:
     track_id: str
@@ -6130,6 +6136,51 @@ class TabletView(QWidget):
             self._annotation_print_mode, included_value_ids=selected
         )
 
+    def create_variant_print_clone(
+        self, layout: TabletLayout, *, dataset: Dataset, track_mapping: dict[str, str],
+        language: AppLanguage,
+    ) -> TabletView:
+        """Copy a chosen print layout and remap annotations without touching the live tablet."""
+        if self._dataset is not dataset or layout.vertical_index_id != self.vertical_index_id:
+            raise TabletPrintVariantError("axis")
+        target_ids = {track.track_id for track in layout.visible_tracks()}
+        mapped: list[CanvasObject] = []
+        for item in self._canvas_objects:
+            copied = deepcopy(item)
+            if is_annotation_object(item):
+                record = annotation_from_canvas(item)
+                if not record.visible or not record.print_enabled:
+                    # A nonprinted annotation cannot be made printable by the
+                    # variant handoff; retain it only when its track is known.
+                    if record.track_id not in track_mapping:
+                        continue
+                else:
+                    bound = self._annotation_target_track(record)
+                    if bound is None or (record.track_id and record.track_id not in self._rendered):
+                        raise TabletPrintVariantError("annotations")
+                    target = track_mapping.get(bound.definition.track_id)
+                    if target is None or target not in target_ids:
+                        raise TabletPrintVariantError("annotations")
+                    copied.track_id = target
+                    mapped.append(copied)
+                    continue
+            if copied.track_id is not None:
+                target = track_mapping.get(copied.track_id)
+                if target is None or target not in target_ids:
+                    raise TabletPrintVariantError("annotations")
+                copied.track_id = target
+            mapped.append(copied)
+
+        clone = self._create_print_clone(language=language, layout=layout, canvas_objects=mapped)
+        try:
+            if clone.vertical_index_id != self.vertical_index_id or clone.visible_depth_range != self.visible_depth_range:
+                raise TabletPrintVariantError("axis")
+            return clone
+        except Exception:
+            clone.close()
+            clone.deleteLater()
+            raise
+
     def create_print_clone(self, *, language: AppLanguage | None = None) -> TabletView:
         """Create an off-screen copy used by preview, PDF and printer rendering.
 
@@ -6139,42 +6190,59 @@ class TabletView(QWidget):
         flashing during long jobs.
         """
 
-        density_samples = self.print_density_samples()
+        return self._create_print_clone(language=language)
+
+    def _create_print_clone(
+        self, *,
+        language: AppLanguage | None,
+        layout: TabletLayout | None = None,
+        canvas_objects: list[CanvasObject] | None = None,
+    ) -> TabletView:
+        density_samples = self.print_density_samples() if layout is None else None
         clone = TabletView(language=language or self._localizer.language)
-        clone._print_source_density_samples = density_samples
-        clone.setProperty("geoworkbench-print-clone", True)
-        clone.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
-        clone.resize(max(1, self.width()), max(1, self.height()))
-        clone.set_image_assets(dict(self._image_assets))
-        clone.set_canvas_objects(list(self._canvas_objects))
-        clone.set_lithology(
-            list(self._lithology),
-            tuple(self._lithotype_catalog.values()),
-            refresh=False,
-        )
-        clone.set_cuttings(list(self._cuttings), refresh=False)
-        clone.set_stratigraphy(list(self._stratigraphy), refresh=False)
-        clone.set_interpretations(
-            list(self._interpretations),
-            self._selected_interpretation_id,
-            refresh=False,
-        )
-        if self._selected_interpretation_id is not None and self._selected_interval_id is not None:
-            clone._interpretation_selection.select_interval(
-                self._selected_interpretation_id,
-                self._selected_interval_id,
+        try:
+            clone._print_source_density_samples = density_samples
+            clone.setProperty("geoworkbench-print-clone", True)
+            clone.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+            clone.resize(max(1, self.width()), max(1, self.height()))
+            clone.set_image_assets(dict(self._image_assets))
+            clone.set_canvas_objects(list(self._canvas_objects) if canvas_objects is None else canvas_objects)
+            clone.set_lithology(
+                list(self._lithology),
+                tuple(self._lithotype_catalog.values()),
+                refresh=False,
             )
-        clone.set_layout_and_dataset(
-            deepcopy(self._layout_model),
-            self._dataset,
-            preserve_current_range=False,
-        )
-        visible_range = self.visible_depth_range
-        if visible_range is not None:
-            clone.set_visible_depth(*visible_range)
-        clone.show()
-        QApplication.processEvents()
-        return clone
+            clone.set_cuttings(list(self._cuttings), refresh=False)
+            clone.set_stratigraphy(list(self._stratigraphy), refresh=False)
+            clone.set_interpretations(
+                list(self._interpretations),
+                self._selected_interpretation_id,
+                refresh=False,
+            )
+            if self._selected_interpretation_id is not None and self._selected_interval_id is not None:
+                clone._interpretation_selection.select_interval(
+                    self._selected_interpretation_id,
+                    self._selected_interval_id,
+                )
+            clone.set_layout_and_dataset(
+                deepcopy(self._layout_model if layout is None else layout),
+                self._dataset,
+                preserve_current_range=False,
+            )
+            visible_range = self.visible_depth_range
+            if visible_range is not None:
+                clone.set_visible_depth(*visible_range)
+            clone.show()
+            QApplication.processEvents()
+            if layout is not None:
+                # A different authored form has its own settled graph geometry.
+                # This snapshot must never reuse the old form's track IDs.
+                clone._print_source_density_samples = clone.print_density_samples()
+            return clone
+        except Exception:
+            clone.close()
+            clone.deleteLater()
+            raise
 
     def annotation_request_at_view_center(
         self,
