@@ -729,16 +729,8 @@ def test_short_headerless_fit_capture_restores_track_height_after_failure(qapp, 
         qapp.processEvents()
 
 
-@pytest.mark.parametrize("capacity", (26.4, 39.8, 79.5))
-def test_fit_oversized_auto_rebalances_short_tail_without_overfilling_graph(
-    qapp, tmp_path, capacity,
-):
-    """Force a near-empty remainder independently of platform font metrics."""
-    tablet, _ = _oversized_tablet()
-    tablet.show()
-    qapp.processEvents()
-    target = tmp_path / "balanced-fit.pdf"
-    job = PrintJobSettings(
+def _auto_fit_full_job(target):
+    return PrintJobSettings(
         output_format=PrintOutputFormat.PDF, target=target, dpi=150,
         page=PrintPageSettings(page_format=PrintPageFormat.A4,
                                orientation=PrintOrientation.LANDSCAPE,
@@ -747,12 +739,30 @@ def test_fit_oversized_auto_rebalances_short_tail_without_overfilling_graph(
                                            auto_units_per_page=True),
         header_placement=PrintHeaderPlacement.FIRST_PAGE, strict_unicode=False,
     )
+
+
+@pytest.mark.parametrize("capacity", (26.4, 39.8, 79.5))
+def test_fit_oversized_auto_rebalances_short_tail_without_overfilling_graph(
+    qapp, tmp_path, capacity,
+):
+    """Force a near-empty remainder independently of platform font metrics."""
+    # A narrow layout can require a visible span greater than the entire well
+    # for 79.5 units/page. Leave room for platform-dependent ViewBox heights.
+    tablet, _ = _oversized_tablet(gas_width=550)
+    tablet.show()
+    qapp.processEvents()
+    target = tmp_path / "balanced-fit.pdf"
+    job = _auto_fit_full_job(target)
     try:
         initial = build_document_plan(tablet, job)
-        depth_span = 40. * capacity / initial.resolved_units_per_page
+        live_height = float(tablet.printable_tracks()[0].plot.getViewBox().height())
+        body = initial.target_content_height_px - initial.tablet_header_height_px
+        depth_span = capacity * live_height / body
+        assert 0 < depth_span < 80.
         tablet.set_visible_depth(1000., 1000. + depth_span)
         qapp.processEvents()
         before = tablet.visible_depth_range
+        assert before == pytest.approx((1000., 1000. + depth_span))
         plan = build_document_plan(tablet, job)
         assert plan.resolved_units_per_page == pytest.approx(capacity)
         graphs = [p for p in plan.pages if p.has_vertical_range]
@@ -781,6 +791,46 @@ def test_fit_oversized_auto_rebalances_short_tail_without_overfilling_graph(
                     widths.append(sum(b.width for b in boxes))
             assert graph_heights == pytest.approx([graph_heights[0]]*len(graphs), abs=2.)
             assert widths == pytest.approx([widths[0]]*len(graphs), abs=1.)
+    finally:
+        tablet.close()
+        qapp.processEvents()
+
+
+def test_fit_oversized_auto_uses_clamped_visible_span(qapp, tmp_path):
+    """A zoom request beyond the well must not inflate printed capacity."""
+    from math import ceil
+
+    tablet, _ = _oversized_tablet()
+    tablet.resize(1000, 764)
+    tablet.show()
+    qapp.processEvents()
+    target = tmp_path / "clamped-fit.pdf"
+    job = _auto_fit_full_job(target)
+    try:
+        # Reproduce the out-of-bounds view request from Windows run 52684088039.
+        requested_span = 79.5 * 297 / 294  # live ViewBox / printable graph height in that run
+        tablet.set_visible_depth(1000., 1000. + requested_span)
+        qapp.processEvents()
+        assert tablet.visible_depth_range == (1000., 1080.)
+        live_height = float(tablet.printable_tracks()[0].plot.getViewBox().height())
+        plan = build_document_plan(tablet, job)
+        body = plan.target_content_height_px - plan.tablet_header_height_px
+        capacity = 80. * body / live_height
+        assert plan.resolved_units_per_page == pytest.approx(capacity)
+        graphs = [page for page in plan.pages if page.has_vertical_range]
+        assert len(graphs) == ceil(80. / capacity)
+        assert graphs[0].start == 1000. and graphs[-1].end == 1080.
+        assert all(a.end == b.start for a, b in zip(graphs, graphs[1:]))
+        assert all(0 < page.end - page.start <= capacity + 1e-8 for page in graphs)
+        result = export_document_pdf(tablet, target, job, context=PrintDocumentContext("Masterlog"),
+                                     overwrite=True)
+        assert result.page_count == plan.page_count
+        assert tablet.visible_depth_range == (1000., 1080.)
+        with fitz.open(target) as pdf:
+            for page, rendered in zip(plan.pages, pdf, strict=True):
+                if page.has_vertical_range:
+                    boxes = [fitz.Rect(i["bbox"]) for i in rendered.get_image_info()]
+                    assert len(boxes) == 3 and all(rendered.rect.contains(b) for b in boxes)
     finally:
         tablet.close()
         qapp.processEvents()
