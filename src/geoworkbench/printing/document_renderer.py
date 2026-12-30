@@ -24,7 +24,7 @@ from geoworkbench.printing.auto_pagination import (
     printable_tablet_body_height_mm,
     reserved_ending_page_ranges,
 )
-from geoworkbench.printing.form_column_layout import original_column_layout
+from geoworkbench.printing.form_column_layout import adaptive_column_layout, original_column_layout
 from geoworkbench.printing.header_fields import template_header_values
 from geoworkbench.printing.masterlog_renderer import (
     masterlog_header_size_mm,
@@ -127,6 +127,7 @@ class PrintDocumentPlan:
     first_page_units_per_page: float | None = None
     rock_appendix: RockAppendixPlan | None = None
     separated_legend_row_count: int | None = None
+    fixed_fit_layout_body_height_px: int | None = None
 
     @property
     def page_count(self) -> int:
@@ -205,6 +206,7 @@ def build_document_plan(
     preferred_breaks: tuple[float, ...] = ()
     separate_passport_page = False
     separate_legend_rows: tuple[tuple[int, int], ...] = ()
+    fixed_fit_layout_body_height_px: int | None = None
 
     if isinstance(widget, TabletView):
         if job.page.scale_mode is PrintScaleMode.ACTUAL_SIZE and widget.printable_tracks():
@@ -260,78 +262,121 @@ def build_document_plan(
                 else PRINT_SIMPLE_HEADER_MM
             )
             first_header_band_mm = full_header_band_mm or PRINT_SIMPLE_HEADER_MM
-            auto_geometry = automatic_tablet_page_geometry(
-                # Selected columns determine the automatic density. The live
-                # TabletView width can still include columns excluded from this job.
-                source_width_px=auto_source_width,
-                source_content_height_px=source_height,
-                header_height_px=header_height,
-                current_span=current_span,
-                content_width_mm=media.content_width_mm,
-                content_height_mm=media.content_height_mm,
-                header_band_mm=regular_header_band_mm,
-            )
-            resolved_units_per_page = (
-                auto_geometry.units_per_page
-                if use_auto_density
-                else current_span
-            )
-            target_content_height = auto_geometry.target_content_height_px
-            tablet_page_aspect_ratio = auto_geometry.page_aspect_ratio
-            tablet_header_height_px = header_height
-            regular_body_height_mm = printable_tablet_body_height_mm(
-                media.content_height_mm,
-                header_band_mm=regular_header_band_mm,
-            )
-            first_body_height_mm = printable_tablet_body_height_mm(
-                media.content_height_mm,
-                header_band_mm=first_header_band_mm,
-            )
-            canonical_body_height = max(1, target_content_height - header_height)
-            first_physical_ratio = min(
-                1.0,
-                first_body_height_mm / regular_body_height_mm,
-            )
-            first_logical_capacity = round(
-                canonical_body_height * first_physical_ratio
-            )
+            # Manual intervals do not require a live-screen density estimate.
+            # A print legend can exceed the compact screen's entire height; it
+            # must not make Fit reject the otherwise valid depth range.
             if (
-                (
-                    first_logical_capacity <= header_height < canonical_body_height
-                    or first_logical_capacity - header_height
-                    < _MIN_FIRST_PAGE_GRAPH_HEIGHT_PX
-                    <= canonical_body_height - header_height
-                )
-                and full_header_band_mm is not None
-                and full_header_band_mm > PRINT_SIMPLE_HEADER_MM
+                not use_auto_density
                 and job.header_placement is PrintHeaderPlacement.FIRST_PAGE
                 and not media.is_roll
+                and header_height >= source_height
             ):
-                # The passport, rather than the legend alone, prevents the
-                # first graph from retaining the regular Fit density. Move it
-                # to a cover and budget the first legend on the regular band.
-                separate_passport_page = True
-                first_body_height_mm = regular_body_height_mm
-                first_logical_capacity = canonical_body_height
-            if first_logical_capacity <= header_height:
-                # A tall document passport plus a dense curve header cannot keep
-                # the continuation-page engineering scale on the first sheet.
-                # Do not abort preview/export: keep the requested interval and
-                # let the page renderer uniformly shrink this first tablet only.
-                first_page_units_per_page = resolved_units_per_page
+                regular_body_height_mm = printable_tablet_body_height_mm(
+                    media.content_height_mm, header_band_mm=regular_header_band_mm,
+                )
+                fit_aspect = media.content_width_mm / regular_body_height_mm
+                fit_layout_body = max(1, floor(auto_source_width / fit_aspect))
+                fit_layout = (
+                    adaptive_column_layout(
+                        selected_definitions, page_aspect_ratio=fit_aspect,
+                        content_height=fit_layout_body,
+                    )
+                    if job.page.effective_fit_form_columns
+                    else original_column_layout(selected_definitions)
+                )
+                fit_body_capacity = floor(fit_layout.total_width / fit_aspect)
+                title_band = max(item.widget.natural_title_header_height for item in printable_tracks)
+                row_count = max(item.widget.print_curve_header_row_count for item in printable_tracks)
+                row_capacity = (fit_body_capacity - title_band - CURVE_HEADER_BOTTOM_CLEARANCE - 8) // CURVE_HEADER_PRINT_ROW_HEIGHT
+                if row_count <= 0 or row_capacity <= 0 or fit_body_capacity <= 2:
+                    raise ValueError("Print column legend cannot fit a complete row; choose larger media")
+                separate_legend_rows = tuple(
+                    (start, min(row_count, start + row_capacity))
+                    for start in range(0, row_count, row_capacity)
+                )
+                # The same adaptive layout basis is used for every legend
+                # slice and graph, regardless of each slice's measured header.
+                fixed_fit_layout_body_height_px = fit_layout_body
+                separate_passport_page = full_header_band_mm is not None
+                target_content_height = header_height + fit_body_capacity - 2
                 first_page_target_content_height_px = target_content_height
+                tablet_header_height_px = header_height
+                tablet_page_aspect_ratio = fit_aspect
+                resolved_units_per_page = current_span
+                first_page_units_per_page = current_span
             else:
-                first_geometry = automatic_tablet_first_page_geometry(
-                    canonical_content_height_px=target_content_height,
-                    column_header_height_px=header_height,
-                    regular_units_per_page=resolved_units_per_page,
-                    regular_body_height_mm=regular_body_height_mm,
-                    first_body_height_mm=first_body_height_mm,
+                auto_geometry = automatic_tablet_page_geometry(
+                    # Selected columns determine the automatic density. The live
+                    # TabletView width can still include columns excluded from this job.
+                    source_width_px=auto_source_width,
+                    source_content_height_px=source_height,
+                    header_height_px=header_height,
+                    current_span=current_span,
+                    content_width_mm=media.content_width_mm,
+                    content_height_mm=media.content_height_mm,
+                    header_band_mm=regular_header_band_mm,
                 )
-                first_page_units_per_page = first_geometry.units_per_page
-                first_page_target_content_height_px = (
-                    first_geometry.target_content_height_px
+                resolved_units_per_page = (
+                    auto_geometry.units_per_page
+                    if use_auto_density
+                    else current_span
                 )
+                target_content_height = auto_geometry.target_content_height_px
+                tablet_page_aspect_ratio = auto_geometry.page_aspect_ratio
+                tablet_header_height_px = header_height
+                regular_body_height_mm = printable_tablet_body_height_mm(
+                    media.content_height_mm,
+                    header_band_mm=regular_header_band_mm,
+                )
+                first_body_height_mm = printable_tablet_body_height_mm(
+                    media.content_height_mm,
+                    header_band_mm=first_header_band_mm,
+                )
+                canonical_body_height = max(1, target_content_height - header_height)
+                first_physical_ratio = min(
+                    1.0,
+                    first_body_height_mm / regular_body_height_mm,
+                )
+                first_logical_capacity = round(
+                    canonical_body_height * first_physical_ratio
+                )
+                if (
+                    (
+                        first_logical_capacity <= header_height < canonical_body_height
+                        or first_logical_capacity - header_height
+                        < _MIN_FIRST_PAGE_GRAPH_HEIGHT_PX
+                        <= canonical_body_height - header_height
+                    )
+                    and full_header_band_mm is not None
+                    and full_header_band_mm > PRINT_SIMPLE_HEADER_MM
+                    and job.header_placement is PrintHeaderPlacement.FIRST_PAGE
+                    and not media.is_roll
+                ):
+                    # The passport, rather than the legend alone, prevents the
+                    # first graph from retaining the regular Fit density. Move it
+                    # to a cover and budget the first legend on the regular band.
+                    separate_passport_page = True
+                    first_body_height_mm = regular_body_height_mm
+                    first_logical_capacity = canonical_body_height
+                if first_logical_capacity <= header_height:
+                    # A tall document passport plus a dense curve header cannot keep
+                    # the continuation-page engineering scale on the first sheet.
+                    # Do not abort preview/export: keep the requested interval and
+                    # let the page renderer uniformly shrink this first tablet only.
+                    first_page_units_per_page = resolved_units_per_page
+                    first_page_target_content_height_px = target_content_height
+                else:
+                    first_geometry = automatic_tablet_first_page_geometry(
+                        canonical_content_height_px=target_content_height,
+                        column_header_height_px=header_height,
+                        regular_units_per_page=resolved_units_per_page,
+                        regular_body_height_mm=regular_body_height_mm,
+                        first_body_height_mm=first_body_height_mm,
+                    )
+                    first_page_units_per_page = first_geometry.units_per_page
+                    first_page_target_content_height_px = (
+                        first_geometry.target_content_height_px
+                    )
             if use_auto_density:
                 (
                     first_page_units_per_page,
@@ -591,6 +636,7 @@ def build_document_plan(
         first_page_units_per_page=first_page_units_per_page,
         rock_appendix=appendix,
         separated_legend_row_count=separate_legend_rows[-1][1] if separate_legend_rows else None,
+        fixed_fit_layout_body_height_px=fixed_fit_layout_body_height_px,
     )
 
 
@@ -1201,6 +1247,7 @@ def paint_document_page(
             grid_print_overrides=job.grid_print_overrides,
             target_content_height=page_target_height,
             layout_content_height=plan.target_content_height_px,
+            fixed_fit_layout_body_height=plan.fixed_fit_layout_body_height_px,
             page_aspect_ratio=plan.tablet_page_aspect_ratio,
             depth_probe=depth_probe,
         )

@@ -373,6 +373,7 @@ def capture_tablet_print_snapshot(
     repeat_column_header_at_bottom: bool = False,
     target_content_height: int | None = None,
     layout_content_height: int | None = None,
+    fixed_fit_layout_body_height: int | None = None,
     continuation: PrintContinuationSlice | None = None,
     depth_sample_values: tuple[float, ...] = (),
     max_visible_height: int | None = None,
@@ -408,6 +409,14 @@ def capture_tablet_print_snapshot(
     ):
         raise TabletPrintError("Высота эталонной компоновки должна быть положительной")
 
+    if fixed_fit_layout_body_height is not None and (
+        isinstance(fixed_fit_layout_body_height, bool)
+        or not isinstance(fixed_fit_layout_body_height, int)
+        or fixed_fit_layout_body_height <= 0
+        or legend_rows is None
+    ):
+        raise TabletPrintError("Invalid fixed Fit layout body height")
+
     if max_visible_height is not None and (
         isinstance(max_visible_height, bool)
         or not isinstance(max_visible_height, int)
@@ -424,7 +433,7 @@ def capture_tablet_print_snapshot(
         or target_graph_body_height <= 0
         or show_column_header
         or legend_rows != (0, 0)
-        or fit_columns
+        or (fit_columns and fixed_fit_layout_body_height is None)
     ):
         raise TabletPrintError("Invalid headerless graph height")
     if depth_sample_values and (
@@ -444,7 +453,7 @@ def capture_tablet_print_snapshot(
         start, end = legend_rows
         row_count = max(item.widget.print_curve_header_row_count for item in rendered)
         if (
-            fit_columns
+            (fit_columns and fixed_fit_layout_body_height is None)
             or repeat_column_header_at_bottom
             or not 0 <= start <= end <= row_count
             or (start == end and target_graph_body_height is None)
@@ -524,9 +533,10 @@ def capture_tablet_print_snapshot(
         def build_layout(measured_header_height: int) -> AdaptiveColumnLayout:
             if not fit_columns:
                 return original_column_layout(definitions)
-            canonical_body_height = max(
-                1,
-                canonical_layout_height - measured_header_height,
+            canonical_body_height = (
+                fixed_fit_layout_body_height
+                if fixed_fit_layout_body_height is not None
+                else max(1, canonical_layout_height - measured_header_height)
             )
             return adaptive_column_layout(
                 definitions,

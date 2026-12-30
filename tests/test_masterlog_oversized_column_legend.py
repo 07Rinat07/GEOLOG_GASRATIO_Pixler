@@ -336,3 +336,105 @@ def test_actual_size_wide_oversized_legend_preserves_every_strip(
     finally:
         tablet.close()
         qapp.processEvents()
+
+
+@pytest.mark.parametrize("adaptive, repeat, passport, dpi, current", (
+    (False, False, False, 150, False), (True, False, False, 150, False),
+    (False, True, True, 300, False), (True, True, True, 150, False),
+    (True, True, False, 150, True),
+))
+def test_fit_oversized_legend_uses_same_width_and_full_graph_band(
+    qapp, tmp_path, monkeypatch, adaptive, repeat, passport, dpi, current,
+):
+    tablet, mnemonics = _oversized_tablet()
+    tablet.show()
+    qapp.processEvents()
+    old_range, old_size = tablet.visible_depth_range, tablet.size()
+    target = tmp_path / "fit.pdf"
+    end_depth = 1065. if passport else 1075.
+    job = PrintJobSettings(
+        output_format=PrintOutputFormat.PDF, target=target, dpi=dpi,
+        page=PrintPageSettings(
+            page_format=PrintPageFormat.A4, orientation=PrintOrientation.LANDSCAPE,
+            scale_mode=PrintScaleMode.FIT, fit_form_columns=adaptive,
+        ),
+        pagination=PrintPaginationSettings(
+            range_mode=PrintRangeMode.CURRENT if current else PrintRangeMode.CUSTOM,
+            custom_start=1005., custom_end=end_depth,
+            units_per_page=35., auto_units_per_page=current,
+        ),
+        header_placement=PrintHeaderPlacement.FIRST_PAGE,
+        repeat_column_header_at_bottom=repeat,
+        strict_unicode=False,
+    )
+    context = PrintDocumentContext("Masterlog")
+    if passport:
+        context = PrintDocumentContext(
+            "Masterlog", header_template=MasterlogTemplate(
+                "fit-cover", "Masterlog", header_height_mm=100.,
+                header_elements=[MasterlogHeaderElement(
+                    "title", "text", 0., 0., 277., 100., {"text": "FIT PASSPORT"},
+                )],
+            ), session=ProjectSession(),
+        )
+    seen = []
+    original = TabletTrackWidget.render
+
+    def capture(widget, *args, **kwargs):
+        seen.append((widget.definition.track_id, tuple(
+            key for key, label in widget._curve_header_labels.items() if not label.isHidden()
+        )))
+        return original(widget, *args, **kwargs)
+
+    monkeypatch.setattr(TabletTrackWidget, "render", capture)
+    try:
+        plan = build_document_plan(tablet, job, context=context)
+        assert plan.continuation_count == 1
+        graphs = [page for page in plan.pages if page.has_vertical_range]
+        expected_intervals = [old_range] if current else [(1005., 1040.), (1040., end_depth)]
+        assert [(p.start, p.end) for p in graphs] == expected_intervals
+        assert all(page.suppress_column_header for page in graphs)
+        head = [p for p in plan.pages if p.is_column_header_page and p.index < graphs[0].index]
+        tail = [p for p in plan.pages if p.is_column_header_page and p.index > graphs[-1].index]
+        assert len(head) >= 2 and bool(tail) == repeat
+        assert [i for p in head for i in range(*p.column_header_rows)] == list(range(len(mnemonics)))
+        if repeat:
+            assert [p.column_header_rows for p in tail] == [p.column_header_rows for p in head]
+        assert sum(p.is_passport_page for p in plan.pages) == int(passport)
+        assert [p.index for p in plan.pages] == list(range(1,plan.page_count+1))
+        result = export_document_pdf(tablet, target, job, context=context, overwrite=True)
+        assert result.page_count == plan.page_count
+        assert (tablet.visible_depth_range, tablet.size()) == (old_range, old_size)
+        expected = []
+        geometry = []
+        graph_heights = []
+        with fitz.open(target) as pdf:
+            assert len(pdf) == plan.page_count
+            assert sum("FIT PASSPORT" in p.get_text() for p in pdf) == int(passport)
+            for p, rendered in zip(plan.pages, pdf, strict=True):
+                images = rendered.get_image_info()
+                if p.is_passport_page:
+                    assert not images
+                    continue
+                assert len(images) == 3
+                box_list = [fitz.Rect(x["bbox"]) for x in sorted(images,key=lambda x:x["bbox"][0])]
+                assert all(rendered.rect.contains(box) for box in box_list)
+                assert box_list[-1].x1 - box_list[0].x0 > 770.
+                geometry.append([(box.x0, box.x1) for box in box_list])
+                if p.has_vertical_range:
+                    graph_heights.append(min(box.height for box in box_list))
+                    assert graph_heights[-1] > 450.*(1. if current else (p.end-p.start)/35.)
+                for name, keys in (("depth", []), ("gas", mnemonics), ("small", mnemonics[:3])):
+                    rows = tuple(keys[slice(*p.column_header_rows)]) if p.is_column_header_page else ()
+                    expected.append((name, rows))
+        assert seen == expected
+        if not current:
+            assert graph_heights[1]/graph_heights[0] == pytest.approx((end_depth-1040.)/35., abs=.015)
+        for row in geometry[1:]:
+            for a, b in zip(row, geometry[0], strict=True):
+                assert a == pytest.approx(b, abs=1.)
+        assert all(not label.isHidden() for item in tablet.printable_tracks()
+                   for label in item.widget._curve_header_labels.values())
+    finally:
+        tablet.close()
+        qapp.processEvents()
