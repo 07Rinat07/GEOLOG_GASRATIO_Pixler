@@ -46,8 +46,10 @@ def test_ambiguous_sharing_requires_explicit_family_and_never_substitutes(langua
     custom = source.form.editable_variant_copy(
         name="Another linked family", family_id="custom-family", authored_language=language.value,
     )
-    # The explicit factory header family stays authoritative even when a
-    # different user family happens to reference that factory header.
+    # Simulate a legacy or manually imported invalid foreign-family link.
+    # Normal copying now clears it. The resolver must still never trust it.
+    custom.print_header_template_id = source.header_catalog_id
+    custom.print_header_template_ids[source.orientation.value] = source.header_catalog_id
     selected = choose_header_variant([source.form, custom], header=header, header_id=source.header_catalog_id,
                                      active_family_id=custom.family_id, language=language,
                                      orientation=source.orientation)
