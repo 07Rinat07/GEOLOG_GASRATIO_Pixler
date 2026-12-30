@@ -345,6 +345,13 @@ def test_print_center_selects_linked_family_and_executes_real_pdf(
         with fitz.open(job.target) as pdf:
             assert all((p.rect.width > p.rect.height) == (orientation is FormPageOrientation.LANDSCAPE)
                        for p in pdf)
+            if "composite" in chosen.family_id:
+                expected_title = {
+                    AppLanguage.RU: "КОМПОЗИТНЫЙ КАРОТАЖ",
+                    AppLanguage.KK: "КОМПОЗИТТІК КАРОТАЖ",
+                    AppLanguage.EN: "COMPOSITE LOG",
+                }[language]
+                assert expected_title in " ".join(" ".join(p.get_text().split()) for p in pdf)
         assert view.layout_model == original and view.visible_depth_range == original_range
         assert session.current_tablet_layout == original
     finally:
@@ -725,3 +732,23 @@ def test_report_channels_use_bound_view_and_refuse_foreign_detached_dataset(qapp
         live.close()
         detached.close()
         qapp.processEvents()
+
+
+
+@pytest.mark.parametrize("language", list(AppLanguage))
+@pytest.mark.parametrize("orientation", list(FormPageOrientation))
+def test_composite_header_identity_is_distinct_without_changing_legacy_geometry(language, orientation):
+    variants = factory_print_variants()
+    composite = next(v for v in variants if "composite" in v.family_id
+                     and v.language is language and v.orientation is orientation)
+    masterlog = next(v for v in variants if "masterlog" in v.family_id
+                     and v.language is language and v.orientation is orientation)
+    original = resolve_catalog_header({}, f"factory-header:a4_geology_technology_gas_{orientation.value}")
+    linked_masterlog = resolve_catalog_header({}, masterlog.header_catalog_id)
+    linked_composite = resolve_catalog_header({}, composite.header_catalog_id)
+    assert linked_masterlog.header_elements == original.header_elements
+    assert linked_composite.header_elements[1:] == original.header_elements[1:]
+    a, b = linked_composite.header_elements[0], original.header_elements[0]
+    assert (a.x_mm, a.y_mm, a.width_mm, a.height_mm) == (b.x_mm, b.y_mm, b.width_mm, b.height_mm)
+    assert a.properties[f"text_{language.value}"] != b.properties[f"text_{language.value}"]
+    assert linked_composite.template_id != linked_masterlog.template_id

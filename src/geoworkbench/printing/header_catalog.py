@@ -192,6 +192,23 @@ def resolve_catalog_header(
         variant.properties["preferred_language"] = language.value
         if family_id is not None:
             variant.properties["form_family_id"] = family_id
+        if family_id == "factory-composite-log-a4" and preset.preset_id in (
+            "a4_geology_technology_gas_portrait", "a4_geology_technology_gas_landscape",
+        ):
+            # Composite Log shares the proven passport geometry with the old
+            # Masterlog preset, not its report identity. The linked header is
+            # a distinct authored document and must identify itself in PDF.
+            titles = {
+                AppLanguage.RU: "КОМПОЗИТНЫЙ КАРОТАЖ",
+                AppLanguage.KK: "КОМПОЗИТТІК КАРОТАЖ",
+                AppLanguage.EN: "COMPOSITE LOG",
+            }
+            title_id = f"geology_technology_gas_{preset.preferred_orientation}_title"
+            title = next(element for element in variant.header_elements if element.element_id == title_id)
+            title.properties.update({"text": titles[language], **{
+                f"text_{lang.value}": value for lang, value in titles.items()
+            }})
+            variant.name = titles[language]
         return variant
     try:
         template = templates[catalog_id]
