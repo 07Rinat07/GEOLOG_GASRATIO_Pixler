@@ -278,7 +278,7 @@ def test_print_center_selects_linked_family_and_executes_real_pdf(
     harness = SimpleNamespace(session=session, language=AppLanguage.EN,
                               form_repository=FormRepository(tmp_path/"forms"))
     for method in (
-        "_linked_print_presentation", "_execute_linked_print_job", "_print_report_curve_ids",
+        "_linked_print_presentation", "_execute_linked_print_job", "_print_report_tablet_layout", "_print_report_curve_ids",
         "_print_report_channel_mnemonics", "_print_header_choices", "_print_header_orientation_by_id",
     ):
         setattr(harness, method, getattr(MainWindow, method).__get__(harness))
@@ -298,6 +298,10 @@ def test_print_center_selects_linked_family_and_executes_real_pdf(
             m for track in widget.layout_model.visible_tracks() for m in track.curve_mnemonics
         ))
         assert harness._print_report_channel_mnemonics(widget, dataset, job) == mnemonics
+        assert harness._print_report_curve_ids(widget, dataset, job) == tuple(dict.fromkeys(
+            curve.metadata.curve_id for mnemonic in mnemonics
+            if (curve := dataset.curve_by_mnemonic(mnemonic)) is not None
+        ))
         selected_header = resolve_catalog_header({}, job.header_template_id)
         report = export_document_pdf(widget, job.target, job, context=PrintDocumentContext(
             source_name, language=job.output_language, header_template=selected_header, session=session,
@@ -679,4 +683,45 @@ def test_created_custom_form_and_header_reopen_and_print_authored_data(
         if prepared is not None:
             prepared.close()
         view.close()
+        qapp.processEvents()
+
+
+def test_report_channels_use_bound_view_and_refuse_foreign_detached_dataset(qapp):
+    from types import SimpleNamespace
+    from geoworkbench.printing.print_job import PrintJobSettings, PrintOutputFormat
+    from geoworkbench.services.report_definition import ReportDefinitionError
+    from geoworkbench.tablet.models import TabletLayout, TrackDefinition, TrackKind
+    from geoworkbench.tablet.tablet_view import TabletView
+    from geoworkbench.ui.main_window import MainWindow
+    from test_main_window import make_session
+    from test_interpretation_report import _session
+
+    session, _ = make_session()
+    dataset = session.current_dataset
+    other = _session().current_dataset
+    assert dataset is not None and other is not None
+    live = TabletView(language=AppLanguage.EN)
+    detached = TabletView(language=AppLanguage.EN)
+    harness = SimpleNamespace(session=session, language=AppLanguage.EN, tablet_view=live)
+    for method in ("_print_report_tablet_layout", "_print_report_curve_ids", "_print_report_channel_mnemonics"):
+        setattr(harness, method, getattr(MainWindow, method).__get__(harness))
+    job = PrintJobSettings(output_format=PrintOutputFormat.PRINTER, included_track_ids=("actual",))
+    try:
+        # The bound view is authoritative over the different persisted layout.
+        live.set_layout_and_dataset(TabletLayout(tracks=[
+            TrackDefinition("actual", "Actual ROP", TrackKind.CURVE, curve_mnemonics=["ROP"]),
+        ]), dataset)
+        assert harness._print_report_curve_ids(live, dataset, job) == ("curve-1",)
+        assert harness._print_report_channel_mnemonics(live, dataset, job) == ("ROP",)
+        # A detached, unbound or foreign view cannot borrow session data.
+        with pytest.raises(ReportDefinitionError, match="not bound"):
+            harness._print_report_curve_ids(detached, dataset, job)
+        detached.set_layout_and_dataset(TabletLayout(tracks=[
+            TrackDefinition("actual", "Foreign C1", TrackKind.CURVE, curve_mnemonics=["C1"]),
+        ]), other)
+        with pytest.raises(ReportDefinitionError, match="not bound"):
+            harness._print_report_channel_mnemonics(detached, dataset, job)
+    finally:
+        live.close()
+        detached.close()
         qapp.processEvents()

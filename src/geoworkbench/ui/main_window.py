@@ -5369,7 +5369,7 @@ class MainWindow(QMainWindow):
             form_document_snapshot(report_form)
             if report_form is not None
             else tablet_layout_form_snapshot(
-                widget.layout_model if isinstance(widget, TabletView) else None,
+                self._print_report_tablet_layout(widget, dataset) if isinstance(widget, TabletView) else None,
                 dataset_id=dataset.dataset_id,
                 name=source_name,
             )
@@ -5423,6 +5423,27 @@ class MainWindow(QMainWindow):
         )
         return resolved, replace(job, pagination=normalized_pagination)
 
+    def _print_report_tablet_layout(
+        self, widget: TabletView, dataset: Dataset,
+    ) -> TabletLayout | None:
+        """Use the actual bound print layout; preserve the live pre-bind model."""
+        if widget._dataset is dataset:
+            return widget.layout_model
+        if (
+            widget._dataset is None
+            and widget is getattr(self, "tablet_view", None)
+            and self.session.current_dataset is dataset
+        ):
+            # Session binding and Qt tablet rendering are separate steps.
+            # An unrendered live tablet may still have the current authored
+            # project layout; never substitute it for a detached print copy.
+            return self.session.current_tablet_layout
+        raise ReportDefinitionError({
+            AppLanguage.RU: "Печатный планшет не связан с выбранным набором данных.",
+            AppLanguage.KK: "Баспа планшеті таңдалған деректер жинағына байланыспаған.",
+            AppLanguage.EN: "The print tablet is not bound to the selected dataset.",
+        }[self.language])
+
     def _print_report_curve_ids(
         self,
         widget,
@@ -5430,7 +5451,7 @@ class MainWindow(QMainWindow):
         job: PrintJobSettings,
     ) -> tuple[str, ...]:
         if isinstance(widget, TabletView):
-            layout = widget.layout_model
+            layout = self._print_report_tablet_layout(widget, dataset)
             included = (
                 None
                 if job.included_track_ids is None
@@ -5458,7 +5479,7 @@ class MainWindow(QMainWindow):
         job: PrintJobSettings,
     ) -> tuple[str, ...]:
         if isinstance(widget, TabletView):
-            layout = widget.layout_model
+            layout = self._print_report_tablet_layout(widget, dataset)
             included = (
                 None
                 if job.included_track_ids is None
