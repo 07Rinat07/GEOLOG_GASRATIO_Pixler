@@ -22,6 +22,9 @@ from geoworkbench.printing.header_fields import header_field_defaults
 from geoworkbench.printing.header_catalog import (
     HEADER_CATALOG_KIND,
     catalog_items as header_catalog_items,
+    header_layout_orientation,
+    header_preferred_orientation,
+    is_user_header_template,
     resolve_catalog_header,
 )
 from geoworkbench.printing.image_assets import ImageAsset, validate_image_asset
@@ -83,6 +86,9 @@ class MasterlogTemplateController:
         preferred_orientation: str = "both",
     ) -> MasterlogTemplate:
         normalized = self._validate_unique_name(name)
+        preferred_orientation = str(preferred_orientation).strip().casefold()
+        if preferred_orientation not in {"portrait", "landscape", "both"}:
+            raise ValueError("Invalid print header orientation")
         if preset_catalog_id is None:
             preset_catalog_id = "factory-header:project_well"
         source = resolve_catalog_header(
@@ -99,6 +105,10 @@ class MasterlogTemplateController:
             properties={
                 "catalog_kind": HEADER_CATALOG_KIND,
                 "preferred_orientation": preferred_orientation,
+                "orientation": (
+                    preferred_orientation if preferred_orientation != "both"
+                    else header_layout_orientation(source)
+                ),
                 "header_fields": {
                     **header_field_defaults(),
                     **(
@@ -121,7 +131,8 @@ class MasterlogTemplateController:
         normalized = self._validate_unique_name(name)
         properties = deepcopy(source.properties)
         properties["catalog_kind"] = HEADER_CATALOG_KIND
-        properties.setdefault("preferred_orientation", "both")
+        properties["preferred_orientation"] = header_preferred_orientation(source)
+        properties["orientation"] = header_layout_orientation(source)
         template = MasterlogTemplate(
             template_id=new_id(),
             name=normalized,
@@ -150,7 +161,8 @@ class MasterlogTemplateController:
                 raise ValueError(f"Конфликт содержимого image asset: {asset_id}")
         properties = deepcopy(source.properties)
         properties["catalog_kind"] = HEADER_CATALOG_KIND
-        properties.setdefault("preferred_orientation", "both")
+        properties["preferred_orientation"] = header_preferred_orientation(source)
+        properties["orientation"] = header_layout_orientation(source)
         template = MasterlogTemplate(
             template_id=new_id(),
             name=normalized,
@@ -198,6 +210,8 @@ class MasterlogTemplateController:
         properties = deepcopy(source.properties)
         properties["catalog_kind"] = HEADER_CATALOG_KIND
         properties.pop("factory_preset_id", None)
+        properties["preferred_orientation"] = header_preferred_orientation(source)
+        properties["orientation"] = header_layout_orientation(source)
         template = MasterlogTemplate(
             template_id=new_id(),
             name=normalized,
@@ -212,6 +226,23 @@ class MasterlogTemplateController:
         self.session.project.masterlog_templates[template.template_id] = template
         self.session.dirty = True
         return template
+
+    def set_header_preferred_orientation(self, template_id: str, orientation: str) -> None:
+        template = self._require(template_id)
+        if not is_user_header_template(template):
+            raise ValueError("Only a user print-header template can change its preferred orientation")
+        normalized = str(orientation).strip().casefold()
+        if normalized not in {"portrait", "landscape", "both"}:
+            raise ValueError("Invalid print header orientation")
+        authored = normalized if normalized != "both" else header_layout_orientation(template)
+        if (
+            template.properties.get("preferred_orientation") == normalized
+            and template.properties.get("orientation") == authored
+        ):
+            return
+        template.properties["preferred_orientation"] = normalized
+        template.properties["orientation"] = authored
+        self._touch(template)
 
     def header_fields(self, template_id: str) -> dict[str, str]:
         template = self._require(template_id)

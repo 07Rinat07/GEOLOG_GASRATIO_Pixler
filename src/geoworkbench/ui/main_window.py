@@ -196,7 +196,9 @@ from geoworkbench.printing.print_job import (
     PrintOutputFormat,
     PrintTrackOption,
 )
-from geoworkbench.printing.header_catalog import catalog_items, resolve_catalog_header
+from geoworkbench.printing.header_catalog import (
+    catalog_items, header_preferred_orientation, resolve_catalog_header,
+)
 from geoworkbench.ui.header_preview_widget import render_header_preview_pixmap
 from geoworkbench.ui.print_job_status_dialog import PrintJobStatusDialog
 from geoworkbench.ui.stable_print_preview_dialog import StablePrintPreviewDialog
@@ -4914,6 +4916,9 @@ class MainWindow(QMainWindow):
             manage_headers_callback=self._manage_print_headers,
             header_preview_callback=self._print_header_preview_pixmap,
             edit_header_callback=self._open_print_header_from_center,
+            header_catalog_state_callback=lambda: (
+                self._print_header_choices(), self._print_header_orientation_by_id(),
+            ),
             printer_choices=self._print_jobs.available_printers(),
             refresh_printers_callback=self._print_jobs.available_printers,
             validate_printer_callback=lambda job: self._validate_print_center_printer(
@@ -5762,7 +5767,11 @@ class MainWindow(QMainWindow):
             if orientation_label:
                 label += f" · {orientation_label}"
             if item.factory:
-                label += " — заводская"
+                label += {
+                    AppLanguage.RU: " — заводская",
+                    AppLanguage.KK: " — зауыттық",
+                    AppLanguage.EN: " — factory",
+                }[self.language]
             choices.append((item.catalog_id, label))
             known.add(item.catalog_id)
         for template in sorted(
@@ -5771,7 +5780,12 @@ class MainWindow(QMainWindow):
         ):
             if template.template_id in known or not template.header_elements:
                 continue
-            choices.append((template.template_id, f"{template.name} — из Masterlog"))
+            suffix = {
+                AppLanguage.RU: " — из Masterlog",
+                AppLanguage.KK: " — Masterlog үлгісінен",
+                AppLanguage.EN: " — from Masterlog",
+            }[self.language]
+            choices.append((template.template_id, template.name + suffix))
         return tuple(choices)
 
     def _print_header_orientation_by_id(self) -> dict[str, str]:
@@ -5785,7 +5799,7 @@ class MainWindow(QMainWindow):
             if template.header_elements:
                 result.setdefault(
                     template.template_id,
-                    str(template.properties.get("preferred_orientation", "both")),
+                    header_preferred_orientation(template),
                 )
         return result
 
@@ -5802,13 +5816,15 @@ class MainWindow(QMainWindow):
             template, self.session, QSize(1200, 320), language=self.language, mode="header"
         )
 
-    def _open_print_header_from_center(self, catalog_id: str) -> None:
+    def _open_print_header_from_center(self, catalog_id: str) -> str | None:
         dialog = HeaderCatalogDialog(
-            self.masterlog_template_controller, self, language=self.language
+            self.masterlog_template_controller, self, language=self.language,
+            selection_mode=True,
         )
         dialog.refresh(catalog_id)
-        dialog.exec()
+        accepted = dialog.exec() == QDialog.DialogCode.Accepted
         self._update_title()
+        return dialog.selected_catalog_id if accepted else None
 
     def _resolve_print_header(self, job: PrintJobSettings):
         catalog_id = job.header_template_id
