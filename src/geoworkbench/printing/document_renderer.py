@@ -128,6 +128,7 @@ class PrintDocumentPlan:
     rock_appendix: RockAppendixPlan | None = None
     separated_legend_row_count: int | None = None
     fixed_fit_layout_body_height_px: int | None = None
+    fit_graph_frame_loss_px: int = 0
 
     @property
     def page_count(self) -> int:
@@ -218,6 +219,28 @@ def _live_tablet_plot_height(
     return min(heights)
 
 
+def _measured_linked_fit_graph_frame(printable_tracks) -> int:
+    """Exclude the actual fixed Qt frame/axis pixels from linked Fit density."""
+    losses: list[float] = []
+    for item in printable_tracks:
+        if item.plot is None:
+            return 0
+        plot_height = float(item.plot.getViewBox().height())
+        # The plot's settled top is authoritative even if a compact working
+        # header scroll area is constrained by the viewport. Its frame top is
+        # not included in the semantic print-title/curve-header bands.
+        loss = float(
+            item.widget.height() - item.plot.geometry().top()
+            + item.widget.contentsRect().top()
+        ) - plot_height
+        if not isfinite(loss) or plot_height <= 1.0 or loss < 0.0:
+            return 0
+        losses.append(loss)
+    if not losses or max(losses) - min(losses) > 1.0:
+        return 0
+    return round(max(losses))
+
+
 def build_document_plan(
     widget: QWidget,
     job: PrintJobSettings,
@@ -254,6 +277,7 @@ def build_document_plan(
     separate_passport_page = False
     separate_legend_rows: tuple[tuple[int, int], ...] = ()
     fixed_fit_layout_body_height_px: int | None = None
+    fit_graph_frame_loss_px = 0
 
     if isinstance(widget, TabletView):
         if job.page.scale_mode is PrintScaleMode.ACTUAL_SIZE and widget.printable_tracks():
@@ -397,6 +421,16 @@ def build_document_plan(
                     header_band_mm=first_header_band_mm,
                 )
                 canonical_body_height = max(1, target_content_height - header_height)
+                # Keep the old independent/unlinked export workflow unchanged.
+                # A linked form owns a settled graph layout, so measure its
+                # non-data pixels before distributing the selected interval.
+                if (
+                    context is not None and context.header_template is not None
+                    and context.header_template.properties.get("form_family_id")
+                ):
+                    fit_graph_frame_loss_px = _measured_linked_fit_graph_frame(printable_tracks)
+                    if fit_graph_frame_loss_px >= canonical_body_height:
+                        fit_graph_frame_loss_px = 0
                 first_physical_ratio = min(
                     1.0,
                     first_body_height_mm / regular_body_height_mm,
@@ -406,10 +440,10 @@ def build_document_plan(
                 )
                 if (
                     (
-                        first_logical_capacity <= header_height < canonical_body_height
-                        or first_logical_capacity - header_height
+                        first_logical_capacity <= header_height + fit_graph_frame_loss_px < canonical_body_height
+                        or first_logical_capacity - header_height - fit_graph_frame_loss_px
                         < _MIN_FIRST_PAGE_GRAPH_HEIGHT_PX
-                        <= canonical_body_height - header_height
+                        <= canonical_body_height - header_height - fit_graph_frame_loss_px
                     )
                     and full_header_band_mm is not None
                     and full_header_band_mm > PRINT_SIMPLE_HEADER_MM
@@ -422,7 +456,8 @@ def build_document_plan(
                     separate_passport_page = True
                     first_body_height_mm = regular_body_height_mm
                     first_logical_capacity = canonical_body_height
-                if first_logical_capacity <= header_height:
+                if first_logical_capacity <= header_height + fit_graph_frame_loss_px:
+                    fit_graph_frame_loss_px = 0
                     # A tall document passport plus a dense curve header cannot keep
                     # the continuation-page engineering scale on the first sheet.
                     # Do not abort preview/export: keep the requested interval and
@@ -436,6 +471,7 @@ def build_document_plan(
                         regular_units_per_page=resolved_units_per_page,
                         regular_body_height_mm=regular_body_height_mm,
                         first_body_height_mm=first_body_height_mm,
+                        graph_frame_loss_px=fit_graph_frame_loss_px,
                     )
                     first_page_units_per_page = first_geometry.units_per_page
                     first_page_target_content_height_px = (
@@ -706,6 +742,7 @@ def build_document_plan(
         rock_appendix=appendix,
         separated_legend_row_count=separate_legend_rows[-1][1] if separate_legend_rows else None,
         fixed_fit_layout_body_height_px=fixed_fit_layout_body_height_px,
+        fit_graph_frame_loss_px=fit_graph_frame_loss_px,
     )
 
 
@@ -1145,7 +1182,10 @@ def _page_target_content_height(
     if page_span <= 0.0 or page_span >= capacity * 0.999:
         return page_target
     body_height = max(1, int(page_target) - header_height)
-    partial_body_height = max(1, round(body_height * page_span / capacity))
+    frame_loss = min(plan.fit_graph_frame_loss_px, body_height - 1)
+    partial_body_height = frame_loss + max(
+        1, round((body_height - frame_loss) * page_span / capacity),
+    )
     return header_height + partial_body_height
 
 
