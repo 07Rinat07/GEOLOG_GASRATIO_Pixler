@@ -2965,6 +2965,11 @@ class TabletView(QWidget):
         # Reuse the existing resize restoration path; do not rebuild plots.
         self._resize_restore_timer.start(0)
 
+    @property
+    def print_language(self) -> AppLanguage:
+        """Language of this tablet, including a detached print clone."""
+        return self._localizer.language
+
     def set_language(self, language: AppLanguage) -> None:
         previous_localizer = self._localizer
         previous_default_type = previous_localizer.text("interpretations.default_type")

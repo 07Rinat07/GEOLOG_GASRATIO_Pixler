@@ -292,6 +292,30 @@ def build_document_plan(
                 boundaries.append(cursor)
             preferred_breaks = tuple(boundaries)
         full_range = widget.printable_vertical_range()
+        if full_range is not None:
+            media = job.page.media_dimensions(source_width, source_height)
+            # A fixed sheet must leave room for the ordinary service bands
+            # and at least the existing minimum useful graph height. The
+            # Fit aspect on a shorter band can request enormous source
+            # rasters while producing only a sliver of visible graph.
+            # Roll length is content-derived and is settled later.
+            minimum_body_mm = _MIN_FIRST_PAGE_GRAPH_HEIGHT_PX * 25.4 / REFERENCE_PRINT_DPI
+            if not media.is_roll and printable_tablet_body_height_mm(media.content_height_mm) < minimum_body_mm:
+                language = job.output_language or (context.language if context is not None else AppLanguage.RU)
+                raise ValueError({
+                    AppLanguage.RU: (
+                        "Высота области печати недостаточна для графика; "
+                        "выберите более высокий лист или уменьшите поля"
+                    ),
+                    AppLanguage.KK: (
+                        "Баспа аймағының биіктігі графикке жеткіліксіз; "
+                        "биігірек парақты таңдаңыз немесе жиектерді азайтыңыз"
+                    ),
+                    AppLanguage.EN: (
+                        "Printable area is too short for the graph; "
+                        "choose taller media or reduce the margins"
+                    ),
+                }[language])
         use_auto_density = (
             pagination.auto_units_per_page
             and pagination.range_mode is not PrintRangeMode.CURRENT
