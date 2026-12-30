@@ -94,7 +94,7 @@ def test_print_center_persisted_language_reaches_real_outputs_and_passport(
         dataset_export_controller=DatasetExportController(session),
         report_passport_builder=ReportPassportBuilder(),
     )
-    for method in ("_print_report_curve_ids", "_print_report_channel_mnemonics"):
+    for method in ("_print_report_tablet_layout", "_print_report_curve_ids", "_print_report_channel_mnemonics"):
         setattr(harness, method, getattr(MainWindow, method).__get__(harness))
     settings = UserProfileSettings(
         QSettings(str(tmp_path / "profile.ini"), QSettings.Format.IniFormat)
