@@ -839,10 +839,12 @@ def test_fit_oversized_auto_uses_clamped_visible_span(qapp, tmp_path):
 
 @pytest.mark.parametrize("span", (.05, .5, 2.))
 @pytest.mark.parametrize("language", list(AppLanguage))
-def test_fit_oversized_auto_rejects_unreadably_short_selected_graph(qapp, tmp_path, span, language):
+@pytest.mark.parametrize("screen_height", (760, 764))
+def test_fit_oversized_auto_rejects_unreadably_short_selected_graph(qapp, tmp_path, span, language, screen_height):
     from geoworkbench.printing.document_export import DocumentExportError
 
     tablet, _ = _oversized_tablet()
+    tablet.resize(1000, screen_height)
     tablet.show()
     qapp.processEvents()
     before = tablet.visible_depth_range
@@ -890,11 +892,35 @@ def test_fit_oversized_auto_rejects_unreadably_short_selected_graph(qapp, tmp_pa
         assert zoom_plan.resolved_units_per_page == pytest.approx(expected)
         zoom_result = export_document_pdf(tablet, target, job, context=context, overwrite=True)
         assert zoom_result.page_count == zoom_plan.page_count
+        # The 764 px window has a 297 px live plot but only 294 px
+        # printable graph. Its density correctly needs two balanced sheets
+        # instead of enlarging one sheet beyond the measured capacity.
+        from math import ceil
+        from geoworkbench.printing.form_column_layout import adaptive_column_layout
+
+        zoom_graphs = [p for p in zoom_plan.pages if p.has_vertical_range]
+        assert len(zoom_graphs) == ceil(span / expected)
+        assert zoom_graphs[0].start == 1005. and zoom_graphs[-1].end == pytest.approx(1005.+span)
+        assert all(a.end == b.start for a, b in zip(zoom_graphs, zoom_graphs[1:]))
+        layout = adaptive_column_layout(
+            [item.definition for item in tablet.printable_tracks()],
+            page_aspect_ratio=zoom_plan.tablet_page_aspect_ratio,
+            content_height=zoom_plan.fixed_fit_layout_body_height_px,
+        )
+        graph_body = zoom_plan.target_content_height_px - zoom_plan.tablet_header_height_px
+        content_width_pt = (297. - job.page.margin_left_mm - job.page.margin_right_mm) * 72./25.4
+        scale = content_width_pt / layout.total_width
         with fitz.open(target) as pdf:
-            graph = next(p for p in zoom_plan.pages if p.has_vertical_range)
-            images = pdf[graph.index-1].get_image_info()
-            assert len(images) == 3
-            assert min(fitz.Rect(x["bbox"]).height for x in images) > 400.
+            for graph in zoom_graphs:
+                rendered = pdf[graph.index-1]
+                boxes = [fitz.Rect(x["bbox"]) for x in rendered.get_image_info()]
+                assert len(boxes) == 3 and all(rendered.rect.contains(box) for box in boxes)
+                assert max(box.x1 for box in boxes) - min(box.x0 for box in boxes) == pytest.approx(
+                    content_width_pt, abs=2.,
+                )
+                requested_body = round(graph_body * min(1., (graph.end-graph.start)/expected))
+                assert requested_body >= 32
+                assert min(box.height for box in boxes) == pytest.approx(requested_body*scale, abs=2.)
         assert tablet.visible_depth_range == zoomed
     finally:
         tablet.close()
