@@ -40,7 +40,9 @@ from geoworkbench.printing.page_settings import (
 )
 from geoworkbench.printing.pagination import PrintPaginationSettings, PrintRangeMode
 from geoworkbench.printing.print_layout import PrintScaleMode
-from geoworkbench.printing.print_variant_handoff import PrintVariantPresentation
+from geoworkbench.printing.print_variant_handoff import (
+    PrintVariantPresentation, transfer_explicit_variant_track_options,
+)
 from geoworkbench.printing.print_job import (
     PrintExportPreferences,
     PrintHeaderPlacement,
@@ -129,6 +131,9 @@ class PrintCenterDialog(QDialog):
         self.linked_variant: PrintVariantPresentation | None = None
         self._linked_variant_error = ""
         self._base_track_options = self.track_print_options
+        self._base_track_defaults = self.track_print_options
+        self._entry_track_options = self.track_print_options
+        self._variant_composition_error = ""
         self._base_header_pairs = dict(self.paired_header_template_ids)
         self._variant_track_choices: dict[str, tuple[PrintTrackOption, ...]] = {}
         self._syncing_variant = False
@@ -615,6 +620,20 @@ class PrintCenterDialog(QDialog):
         self.disable_all_grids_button.clicked.connect(self._disable_all_grids)
         composition_actions.addWidget(self.include_all_tracks_button)
         composition_actions.addWidget(self.disable_all_grids_button)
+        self.accept_variant_composition_button = QPushButton({
+            AppLanguage.RU: "Принять состав",
+            AppLanguage.KK: "Құрамды қабылдау",
+            AppLanguage.EN: "Accept composition",
+        }[language])
+        self.accept_variant_composition_button.setObjectName("accept-variant-composition")
+        self.accept_variant_composition_button.setToolTip({
+            AppLanguage.RU: "Подтвердить текущие настройки дорожек выбранной печатной формы",
+            AppLanguage.KK: "Таңдалған баспа пішімінің ағымдағы жол параметрлерін растау",
+            AppLanguage.EN: "Confirm the current track settings of the selected print form",
+        }[language])
+        self.accept_variant_composition_button.setVisible(False)
+        self.accept_variant_composition_button.clicked.connect(self._accept_variant_composition)
+        composition_actions.addWidget(self.accept_variant_composition_button)
         composition_actions.addStretch(1)
         composition_layout.addLayout(composition_actions)
         depth_standard = QLabel(self._t("print_center.composition_depth_standard"))
@@ -871,6 +890,8 @@ class PrintCenterDialog(QDialog):
     def job_settings(self, *, allow_missing_target: bool = False) -> PrintJobSettings:
         if self._linked_variant_error:
             raise ValueError(self._linked_variant_error)
+        if self._variant_composition_error:
+            raise ValueError(self._variant_composition_error)
         output = self.selected_output()
         target: Path | None = None
         if output.is_file:
@@ -1245,10 +1266,13 @@ class PrintCenterDialog(QDialog):
         previous = self.linked_variant
         try:
             snapshot = self._snapshot_track_options()
+            entry_choices = self._entry_track_options
             if previous is None:
                 self._base_track_options = snapshot
-            else:
+            elif not self._variant_composition_error:
                 self._variant_track_choices[previous.selection.form.form_id] = snapshot
+            previous_review = self._variant_composition_error
+            self._variant_composition_error = ""
             self._linked_variant_error = ""
             catalog_id = self._selected_header_template_id()
             try:
@@ -1268,9 +1292,36 @@ class PrintCenterDialog(QDialog):
             )
             if linked is not None:
                 selection = linked.selection
-                self.track_print_options = self._variant_track_choices.get(
-                    selection.form.form_id, linked.track_options,
-                )
+                cached = self._variant_track_choices.get(selection.form.form_id)
+                self.track_print_options = cached if cached is not None else linked.track_options
+                try:
+                    if (
+                        previous is not None
+                        and previous.selection.form.form_id == selection.form.form_id
+                        and previous_review
+                    ):
+                        self.track_print_options = snapshot
+                        self._variant_composition_error = previous_review
+                    elif (
+                        previous is not None and not previous_review
+                        and previous.selection.form.family_id == selection.form.family_id
+                        and previous.selection.form.form_id != selection.form.form_id
+                    ):
+                        self.track_print_options = transfer_explicit_variant_track_options(
+                            previous.track_definitions,
+                            previous.track_options if cached is None else entry_choices,
+                            snapshot, linked, language=self.localizer.language,
+                            target_preferences=cached,
+                        )
+                    elif previous is None and linked.source_family_id == selection.form.family_id:
+                        self.track_print_options = transfer_explicit_variant_track_options(
+                            linked.source_track_definitions,
+                            self._base_track_defaults if cached is None else entry_choices,
+                            snapshot, linked, language=self.localizer.language,
+                            target_preferences=cached,
+                        )
+                except ValueError as exc:
+                    self._variant_composition_error = str(exc)
                 for combo, value in (
                     (self.report_output_language, selection.language),
                     (self.orientation_combo, selection.orientation.value),
@@ -1281,22 +1332,48 @@ class PrintCenterDialog(QDialog):
                     finally:
                         combo.blockSignals(False)
                 self.report_output_language.setEnabled(False)
-                self.linked_form_label.setText({
-                    AppLanguage.RU: "Печатная форма: {name}",
-                    AppLanguage.KK: "Баспа пішіні: {name}",
-                    AppLanguage.EN: "Print form: {name}",
-                }[self.localizer.language].format(name=selection.form.name))
-                self.linked_form_label.setVisible(True)
+                self._refresh_linked_form_label()
             else:
                 self.track_print_options = self._base_track_options
                 self.report_output_language.setEnabled(True)
                 self.linked_form_label.setText(self._linked_variant_error)
                 self.linked_form_label.setVisible(bool(self._linked_variant_error))
+            self.accept_variant_composition_button.setVisible(bool(self._variant_composition_error))
+            same_form = (
+                previous is None and linked is None
+                or previous is not None and linked is not None
+                and previous.selection.form.form_id == linked.selection.form.form_id
+            )
+            # Reopening/reloading the header catalog for the same form must
+            # not make recent manual track edits look like entry defaults.
+            if not same_form:
+                self._entry_track_options = self.track_print_options
             self._populate_track_composition()
             self.composition_group.setVisible(bool(self.track_print_options))
             self._refresh_action_summary()
         finally:
             self._syncing_variant = False
+
+    def _refresh_linked_form_label(self) -> None:
+        if self.linked_variant is None:
+            return
+        text = {
+            AppLanguage.RU: "Печатная форма: {name}",
+            AppLanguage.KK: "Баспа пішіні: {name}",
+            AppLanguage.EN: "Print form: {name}",
+        }[self.localizer.language].format(name=self.linked_variant.selection.form.name)
+        if self._variant_composition_error:
+            text += "\n" + self._variant_composition_error
+        self.linked_form_label.setText(text)
+        self.linked_form_label.setVisible(True)
+
+    def _accept_variant_composition(self) -> None:
+        if self.linked_variant is None or not self._variant_composition_error:
+            return
+        self._variant_composition_error = ""
+        self.accept_variant_composition_button.setVisible(False)
+        self._refresh_linked_form_label()
+        self._refresh_action_summary()
 
     def _refresh_header_preview(self, _index: int | None = None) -> None:
         raw = self.header_combo.currentData()

@@ -5048,7 +5048,15 @@ class MainWindow(QMainWindow):
             # explicit variant activates automatic form replacement.
             return None
         active_family = getattr(report_form, "family_id", None)
-        if active_family is None and form_id:
+        source_form_id = getattr(report_form, "form_id", None) or form_id
+        source_scope_verified = (
+            isinstance(source_form_id, str)
+            and widget.layout_model.annotation_scope_id == f"dataset:{dataset.dataset_id}:form:{source_form_id}"
+        )
+        # A remembered profile selection may refer to another tablet. Only
+        # the actual layout scope (or an explicitly supplied report form)
+        # can disambiguate a header or carry its track preferences.
+        if active_family is None and form_id and source_scope_verified:
             active = next((form for form in forms if form.form_id == form_id), None)
             if active is None:
                 active = next((form for form in complete_form_catalog(
@@ -5059,7 +5067,10 @@ class MainWindow(QMainWindow):
             forms, header=header, header_id=header_id, active_family_id=active_family,
             language=language, orientation=FormPageOrientation(orientation.value),
         )
-        return describe_variant_print(widget, dataset=dataset, selection=chosen)
+        return describe_variant_print(
+            widget, dataset=dataset, selection=chosen,
+            source_family_id=active_family if source_scope_verified else None,
+        )
 
     def _preview_linked_print_job(
         self, widget, job: PrintJobSettings, source_name: str, *,

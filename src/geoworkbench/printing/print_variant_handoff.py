@@ -144,10 +144,14 @@ def choose_header_variant(
 class PrintVariantPresentation:
     selection: HeaderPrintSelection
     track_options: tuple[PrintTrackOption, ...]
+    track_definitions: tuple[TrackDefinition, ...] = ()
+    source_track_definitions: tuple[TrackDefinition, ...] = ()
+    source_family_id: str | None = None
 
 
 def describe_variant_print(
     source: TabletView, *, dataset: Dataset, selection: HeaderPrintSelection,
+    source_family_id: str | None = None,
 ) -> PrintVariantPresentation:
     """Expose the actual chosen form's composition without mutating the source."""
     try:
@@ -160,7 +164,8 @@ def describe_variant_print(
         PrintTrackOption(track.track_id, track.title, grid_print=track.grid_print,
                          grid_x=track.grid_x, grid_y=track.grid_y)
         for track in layout.visible_tracks()
-    ))
+    ), tuple(deepcopy(layout.visible_tracks())),
+        tuple(deepcopy(source.layout_model.visible_tracks())), source_family_id)
 
 
 @dataclass(slots=True)
@@ -197,6 +202,62 @@ def _unique_track_mapping(
         source: target for source, target in mapping.items()
         if sum(value == target for value in mapping.values()) == 1
     }
+
+
+def transfer_explicit_variant_track_options(
+    source_tracks: tuple[TrackDefinition, ...],
+    source_defaults: tuple[PrintTrackOption, ...],
+    source_preferences: tuple[PrintTrackOption, ...],
+    target: PrintVariantPresentation,
+    *,
+    language: AppLanguage | None = None,
+    target_preferences: tuple[PrintTrackOption, ...] | None = None,
+) -> tuple[PrintTrackOption, ...]:
+    """Carry explicit print overrides, not unrelated defaults, to a family variant.
+
+    The caller has already established the same authored family. Match actual
+    bound track kinds and mnemonic tuples; never guess from translated titles.
+    An unmappable override is rejected as a whole and requires a new explicit
+    composition decision for the selected form.
+    """
+    error_language = language or target.selection.language
+    defaults = {option.track_id: option for option in source_defaults}
+    target_base = target.track_options
+    if target_preferences is not None:
+        existing = {option.track_id: option for option in target_preferences}
+        if set(existing) != {option.track_id for option in target_base}:
+            raise _error("tracks", error_language)
+        # Keep the currently authored target metadata, not stale widths or
+        # titles from a cached visit; transfer only its prior print controls.
+        target_base = tuple(replace(
+            option, include=existing[option.track_id].include,
+            grid_print=(existing[option.track_id].grid_print and (option.grid_x or option.grid_y)),
+        ) for option in target_base)
+    target_defaults = {option.track_id: option for option in target_base}
+    mapping = _unique_track_mapping(source_tracks, target.track_definitions)
+    updates: dict[str, PrintTrackOption] = {}
+    for chosen in source_preferences:
+        default = defaults.get(chosen.track_id)
+        if default is None:
+            raise _error("tracks", error_language)
+        include_changed = chosen.include != default.include
+        old_grid = default.grid_print and (default.grid_x or default.grid_y)
+        chosen_grid = chosen.grid_print and (chosen.grid_x or chosen.grid_y)
+        grid_changed = old_grid != chosen_grid
+        if not include_changed and not grid_changed:
+            continue
+        match = mapping.get(chosen.track_id)
+        if match is None or match not in target_defaults:
+            raise _error("tracks", error_language)
+        option = target_defaults[match]
+        if grid_changed and chosen_grid and not (option.grid_x or option.grid_y):
+            raise _error("tracks", error_language)
+        updates[match] = replace(
+            option,
+            include=chosen.include if include_changed else option.include,
+            grid_print=chosen_grid if grid_changed else option.grid_print,
+        )
+    return tuple(updates.get(option.track_id, option) for option in target_base)
 
 
 def prepare_variant_print(
