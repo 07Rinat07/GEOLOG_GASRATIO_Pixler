@@ -37,6 +37,7 @@ from geoworkbench.forms.models import (
     FormTrack,
 )
 from geoworkbench.forms.preview import FormPreviewController, PreviewCallback
+from geoworkbench.forms.print_variants import retain_compatible_headers
 from geoworkbench.forms.repository import FormRepository
 from geoworkbench.printing.form_width_advisor import FormWidthLevel, audit_form_width
 from geoworkbench.printing.header_catalog import HeaderCatalogItem
@@ -1585,6 +1586,14 @@ class FormStructureEditorDialog(QDialog):
             self._reload_tree()
             self._form_changed()
         try:
+            previous = self.draft.saved_copy()
+            if self.header_choices and (
+                form.family_id != previous.family_id
+                or form.authored_language != previous.authored_language
+            ):
+                # The active header was checked above. A metadata edit also
+                # invalidates any foreign inactive pair or legacy fallback.
+                retain_compatible_headers(form, self.header_choices)
             self.editor.form.validate()
             self.repository.save(self.editor.form)
         except (OSError, PermissionError, ValueError) as exc:
