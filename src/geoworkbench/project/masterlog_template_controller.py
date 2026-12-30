@@ -187,6 +187,10 @@ class MasterlogTemplateController:
         source = resolve_catalog_header(
             self.session.project.masterlog_templates, catalog_id
         )
+        if source.properties.get("form_family_id"):
+            # This operation replaces geometry, not form bindings. Applying
+            # a linked header here would silently break its explicit contract.
+            raise ValueError("A linked print header must be selected in Print Center or copied independently")
         target.header_height_mm = source.header_height_mm
         target.header_elements = list(deepcopy(source.header_elements))
         target.properties["header_catalog_origin"] = catalog_id

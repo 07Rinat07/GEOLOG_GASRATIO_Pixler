@@ -561,3 +561,29 @@ def test_full_print_center_saves_selected_variant_preferences_and_releases_dialo
         window.close()
         if isValid(window):
             delete(window)
+
+
+def test_legacy_header_geometry_import_cannot_strip_linked_form_contract(qapp):
+    from geoworkbench.project.masterlog_template_controller import MasterlogTemplateController
+    from geoworkbench.project.session import ProjectSession
+    from geoworkbench.ui.header_catalog_dialog import HeaderCatalogDialog
+
+    session = ProjectSession()
+    controller = MasterlogTemplateController(session)
+    target = controller.create_header_template("Geometry only")
+    chosen = factory_print_variants()[0]
+    copied = controller.copy_header_catalog_item(chosen.header_catalog_id, "Linked copy")
+    original = deepcopy(target)
+    for header_id in (chosen.header_catalog_id, copied.template_id):
+        with pytest.raises(ValueError, match="linked print header"):
+            controller.apply_header_catalog_item(target.template_id, header_id)
+        assert target == original
+    dialog = HeaderCatalogDialog(controller, language=AppLanguage.EN, selection_mode=True,
+                                  target_template_id=target.template_id, include_linked=False)
+    try:
+        offered = {item.catalog_id for item in dialog._available_items()}
+        assert chosen.header_catalog_id not in offered
+        assert copied.template_id not in offered
+        assert target.template_id in offered
+    finally:
+        dialog.close()

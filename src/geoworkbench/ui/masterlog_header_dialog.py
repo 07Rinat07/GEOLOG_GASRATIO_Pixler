@@ -2204,6 +2204,9 @@ class MasterlogHeaderDialog(QDialog):
             language=self.localizer.language,
             selection_mode=True,
             target_template_id=self.template_id,
+            # This command imports header geometry only, not an entire
+            # tablet form. Explicit family-linked headers belong to Print Center.
+            include_linked=False,
         )
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self._fit_on_refresh = True
