@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from geoworkbench.forms.catalog import visible_factory_forms
 from geoworkbench.forms.models import FormDocument, FormPageOrientation
 from geoworkbench.printing.header_catalog import (
+    HeaderCatalogItem,
     factory_header_catalog_id,
     factory_header_preset,
 )
@@ -72,3 +73,22 @@ def resolve_print_variant(
     if not matches or matches[0].print_header_for_orientation(orientation.value) != header_catalog_id:
         return None
     return matches[0]
+
+
+def retain_compatible_headers(form: FormDocument, choices: Iterable[HeaderCatalogItem]) -> None:
+    """Recheck both orientation links and the legacy fallback after a language change."""
+    catalog = {item.catalog_id: item for item in choices}
+
+    def compatible(header_id: str, orientation: str) -> bool:
+        item = catalog.get(header_id)
+        return item is not None and item.supports_form(
+            form.family_id, form.authored_language, orientation,
+        )
+
+    form.print_header_template_ids = {
+        direction: header_id for direction, header_id in form.print_header_template_ids.items()
+        if compatible(header_id, direction)
+    }
+    current = form.preferred_page_orientation.value
+    if form.print_header_template_id and not compatible(form.print_header_template_id, current):
+        form.print_header_template_id = form.print_header_template_ids.get(current)

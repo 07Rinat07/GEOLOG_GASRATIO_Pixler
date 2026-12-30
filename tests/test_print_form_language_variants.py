@@ -266,3 +266,57 @@ def test_independent_copy_keeps_unscoped_header_links():
     clone = source.editable_copy()
     assert clone.print_header_template_ids == before.print_header_template_ids
     assert clone.print_header_template_id == before.print_header_template_id
+
+
+@pytest.mark.parametrize("language", list(AppLanguage))
+def test_changed_form_language_keeps_only_compatible_headers(language):
+    from geoworkbench.forms.print_variants import retain_compatible_headers
+    from geoworkbench.printing.header_catalog import catalog_items
+
+    from geoworkbench.project.masterlog_template_controller import MasterlogTemplateController
+    from geoworkbench.project.session import ProjectSession
+
+    source = next(v.form for v in factory_print_variants() if v.language != language)
+    form = deepcopy(source)
+    session = ProjectSession()
+    MasterlogTemplateController(session).create_header_template("Universal", preferred_orientation="both")
+    choices = catalog_items(session.project.masterlog_templates, language, include_language_variants=True)
+    form.authored_language = language.value
+    retain_compatible_headers(form, choices)
+    assert form.print_header_template_ids == {}
+    assert form.print_header_template_id is None
+    assert source.print_header_template_ids
+    universal = next(item for item in choices if item.preferred_orientation == "both"
+                     and item.preferred_language is None and item.form_family_id is None)
+    form.print_header_template_ids = dict(source.print_header_template_ids)
+    form.print_header_template_ids["landscape"] = universal.catalog_id
+    form.print_header_template_id = universal.catalog_id
+    retain_compatible_headers(form, choices)
+    assert form.print_header_template_ids == {"landscape": universal.catalog_id}
+    assert form.print_header_template_id == universal.catalog_id
+
+
+@pytest.mark.parametrize("language", list(AppLanguage))
+def test_add_header_does_not_inherit_selected_factory_family(qapp, monkeypatch, language):
+    from PySide6.QtWidgets import QDialog
+
+    from geoworkbench.project.masterlog_template_controller import MasterlogTemplateController
+    from geoworkbench.project.session import ProjectSession
+    from geoworkbench.ui.header_catalog_dialog import HeaderCatalogDialog
+    from geoworkbench.ui.masterlog_header_dialog import MasterlogHeaderDialog
+
+    session = ProjectSession()
+    dialog = HeaderCatalogDialog(MasterlogTemplateController(session), language=language)
+    try:
+        linked = next(v for v in factory_print_variants() if v.language == language)
+        dialog.refresh(linked.header_catalog_id)
+        assert dialog.header_family_combo.currentData() == linked.family_id
+        monkeypatch.setattr(dialog, "_ask_name", lambda *args: "Independent")
+        monkeypatch.setattr(MasterlogHeaderDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+        dialog._add()
+        result = session.project.masterlog_templates[dialog._selected_id()]
+        assert not result.properties.get("form_family_id")
+        assert not result.properties.get("preferred_language")
+    finally:
+        dialog.close()
+        dialog.deleteLater()
