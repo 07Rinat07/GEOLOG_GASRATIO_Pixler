@@ -587,3 +587,96 @@ def test_legacy_header_geometry_import_cannot_strip_linked_form_contract(qapp):
         assert target.template_id in offered
     finally:
         dialog.close()
+
+
+@pytest.mark.parametrize("language", list(AppLanguage))
+@pytest.mark.parametrize("orientation", list(FormPageOrientation))
+def test_created_custom_form_and_header_reopen_and_print_authored_data(
+    qapp, tmp_path, language, orientation,
+):
+    from geoworkbench.domain.models import MasterlogHeaderElement
+    from geoworkbench.forms.apply import FormApplyEngine
+    from geoworkbench.forms.models import FormAxisKind, FormColumn, FormDocument, FormTrack, ParameterBinding
+    from geoworkbench.forms.repository import FormRepository
+    from geoworkbench.printing.document_export import export_document_pdf
+    from geoworkbench.printing.document_renderer import PrintDocumentContext
+    from geoworkbench.printing.page_settings import PrintPageSettings, PrintOrientation
+    from geoworkbench.printing.pagination import PrintPaginationSettings, PrintRangeMode
+    from geoworkbench.printing.print_job import PrintJobSettings, PrintOutputFormat
+    from geoworkbench.project.controller import ProjectController
+    from geoworkbench.project.masterlog_template_controller import MasterlogTemplateController
+    from geoworkbench.tablet.models import TrackKind
+    from geoworkbench.tablet.tablet_view import TabletView
+    from test_interpretation_report import _session
+
+    session = _session()
+    controller = MasterlogTemplateController(session)
+    repository = FormRepository(tmp_path/"forms")
+    authored = {AppLanguage.RU: "Мой метан", AppLanguage.KK: "Менің метаным", AppLanguage.EN: "My methane"}[language]
+    value = {AppLanguage.RU: "Инженер Ринат", AppLanguage.KK: "Геолог Ринат", AppLanguage.EN: "Geologist Rinat"}[language]
+    form = FormDocument.create("User variant", FormAxisKind.DEPTH, authored_language=language.value,
+                               preferred_page_orientation=orientation)
+    form.add_column(FormColumn.create("Depth", tracks=[FormTrack.create("Depth", TrackKind.DEPTH)]))
+    form.add_column(FormColumn.create(authored, tracks=[FormTrack.create(
+        authored, TrackKind.CURVE, bindings=[ParameterBinding.create("C1", "C1", source_mnemonic="C1")],
+    )]))
+    header = controller.create_header_template("User variant header", preferred_orientation=orientation.value)
+    header.header_elements = [MasterlogHeaderElement("author", "field", 5., 4., 150., 12.,
+                                                     {"field": "header.prepared_by", "font_size_mm": 4.})]
+    controller.update_header_fields(header.template_id, {"header.prepared_by": "Original"})
+    controller.set_header_variant_metadata(header.template_id, language=language.value, family_id=form.family_id)
+    controller.update_header_fields(header.template_id, {"header.prepared_by": value})
+    form.print_header_template_ids[orientation.value] = header.template_id
+    form.print_header_template_id = header.template_id
+    repository.save(form)
+    project_path = tmp_path/"user-variant.geologpkg"
+    ProjectController(session=session).save_project(project_path)
+    reopened = ProjectController().open_project(project_path)
+    dataset = reopened.current_dataset
+    assert dataset is not None
+    restored = repository.load(form.form_id)
+    selected_header = resolve_catalog_header(reopened.project.masterlog_templates, header.template_id)
+    chosen = choose_header_variant(repository.list_forms(), header=selected_header, header_id=header.template_id,
+                                   active_family_id=None, language=AppLanguage.EN,
+                                   orientation=FormPageOrientation.PORTRAIT)
+    assert chosen.form == restored
+    assert chosen.form.columns[1].title == authored
+    # Deliberately open a different legacy working form; export the custom
+    # data and graph template after reopening, not the source tablet.
+    source = next(v.form for v in factory_print_variants() if "masterlog" in v.family_id
+                  and v.orientation is FormPageOrientation.PORTRAIT and v.language is AppLanguage.EN)
+    view = TabletView(language=AppLanguage.EN)
+    view.resize(900, 700)
+    view.set_layout_and_dataset(FormApplyEngine().build_layout(source, dataset).layout, dataset)
+    view.show()
+    qapp.processEvents()
+    previous = deepcopy(view.layout_model)
+    visible = view.visible_depth_range
+    prepared = None
+    job = PrintJobSettings(output_format=PrintOutputFormat.PDF, target=tmp_path/"user-variant.pdf",
+                           output_language=AppLanguage.EN, header_template_id=header.template_id,
+                           page=PrintPageSettings(orientation=PrintOrientation.PORTRAIT),
+                           pagination=PrintPaginationSettings(range_mode=PrintRangeMode.FULL, units_per_page=20.),
+                           strict_unicode=False)
+    try:
+        prepared = prepare_variant_print(view, dataset=dataset, selection=chosen, job=job)
+        assert prepared.job.output_language is language
+        assert prepared.job.page.orientation.value == orientation.value
+        assert prepared.widget.layout_model.tracks[1].title == authored
+        export_document_pdf(prepared.widget, prepared.job.target, prepared.job,
+                            context=PrintDocumentContext(restored.name, language=language,
+                                                         header_template=selected_header, session=reopened),
+                            overwrite=True)
+        with fitz.open(job.target) as pdf:
+            text = " ".join(" ".join(p.get_text().split()) for p in pdf)
+            assert value in text
+            assert "Original" not in text
+            assert all((p.rect.width > p.rect.height) == (orientation is FormPageOrientation.LANDSCAPE)
+                       for p in pdf)
+            assert any(len(p.get_image_info()) == 2 for p in pdf)
+        assert view.layout_model == previous and view.visible_depth_range == visible
+    finally:
+        if prepared is not None:
+            prepared.close()
+        view.close()
+        qapp.processEvents()
