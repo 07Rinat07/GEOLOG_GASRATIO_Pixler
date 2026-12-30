@@ -299,3 +299,94 @@ def test_print_clone_translates_content_and_preserves_live_state(qapp, language,
         source.close()
         source.deleteLater()
         qapp.processEvents()
+
+
+@pytest.mark.parametrize("language", list(AppLanguage))
+@pytest.mark.parametrize("orientation", ("portrait", "landscape"))
+def test_custom_header_drives_real_pdf_orientation_and_keeps_graphs(language, orientation, qapp, tmp_path):
+    from geoworkbench.domain.models import MasterlogHeaderElement, MasterlogTemplate
+    from geoworkbench.printing.document_export import export_document_pdf
+    from geoworkbench.printing.document_renderer import PrintDocumentContext, build_document_plan
+    from geoworkbench.printing.page_settings import PrintOrientation, PrintPageSettings
+    from geoworkbench.printing.pagination import PrintRangeMode
+    from geoworkbench.printing.print_layout import PrintScaleMode
+
+    session = _session()
+    dataset = session.current_dataset
+    assert dataset is not None
+    source = TabletView(language=language)
+    source.resize(1000, 720)
+    source.set_layout_and_dataset(TabletLayout(tracks=[
+        TrackDefinition("depth", "Depth", TrackKind.DEPTH, width=80),
+        TrackDefinition("gas", "C1", TrackKind.CURVE, width=400, curve_mnemonics=["C1"]),
+        TrackDefinition("gas2", "C2", TrackKind.CURVE, width=300, curve_mnemonics=["C2"]),
+    ]), dataset)
+    source.show()
+    qapp.processEvents()
+    old = source.visible_depth_range
+    form_pair = {"portrait": "pair-p", "landscape": "pair-l"}
+    requested = "customer"
+    opposite = "landscape" if orientation == "portrait" else "portrait"
+    header = MasterlogTemplate(
+        requested, "Synthetic header", page_format="A4", header_height_mm=25.,
+        properties={"preferred_orientation": orientation, "orientation": opposite},
+        header_elements=[
+            MasterlogHeaderElement("upper", "text", 5., 4., 100., 9.,
+                                   {"text": "SYNTHETIC HEADER", "font_size_mm": 4.}),
+            MasterlogHeaderElement("lower", "text", 5., 45., 100., 9.,
+                                   {"text": "SYNTHETIC LOWER", "font_size_mm": 4.}),
+        ],
+    )
+    dialog = PrintCenterDialog(
+        language=language,
+        initial_page=PrintPageSettings(orientation=PrintOrientation(opposite),
+                                       scale_mode=PrintScaleMode.FIT),
+        initial_preferences=PrintExportPreferences(output_format=PrintOutputFormat.PDF,
+                                                   output_language=language, dpi=150,
+                                                   range_mode=PrintRangeMode.FULL,
+                                                   units_per_page=10.),
+        header_choices=(("pair-p", "P"), ("pair-l", "L"), (requested, "Synthetic")),
+        paired_header_template_ids=form_pair,
+        header_orientation_by_id={"pair-p": "portrait", "pair-l": "landscape",
+                                  requested: orientation},
+        supports_pagination=True, full_vertical_range=source.printable_vertical_range(),
+        current_vertical_range=source.visible_depth_range,
+    )
+    try:
+        dialog.header_combo.setCurrentIndex(dialog.header_combo.findData(requested))
+        dialog.path_input.setText(str(tmp_path / "oriented.pdf"))
+        job = dialog.job_settings()
+        assert job.header_template_id == requested
+        assert job.page.orientation.value == orientation
+        context = PrintDocumentContext("Masterlog", language=language,
+                                       header_template=header, session=session)
+        plan = build_document_plan(source, job, context=context)
+        result = export_document_pdf(source, job.target, job, context=context, overwrite=True)
+        assert result.page_count == plan.page_count
+        assert source.visible_depth_range == old
+        assert header.properties["orientation"] == opposite
+        assert header.header_height_mm == 25.
+        with fitz.open(job.target) as pdf:
+            assert _assert_pdf_language(job.target, language) == result.page_count
+            for page, p in zip(pdf, plan.pages, strict=True):
+                assert (page.rect.width > page.rect.height) == (orientation == "landscape")
+                images = [fitz.Rect(i["bbox"]) for i in page.get_image_info()]
+                if p.has_vertical_range:
+                    assert len(images) == 3
+                    assert all(page.rect.contains(b) for b in images)
+                    assert min(b.height for b in images) > 2.
+                if p.index == 1:
+                    upper = page.search_for("SYNTHETIC HEADER")
+                    lower = page.search_for("SYNTHETIC LOWER")
+                    assert upper and lower
+                    assert max(r.y1 for r in upper) < min(r.y0 for r in lower)
+                    if images:
+                        assert max(r.y1 for r in lower) < min(b.y0 for b in images)
+        graphs = [p for p in plan.pages if p.has_vertical_range]
+        expected_range = source.printable_vertical_range()
+        assert graphs[0].start == expected_range[0] and graphs[-1].end == expected_range[1]
+        assert all(a.end == b.start for a,b in zip(graphs,graphs[1:]))
+    finally:
+        dialog.close()
+        source.close()
+        qapp.processEvents()

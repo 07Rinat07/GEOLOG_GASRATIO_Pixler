@@ -45,6 +45,7 @@ from geoworkbench.domain.text_presentation import (
     text_angle,
     text_position_fraction,
 )
+from geoworkbench.printing.header_catalog import header_layout_orientation
 from geoworkbench.printing.header_fields import (
     PASSPORT_HEADER_FIELDS,
     SUPPORTED_HEADER_FIELDS,
@@ -1127,6 +1128,7 @@ class MasterlogHeaderDialog(QDialog):
         super().__init__(parent)
         self.controller, self.template_id = controller, template_id
         self.localizer = Localizer.create(language)
+        self.saved_catalog_id: str | None = None
         self._selected_element_id: str | None = None
         self._fit_on_refresh = True
         self.setWindowTitle(self.localizer.text("masterlog_header.title"))
@@ -1410,7 +1412,7 @@ class MasterlogHeaderDialog(QDialog):
         )
         header_width = max(page_width, element_right, 1.0)
         header_height = max(self.template.header_height_mm, element_bottom, 1.0)
-        orientation = str(self.template.properties.get("orientation", "portrait"))
+        orientation = header_layout_orientation(self.template)
         orientation_text = {
             AppLanguage.RU: {"portrait": "книжная", "landscape": "альбомная"},
             AppLanguage.KK: {"portrait": "кітаптық", "landscape": "альбомдық"},
@@ -1579,7 +1581,7 @@ class MasterlogHeaderDialog(QDialog):
             width, height = dimensions.get(self.template.page_format, (210.0, 297.0))
         if (
             self.template.page_format != "roll"
-            and self.template.properties.get("orientation", "portrait") == "landscape"
+            and header_layout_orientation(self.template) == "landscape"
         ):
             width, height = height, width
         return max(25.0, width), max(25.0, height)
@@ -2195,12 +2197,17 @@ class MasterlogHeaderDialog(QDialog):
                 AppLanguage.KK: "Жаңа тақырып атауы",
                 AppLanguage.EN: "New header name",
             }[self.localizer.language],
-            text=f"{self.template.name} — шапка",
+            text=self.template.name + {
+                AppLanguage.RU: " — шапка",
+                AppLanguage.KK: " — тақырып",
+                AppLanguage.EN: " — header",
+            }[self.localizer.language],
         )
         if not accepted:
             return
         try:
             template = self.controller.save_header_to_catalog(self.template_id, name)
+            self.saved_catalog_id = template.template_id
         except ValueError as exc:
             QMessageBox.warning(self, self.windowTitle(), str(exc))
             return
