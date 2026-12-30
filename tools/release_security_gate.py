@@ -100,6 +100,30 @@ def _run(
     )
 
 
+def _run_audit(name: str, lock: Path, report: Path, output_format: str) -> CheckResult:
+    """Retry only a PyPI read timeout before any findings were written."""
+    command = [
+        sys.executable, "-m", "pip_audit", "--require-hashes", "--no-deps",
+        "--progress-spinner", "off", "--format", output_format,
+        "--output", str(report), "--requirement", str(lock),
+    ]
+    log = report.with_suffix(report.suffix + ".log")
+    previous = report.with_suffix(report.suffix + ".timeout.log")
+    previous.unlink(missing_ok=True)
+    report.unlink(missing_ok=True)
+    result = _run(name, [*command, "--timeout", "30"], report=report)
+    if result.passed or (report.exists() and report.stat().st_size):
+        return result
+    lines = log.read_text(encoding="utf-8").rstrip().splitlines()
+    if not lines or not lines[-1].startswith(
+        "requests.exceptions.ReadTimeout: HTTPSConnectionPool(host='pypi.org', port=443)"
+    ):
+        return result
+    log.replace(previous)
+    print(f"[RETRY] {name}: PyPI read timed out, retrying once with a 60 s timeout")
+    return _run(name, [*command, "--timeout", "60"], report=report)
+
+
 def _parse_secret_findings(report: Path) -> tuple[int, tuple[str, ...]]:
     payload = json.loads(report.read_text(encoding="utf-8"))
     results = payload.get("results", {})
@@ -144,44 +168,8 @@ def main() -> int:
     bandit_report = artifact_dir / "bandit.json"
 
     checks = [
-        _run(
-            "dependency-audit",
-            [
-                sys.executable,
-                "-m",
-                "pip_audit",
-                "--require-hashes",
-                "--no-deps",
-                "--progress-spinner",
-                "off",
-                "--format",
-                "json",
-                "--output",
-                str(dependency_report),
-                "--requirement",
-                str(lock),
-            ],
-            report=dependency_report,
-        ),
-        _run(
-            "sbom",
-            [
-                sys.executable,
-                "-m",
-                "pip_audit",
-                "--require-hashes",
-                "--no-deps",
-                "--progress-spinner",
-                "off",
-                "--format",
-                "cyclonedx-json",
-                "--output",
-                str(sbom_report),
-                "--requirement",
-                str(lock),
-            ],
-            report=sbom_report,
-        ),
+        _run_audit("dependency-audit", lock, dependency_report, "json"),
+        _run_audit("sbom", lock, sbom_report, "cyclonedx-json"),
         _run(
             "secret-scan",
             [
