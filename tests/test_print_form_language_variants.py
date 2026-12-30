@@ -236,3 +236,33 @@ def test_all_factory_variants_render_actual_localized_tablet_pdf(qapp, tmp_path,
     finally:
         view.close()
         qapp.processEvents()
+
+
+def test_independent_copies_do_not_point_back_to_factory_family():
+    for variant in factory_print_variants():
+        source = variant.form
+        before = deepcopy(source)
+        independent = source.editable_copy()
+        assert independent.print_header_template_id is None
+        assert independent.print_header_template_ids == {}
+        assert independent.columns == source.columns
+        assert independent.authored_language == source.authored_language
+        assert source == before
+        same = source.editable_variant_copy(
+            name="Same", family_id=source.family_id, authored_language=variant.language.value,
+        )
+        assert same.print_header_template_ids == source.print_header_template_ids
+        assert same.print_header_template_id == variant.header_catalog_id
+        changed = source.editable_variant_copy(
+            name="Other", family_id="customer", authored_language=variant.language.value,
+        )
+        assert changed.print_header_template_id is None
+        assert not changed.print_header_template_ids
+
+
+def test_independent_copy_keeps_unscoped_header_links():
+    source = visible_factory_forms(None, "ru")[0]
+    before = deepcopy(source)
+    clone = source.editable_copy()
+    assert clone.print_header_template_ids == before.print_header_template_ids
+    assert clone.print_header_template_id == before.print_header_template_id
