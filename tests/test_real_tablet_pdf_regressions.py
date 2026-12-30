@@ -899,3 +899,49 @@ def test_filled_dense_a4_passport_preserves_usable_first_graph(qapp, tmp_path, s
     finally:
         tablet.close()
         qapp.processEvents()
+
+
+@pytest.mark.parametrize("scale_mode", [PrintScaleMode.FIT, PrintScaleMode.ACTUAL_SIZE])
+def test_a3_pdf_retains_planned_graph_height_and_full_interval(qapp, tmp_path, monkeypatch, scale_mode):
+    from geoworkbench.printing import document_renderer
+
+    tablet = _complex_tablet(domain=DepthDomain.MD, start=0.0, end=150.0)
+    tablet.show()
+    qapp.processEvents()
+    before = tablet.visible_depth_range
+    target = tmp_path / "physical-height.pdf"
+    job = PrintJobSettings(
+        output_format=PrintOutputFormat.PDF, target=target, dpi=150,
+        page=PrintPageSettings(page_format=PrintPageFormat.A3, scale_mode=scale_mode),
+        included_track_ids=("depth", "absolute"),
+        pagination=PrintPaginationSettings(
+            range_mode=PrintRangeMode.CUSTOM, custom_start=14., custom_end=117.,
+            units_per_page=55., auto_units_per_page=False,
+        ),
+        repeat_column_header_at_bottom=False, strict_unicode=False,
+    )
+    context = PrintDocumentContext("A3")
+    heights = []
+    paint = document_renderer.paint_widget_page
+
+    def measure(widget, painter, body, **kwargs):
+        heights.append(body.height() * 25.4 / painter.device().logicalDpiY())
+        return paint(widget, painter, body, **kwargs)
+
+    monkeypatch.setattr(document_renderer, "paint_widget_page", measure)
+    try:
+        plan = build_document_plan(tablet, job, context=context)
+        pages = [p for p in plan.pages if p.has_vertical_range and p.continuation.index == 1]
+        assert (pages[0].start, pages[-1].end) == pytest.approx((14., 117.))
+        assert all(a.end == pytest.approx(b.start) for a, b in zip(pages, pages[1:]))
+        export_document_pdf(tablet, target, job, context=context, overwrite=True)
+        assert tablet.visible_depth_range == before
+        with fitz.open(target) as pdf:
+            assert len(pdf) == len(heights) == plan.page_count
+            assert all(page.get_image_info() for page in pdf)
+        # A3 minus two 10 mm margins and 7 + 6 + 2 mm for bands and gap.
+        assert heights == pytest.approx([385.] * len(heights), abs=0.5)
+    finally:
+        tablet.close()
+        tablet.deleteLater()
+        qapp.processEvents()
