@@ -15,6 +15,7 @@ from geoworkbench.printing.pagination import PrintPaginationSettings, PrintRange
 from geoworkbench.printing.print_job import PrintHeaderPlacement, PrintJobSettings, PrintOutputFormat
 from geoworkbench.printing.print_layout import PrintScaleMode
 from geoworkbench.project.session import ProjectSession
+from geoworkbench.services.localization import AppLanguage
 from geoworkbench.tablet.models import TabletLayout, TrackDefinition, TrackKind
 from geoworkbench.tablet.tablet_view import TabletTrackWidget, TabletView
 from geoworkbench.printing.form_column_layout import original_column_layout
@@ -831,6 +832,96 @@ def test_fit_oversized_auto_uses_clamped_visible_span(qapp, tmp_path):
                 if page.has_vertical_range:
                     boxes = [fitz.Rect(i["bbox"]) for i in rendered.get_image_info()]
                     assert len(boxes) == 3 and all(rendered.rect.contains(b) for b in boxes)
+    finally:
+        tablet.close()
+        qapp.processEvents()
+
+
+@pytest.mark.parametrize("span", (.05, .5, 2.))
+@pytest.mark.parametrize("language", list(AppLanguage))
+@pytest.mark.parametrize("screen_height", (760, 764))
+def test_fit_oversized_auto_rejects_unreadably_short_selected_graph(qapp, tmp_path, span, language, screen_height):
+    from geoworkbench.printing.document_export import DocumentExportError
+
+    tablet, _ = _oversized_tablet()
+    tablet.resize(1000, screen_height)
+    tablet.show()
+    qapp.processEvents()
+    before = tablet.visible_depth_range
+    target = tmp_path / "short-fit.pdf"
+    target.write_bytes(b"existing export")
+    job = _auto_fit_full_job(target)
+    job = replace(job, pagination=replace(
+        job.pagination, range_mode=PrintRangeMode.CUSTOM,
+        custom_start=1005., custom_end=1005.+span,
+    ))
+    context = PrintDocumentContext("Masterlog", language=language)
+    job = replace(job, output_language=language)
+    error = {
+        AppLanguage.RU: "слишком короткий при текущем масштабе",
+        AppLanguage.KK: "графигі тым қысқа",
+        AppLanguage.EN: "too short at the current zoom",
+    }[language]
+    try:
+        with pytest.raises(ValueError, match=error):
+            build_document_plan(tablet, job, context=context)
+        with pytest.raises((ValueError, DocumentExportError), match=error):
+            export_document_pdf(tablet, target, job, context=context, overwrite=True)
+        assert target.read_bytes() == b"existing export"
+        assert tablet.visible_depth_range == before
+        # Manual depth capacity explicitly requested by the operator still works.
+        manual = replace(job, pagination=replace(
+            job.pagination, units_per_page=span, auto_units_per_page=False,
+        ))
+        result = export_document_pdf(tablet, target, manual, context=context, overwrite=True)
+        with fitz.open(target) as pdf:
+            assert pdf.page_count == result.page_count
+            graph = next(p for p in build_document_plan(tablet, manual).pages if p.has_vertical_range)
+            images = pdf[graph.index-1].get_image_info()
+            assert len(images) == 3
+            assert min(fitz.Rect(x["bbox"]).height for x in images) > 400.
+        assert tablet.visible_depth_range == before
+        # Zooming into the requested range must also work. The automatic
+        # page-count safeguard belongs to this CUSTOM interval, not the well.
+        tablet.set_visible_depth(1005., 1005.+span)
+        qapp.processEvents()
+        zoomed = tablet.visible_depth_range
+        zoom_plan = build_document_plan(tablet, job, context=context)
+        height = float(tablet.printable_tracks()[0].plot.getViewBox().height())
+        expected = span * (zoom_plan.target_content_height_px-zoom_plan.tablet_header_height_px) / height
+        assert zoom_plan.resolved_units_per_page == pytest.approx(expected)
+        zoom_result = export_document_pdf(tablet, target, job, context=context, overwrite=True)
+        assert zoom_result.page_count == zoom_plan.page_count
+        # The 764 px window has a 297 px live plot but only 294 px
+        # printable graph. Its density correctly needs two balanced sheets
+        # instead of enlarging one sheet beyond the measured capacity.
+        from math import ceil
+        from geoworkbench.printing.form_column_layout import adaptive_column_layout
+
+        zoom_graphs = [p for p in zoom_plan.pages if p.has_vertical_range]
+        assert len(zoom_graphs) == ceil(span / expected)
+        assert zoom_graphs[0].start == 1005. and zoom_graphs[-1].end == pytest.approx(1005.+span)
+        assert all(a.end == b.start for a, b in zip(zoom_graphs, zoom_graphs[1:]))
+        layout = adaptive_column_layout(
+            [item.definition for item in tablet.printable_tracks()],
+            page_aspect_ratio=zoom_plan.tablet_page_aspect_ratio,
+            content_height=zoom_plan.fixed_fit_layout_body_height_px,
+        )
+        graph_body = zoom_plan.target_content_height_px - zoom_plan.tablet_header_height_px
+        content_width_pt = (297. - job.page.margin_left_mm - job.page.margin_right_mm) * 72./25.4
+        scale = content_width_pt / layout.total_width
+        with fitz.open(target) as pdf:
+            for graph in zoom_graphs:
+                rendered = pdf[graph.index-1]
+                boxes = [fitz.Rect(x["bbox"]) for x in rendered.get_image_info()]
+                assert len(boxes) == 3 and all(rendered.rect.contains(box) for box in boxes)
+                assert max(box.x1 for box in boxes) - min(box.x0 for box in boxes) == pytest.approx(
+                    content_width_pt, abs=2.,
+                )
+                requested_body = round(graph_body * min(1., (graph.end-graph.start)/expected))
+                assert requested_body >= 32
+                assert min(box.height for box in boxes) == pytest.approx(requested_body*scale, abs=2.)
+        assert tablet.visible_depth_range == zoomed
     finally:
         tablet.close()
         qapp.processEvents()
