@@ -394,12 +394,11 @@ def build_document_plan(
                 regular_graph_height < _MIN_FIRST_PAGE_GRAPH_HEIGHT_PX
                 and job.header_placement is PrintHeaderPlacement.FIRST_PAGE
                 and not media.is_roll
-                and source_width * 25.4 / REFERENCE_PRINT_DPI <= media.content_width_mm
             ):
                 # The column legend itself is too tall even without a passport.
-                # For a single-width actual-size form, keep complete legend
-                # rows on dedicated sheets before the graphs. Every graph then
-                # uses the full paper band, retaining the physical column width.
+                # Keep complete legend rows on dedicated sheets for every
+                # horizontal strip. Every graph uses the full paper band,
+                # retaining the physical column widths and shared depth density.
                 title_band = max(item.widget.natural_title_header_height for item in printable_tracks)
                 row_count = max(item.widget.print_curve_header_row_count for item in printable_tracks)
                 # Allow for settled widget frames, layout and raster rounding.
@@ -429,8 +428,11 @@ def build_document_plan(
                 )
             first_page_target_content_height_px = first_height
             first_page_units_per_page = resolved_units_per_page
-            if source_width * 25.4 / REFERENCE_PRINT_DPI > media.content_width_mm:
-                # Every split sheet needs its own curve legend. Reserve its
+            if (
+                not separate_legend_rows
+                and source_width * 25.4 / REFERENCE_PRINT_DPI > media.content_width_mm
+            ):
+                # Every ordinary split sheet needs its own curve legend. Reserve its
                 # height on all sheets and use one body density for the first
                 # depth group and the following groups. Do not add header
                 # pixels to the printable paper height.
@@ -491,9 +493,10 @@ def build_document_plan(
         and job.repeat_column_header_at_bottom
     )
     total = len(vertical_pages) * len(continuations) + int(separate_passport_page)
-    total += len(separate_legend_rows)
+    separated_legend_page_count = len(separate_legend_rows) * len(continuations)
+    total += separated_legend_page_count
     if add_column_header_pages:
-        total += len(separate_legend_rows) if separate_legend_rows else len(continuations)
+        total += separated_legend_page_count if separate_legend_rows else len(continuations)
     appendix: RockAppendixPlan | None = None
     if job.include_rock_description_appendix:
         if not isinstance(widget, TabletView) or not widget.supports_rock_description_appendix():
@@ -527,11 +530,12 @@ def build_document_plan(
         index += 1
     if separate_legend_rows:
         for rows in separate_legend_rows:
-            pages.append(PrintDocumentPage(
-                PrintPageSlice(None, None, 1, 1), continuations[0], index, total,
-                is_column_header_page=True, column_header_rows=rows,
-            ))
-            index += 1
+            for continuation in continuations:
+                pages.append(PrintDocumentPage(
+                    PrintPageSlice(None, None, 1, 1), continuation, index, total,
+                    is_column_header_page=True, column_header_rows=rows,
+                ))
+                index += 1
     for vertical in vertical_pages:
         for continuation in continuations:
             graph_page = PrintDocumentPage(vertical, continuation, index, total)
@@ -541,11 +545,12 @@ def build_document_plan(
             index += 1
     if add_column_header_pages and separate_legend_rows:
         for rows in separate_legend_rows:
-            pages.append(PrintDocumentPage(
-                PrintPageSlice(None, None, 1, 1), continuations[0], index, total,
-                is_column_header_page=True, column_header_rows=rows,
-            ))
-            index += 1
+            for continuation in continuations:
+                pages.append(PrintDocumentPage(
+                    PrintPageSlice(None, None, 1, 1), continuation, index, total,
+                    is_column_header_page=True, column_header_rows=rows,
+                ))
+                index += 1
     elif add_column_header_pages:
         header_slice = PrintPageSlice(
             None,

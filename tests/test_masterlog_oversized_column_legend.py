@@ -1,5 +1,7 @@
-"""Complete column-row pagination for oversized actual-size single-width legends."""
+"""Complete column-row pagination for oversized actual-size legends."""
 from __future__ import annotations
+
+from dataclasses import replace
 
 import fitz
 import numpy as np
@@ -191,6 +193,146 @@ def test_oversized_legend_with_every_page_passport_still_refuses(qapp):
         )
         with pytest.raises(ValueError, match="leave no room for the graph"):
             build_document_plan(tablet, job, context=context)
+    finally:
+        tablet.close()
+        qapp.processEvents()
+
+
+@pytest.mark.parametrize("repeat, overlap, passport, dpi", (
+    (False, 0.0, True, 150), (True, 5.0, True, 150), (True, 0.0, False, 300),
+))
+def test_actual_size_wide_oversized_legend_preserves_every_strip(
+    qapp, tmp_path, monkeypatch, repeat, overlap, passport, dpi,
+):
+    tablet, mnemonics = _oversized_tablet()
+    tablet.show()
+    qapp.processEvents()
+    before = (tablet.size(), tablet.visible_depth_range)
+    target = tmp_path / "wide.pdf"
+    job = PrintJobSettings(
+        output_format=PrintOutputFormat.PDF, target=target, dpi=dpi,
+        page=PrintPageSettings(
+            page_format=PrintPageFormat.CUSTOM, orientation=PrintOrientation.PORTRAIT,
+            custom_width_mm=110., custom_height_mm=210.,
+            scale_mode=PrintScaleMode.ACTUAL_SIZE, continuation_overlap_mm=overlap,
+        ),
+        pagination=PrintPaginationSettings(
+            range_mode=PrintRangeMode.CUSTOM, custom_start=1005., custom_end=1075.,
+            units_per_page=35., auto_units_per_page=False,
+        ),
+        header_placement=PrintHeaderPlacement.FIRST_PAGE,
+        repeat_column_header_at_bottom=repeat,
+        strict_unicode=False,
+    )
+    context = PrintDocumentContext(
+        "Masterlog", header_template=MasterlogTemplate(
+            "synthetic-wide-cover", "Masterlog", header_height_mm=100.,
+            header_elements=[MasterlogHeaderElement(
+                "title", "text", 0., 0., 90., 100., {"text": "WIDE PASSPORT"},
+            )],
+        ), session=ProjectSession(),
+    )
+    if not passport:
+        context = PrintDocumentContext("Masterlog")
+    # Record which actual Qt raster is captured and the visible rows, not
+    # just the planned indices. Unselected/cropped tracks must not be drawn.
+    seen = []
+    original = TabletTrackWidget.render
+
+    def capture(widget, *args, **kwargs):
+        seen.append((
+            widget.definition.track_id,
+            tuple(key for key, label in widget._curve_header_labels.items() if not label.isHidden()),
+        ))
+        return original(widget, *args, **kwargs)
+
+    monkeypatch.setattr(TabletTrackWidget, "render", capture)
+    try:
+        plan = build_document_plan(tablet, job, context=context)
+        assert plan.continuation_count == 2
+        graphs = [p for p in plan.pages if p.has_vertical_range]
+        slices = [p.continuation for p in graphs if p.vertical.index == 1]
+        assert [(p.start, p.end, p.continuation.index) for p in graphs] == [
+            (start, end, horizontal.index)
+            for start, end in ((1005., 1040.), (1040., 1075.))
+            for horizontal in slices
+        ]
+        assert all(p.suppress_column_header for p in graphs)
+        assert plan.pages[0].is_passport_page == passport
+        legends = [p for p in plan.pages if p.is_column_header_page]
+        head = [p for p in legends if p.index < graphs[0].index]
+        tail = [p for p in legends if p.index > graphs[-1].index]
+        assert head and bool(tail) == repeat
+        row_ranges = [p.column_header_rows for p in head if p.continuation.index == 1]
+        assert len(row_ranges) >= 2
+        assert [i for rows in row_ranges for i in range(*rows)] == list(range(len(mnemonics)))
+        assert [(p.column_header_rows, p.continuation) for p in head] == [
+            (rows, strip) for rows in row_ranges for strip in slices
+        ]
+        if repeat:
+            assert [(p.column_header_rows, p.continuation) for p in tail] == [
+                (p.column_header_rows, p.continuation) for p in head
+            ]
+        assert all(p.total == plan.page_count for p in plan.pages)
+        assert [p.index for p in plan.pages] == list(range(1, plan.page_count+1))
+        assert plan.page_count == int(passport) + len(graphs) + len(head) + len(tail)
+        if repeat and passport:
+            # 96 vertical ranges × 2 strips = 192 graph sheets, plus
+            # 8 legend sheets and the cover; reject before allocating pages.
+            with pytest.raises(ValueError, match="предел 200"):
+                build_document_plan(tablet, replace(job, pagination=replace(
+                    job.pagination, units_per_page=0.73,
+                )), context=context)
+        layout = original_column_layout([item.definition for item in tablet.printable_tracks()])
+        assert slices[0].source_left_px == 0.0
+        assert slices[-1].source_right_px == float(layout.total_width)
+        assert (slices[0].source_right_px - slices[1].source_left_px)*25.4/96. == pytest.approx(overlap)
+        tracks = [
+            (item.definition.track_id, left, left + width)
+            for item, left, width in zip(
+                tablet.printable_tracks(),
+                [sum(layout.widths[:i]) + i * layout.spacing for i in range(len(layout.widths))],
+                layout.widths, strict=True,
+            )
+        ]
+        expected = []
+        result = export_document_pdf(tablet, target, job, context=context, overwrite=True)
+        assert result.page_count == plan.page_count
+        assert (tablet.size(), tablet.visible_depth_range) == before
+        with fitz.open(target) as doc:
+            assert len(doc) == plan.page_count
+            assert sum("WIDE PASSPORT" in p.get_text() for p in doc) == int(passport)
+            for p, pdf_page in zip(plan.pages, doc, strict=True):
+                images = pdf_page.get_image_info()
+                if p.is_passport_page:
+                    assert not images
+                    continue
+                text = pdf_page.get_text()
+                assert f"Продолжение {p.continuation.index}/{p.continuation.total}" in text
+                if p.column_header_rows is not None:
+                    start, end = p.column_header_rows
+                    assert f"строки {start+1}–{end}" in text
+                left, right = p.continuation.source_left_px, p.continuation.source_right_px
+                visible = [(name, min(right, end)-max(left, start))
+                           for name, start, end in tracks if min(right, end) > max(left, start)]
+                assert len(images) == len(visible)
+                for image, (name, width) in zip(
+                    sorted(images, key=lambda i: i["bbox"][0]), visible, strict=True,
+                ):
+                    bbox = fitz.Rect(image["bbox"])
+                    assert pdf_page.rect.contains(bbox)
+                    assert bbox.width == pytest.approx(width*72./96., abs=1.)
+                    if p.has_vertical_range:
+                        assert bbox.height > 440.
+                        rows = ()
+                    else:
+                        assert p.column_header_rows is not None
+                        keys = mnemonics if name == "gas" else mnemonics[:3] if name == "small" else []
+                        rows = tuple(keys[slice(*p.column_header_rows)])
+                    expected.append((name, rows))
+        assert seen == expected
+        assert all(not label.isHidden() for item in tablet.printable_tracks()
+                   for label in item.widget._curve_header_labels.values())
     finally:
         tablet.close()
         qapp.processEvents()
