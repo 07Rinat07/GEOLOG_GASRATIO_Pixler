@@ -565,6 +565,15 @@ class CurveRenderKey:
     maximum: float
 
 
+@dataclass(frozen=True, slots=True)
+class TabletPrintDensitySample:
+    track_id: str
+    track_height: int
+    plot_height: float
+    start: float
+    end: float
+
+
 @dataclass(slots=True)
 class RenderedTrack:
     definition: TrackDefinition
@@ -2245,6 +2254,8 @@ class TabletView(QWidget):
 
     def __init__(self, *, language: AppLanguage = AppLanguage.RU) -> None:
         super().__init__()
+        self._print_source_density_samples: tuple[TabletPrintDensitySample, ...] | None = None
+        self._print_track_height_override: int | None = None
         pg.setConfigOptions(antialias=False)
         self._localizer = Localizer.create(language)
         self._navigation_hint = self._localizer.text("tablet.depth_navigation_hint")
@@ -3104,6 +3115,21 @@ class TabletView(QWidget):
     @property
     def layout_model(self) -> TabletLayout:
         return self._layout_model
+
+    def print_density_samples(self) -> tuple[TabletPrintDensitySample, ...]:
+        """Snapshot actual live geometry, preserved by detached print clones."""
+        if self._print_source_density_samples is not None:
+            return self._print_source_density_samples
+        samples: list[TabletPrintDensitySample] = []
+        for item in self.printable_tracks():
+            if item.plot is None:
+                continue
+            view = item.plot.getViewBox()
+            start, end = sorted(float(value) for value in view.viewRange()[1])
+            samples.append(TabletPrintDensitySample(
+                item.definition.track_id, item.widget.height(), float(view.height()), start, end,
+            ))
+        return tuple(samples)
 
     def printable_tracks(self) -> tuple[RenderedTrack, ...]:
         """Return every currently rendered visible track in form order.
@@ -6113,7 +6139,9 @@ class TabletView(QWidget):
         flashing during long jobs.
         """
 
+        density_samples = self.print_density_samples()
         clone = TabletView(language=language or self._localizer.language)
+        clone._print_source_density_samples = density_samples
         clone.setProperty("geoworkbench-print-clone", True)
         clone.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
         clone.resize(max(1, self.width()), max(1, self.height()))
@@ -7440,6 +7468,16 @@ class TabletView(QWidget):
                     if count > visible_rows else ""
                 )
 
+    def set_print_track_height_override(self, height: int | None) -> int | None:
+        """Scope a direct track raster capture independently of the outer viewport."""
+        if height is not None and height <= 0:
+            raise ValueError("Print track height must be positive")
+        previous = self._print_track_height_override
+        self._print_track_height_override = height
+        self._synchronize_track_heights()
+        self._sync_annotation_overlay_geometry()
+        return previous
+
     def _synchronize_track_heights(self) -> None:
         """Give every track one identical chart-body height.
 
@@ -7453,7 +7491,11 @@ class TabletView(QWidget):
         group_height = 30 if self._group_header_container.isVisible() else 0
         screen = not self.property("geoworkbench-print-clone")
         available = self._scroll.viewport().height() - group_height
-        height = max(available, 1 if screen else 240)
+        height = (
+            self._print_track_height_override
+            if self._print_track_height_override is not None
+            else max(available, 1 if screen else 240)
+        )
         self._tracks_container.setFixedHeight(height)
         self._container.setFixedHeight(height + group_height)
         for rendered in self._rendered.values():

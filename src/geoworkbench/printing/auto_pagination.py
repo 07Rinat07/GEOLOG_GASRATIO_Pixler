@@ -208,6 +208,7 @@ def balanced_automatic_page_ranges(
     *,
     first_units_per_page: float,
     regular_units_per_page: float,
+    preserve_capacity: bool = False,
 ) -> tuple[tuple[float, float], ...]:
     """Build automatic page ranges without a nearly empty final sheet.
 
@@ -215,7 +216,9 @@ def balanced_automatic_page_ranges(
     short residual interval. When the preceding regular pages can absorb it
     with no more than a small density change, the remaining interval is
     distributed evenly. Materially filled final pages keep their original
-    capacity and scale.
+    capacity and scale. For a fixed shared graph body, preserve_capacity
+    distributes a short residual across the required number of sheets,
+    without increasing any planned capacity or distorting the density.
     """
 
     lower = float(start)
@@ -243,11 +246,22 @@ def balanced_automatic_page_ranges(
             break
         page_start = page_end
 
-    if len(ranges) < 3:
+    if len(ranges) < (2 if preserve_capacity else 3):
         return tuple(ranges)
     final_span = ranges[-1][1] - ranges[-1][0]
     if final_span >= regular_capacity * _MAX_SHORT_FINAL_PAGE_FRACTION:
         return tuple(ranges)
+
+    if preserve_capacity:
+        capacities = [first_capacity] + [regular_capacity] * (len(ranges) - 1)
+        spans = _balanced_spans_with_capacities(upper - lower, capacities)
+        balanced_ranges: list[tuple[float, float]] = []
+        page_start = lower
+        for index, span in enumerate(spans):
+            page_end = upper if index == len(spans) - 1 else page_start + span
+            balanced_ranges.append((page_start, page_end))
+            page_start = page_end
+        return tuple(balanced_ranges)
 
     first_end = ranges[0][1]
     remaining_span = upper - first_end
