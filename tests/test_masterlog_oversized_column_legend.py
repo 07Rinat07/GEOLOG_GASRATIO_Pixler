@@ -20,7 +20,7 @@ from geoworkbench.tablet.tablet_view import TabletTrackWidget, TabletView
 from geoworkbench.printing.form_column_layout import original_column_layout
 
 
-def _oversized_tablet(*, gas_title="Synthetic gas", gas_width=250):
+def _oversized_tablet(*, gas_title="Synthetic gas", gas_width=250, visible_span=40.):
     depth = np.linspace(1000.0, 1080.0, 81)
     dataset = Dataset("synthetic-legend", "Synthetic legend", DatasetKind.GTI, DepthDomain.MD, depth)
     mnemonics = [f"G{i:02d}" for i in range(1, 19)]
@@ -32,7 +32,7 @@ def _oversized_tablet(*, gas_title="Synthetic gas", gas_width=250):
         TrackDefinition("depth", "Depth", TrackKind.DEPTH, width=65),
         TrackDefinition("gas", gas_title, TrackKind.GAS, mnemonics, width=gas_width),
         TrackDefinition("small", "Short legend", TrackKind.GAS, mnemonics[:3], width=150),
-    ], visible_depth_top=1000.0, visible_depth_bottom=1040.0), dataset)
+    ], visible_depth_top=1000.0, visible_depth_bottom=1000.0 + visible_span), dataset)
     return tablet, mnemonics
 
 
@@ -572,6 +572,158 @@ def test_actual_size_legend_geometry_uses_original_not_wider_screen_title(
             assert len(pdf) == plan.page_count
             for p in pdf:
                 assert all(p.rect.contains(fitz.Rect(i["bbox"])) for i in p.get_image_info())
+    finally:
+        tablet.close()
+        qapp.processEvents()
+
+
+@pytest.mark.parametrize("adaptive, mode, repeat, dpi, visible_span, size", (
+    (False, PrintRangeMode.FULL, False, 150, 25., (1000, 760)),
+    (True, PrintRangeMode.CUSTOM, True, 300, 30., (1000, 760)),
+    (True, PrintRangeMode.FULL, False, 150, 20., (1000, 760)),
+    (True, PrintRangeMode.FULL, False, 150, 40., (800, 550)),
+))
+def test_fit_oversized_legend_auto_uses_live_plot_density(
+    qapp, tmp_path, monkeypatch, adaptive, mode, repeat, dpi, visible_span, size,
+):
+    from geoworkbench.printing import document_renderer
+
+    tablet, mnemonics = _oversized_tablet(visible_span=visible_span)
+    tablet.resize(*size)
+    tablet.show()
+    qapp.processEvents()
+    tracks = tablet.printable_tracks()
+    before = (tablet.size(), tablet.visible_depth_range)
+    box = tracks[0].plot.getViewBox()
+    live_height = float(box.height())
+    assert live_height > 20
+    target = tmp_path / "auto-fit.pdf"
+    job = PrintJobSettings(
+        output_format=PrintOutputFormat.PDF, target=target, dpi=dpi,
+        page=PrintPageSettings(page_format=PrintPageFormat.A4,
+                               orientation=PrintOrientation.LANDSCAPE,
+                               scale_mode=PrintScaleMode.FIT, fit_form_columns=adaptive),
+        pagination=PrintPaginationSettings(
+            range_mode=mode, custom_start=1005., custom_end=1075.,
+            units_per_page=7., auto_units_per_page=True,
+        ),
+        header_placement=PrintHeaderPlacement.FIRST_PAGE,
+        repeat_column_header_at_bottom=repeat, strict_unicode=False,
+    )
+    try:
+        plan = build_document_plan(tablet, job)
+        assert plan.tablet_header_height_px >= plan.source_height_px
+        graph_body = plan.target_content_height_px - plan.tablet_header_height_px
+        expected_capacity = visible_span * graph_body / live_height
+        assert plan.resolved_units_per_page == pytest.approx(expected_capacity)
+        assert plan.first_page_units_per_page == plan.resolved_units_per_page
+        graphs = [p for p in plan.pages if p.has_vertical_range]
+        assert len(graphs) >= 2
+        assert graphs[0].start == (1000. if mode is PrintRangeMode.FULL else 1005.)
+        assert graphs[-1].end == (1080. if mode is PrintRangeMode.FULL else 1075.)
+        assert all(a.end == b.start for a, b in zip(graphs, graphs[1:]))
+        assert all(p.suppress_column_header for p in graphs)
+        head = [p for p in plan.pages if p.is_column_header_page and p.index < graphs[0].index]
+        tail = [p for p in plan.pages if p.is_column_header_page and p.index > graphs[-1].index]
+        assert [i for p in head for i in range(*p.column_header_rows)] == list(range(len(mnemonics)))
+        assert bool(tail) == repeat
+        if repeat:
+            assert [p.column_header_rows for p in tail] == [p.column_header_rows for p in head]
+        rendered_plans = []
+        paint = document_renderer.paint_document_page
+
+        def observe(*args, **kwargs):
+            rendered_plans.append(kwargs["plan"])
+            return paint(*args, **kwargs)
+
+        monkeypatch.setattr(document_renderer, "paint_document_page", observe)
+        result = export_document_pdf(tablet, target, job, context=PrintDocumentContext("Masterlog"),
+                                     overwrite=True)
+        assert rendered_plans
+        assert all(p.resolved_units_per_page == pytest.approx(expected_capacity) for p in rendered_plans)
+        assert all([(g.start, g.end) for g in p.pages if g.has_vertical_range]
+                   == [(g.start, g.end) for g in graphs] for p in rendered_plans)
+        assert result.page_count == plan.page_count
+        assert (tablet.size(), tablet.visible_depth_range) == before
+        with fitz.open(target) as pdf:
+            spans_and_heights = []
+            for p, rendered in zip(plan.pages, pdf, strict=True):
+                if not p.has_vertical_range:
+                    continue
+                boxes = [fitz.Rect(i["bbox"]) for i in rendered.get_image_info()]
+                assert len(boxes) == 3 and all(rendered.rect.contains(b) for b in boxes)
+                spans_and_heights.append((p.end-p.start, min(b.height for b in boxes)))
+            density = spans_and_heights[0][1]/spans_and_heights[0][0]
+            for span, height in spans_and_heights[1:]:
+                assert height == pytest.approx(density*span, abs=5.)
+    finally:
+        tablet.close()
+        qapp.processEvents()
+
+
+
+@pytest.mark.parametrize("defect", ("empty", "stale", "height"))
+def test_fit_oversized_auto_rejects_unreliable_live_density(qapp, monkeypatch, defect):
+    tablet, _ = _oversized_tablet()
+    tablet.show()
+    qapp.processEvents()
+    samples = tablet.print_density_samples()
+    if defect == "empty":
+        altered = ()
+    elif defect == "stale":
+        altered = (replace(samples[0], start=samples[0].start+10.), *samples[1:])
+    else:
+        altered = (replace(samples[0], plot_height=samples[0].plot_height+10.), *samples[1:])
+    monkeypatch.setattr(TabletView, "print_density_samples", lambda self: altered)
+    job = PrintJobSettings(
+        output_format=PrintOutputFormat.PRINTER,
+        page=PrintPageSettings(page_format=PrintPageFormat.A4, orientation=PrintOrientation.LANDSCAPE,
+                               scale_mode=PrintScaleMode.FIT),
+        pagination=PrintPaginationSettings(range_mode=PrintRangeMode.FULL, auto_units_per_page=True),
+        header_placement=PrintHeaderPlacement.FIRST_PAGE,
+    )
+    try:
+        with pytest.raises(ValueError, match="valid shared live plot"):
+            build_document_plan(tablet, job)
+        # The same valid manual job must not need this unreliable live estimate.
+        manual = replace(job, pagination=replace(job.pagination, auto_units_per_page=False))
+        assert build_document_plan(tablet, manual).separated_legend_row_count == 18
+    finally:
+        tablet.close()
+        qapp.processEvents()
+
+
+def test_short_headerless_fit_capture_restores_track_height_after_failure(qapp, monkeypatch):
+    from geoworkbench.printing.tablet_print import capture_tablet_print_snapshot
+
+    tablet, _ = _oversized_tablet()
+    tablet.show()
+    qapp.processEvents()
+    tracks = tablet.printable_tracks()
+    before = (tablet.size(), tablet.visible_depth_range,
+              tuple((t.widget.height(), t.widget.plot.height()) for t in tracks))
+    seen = []
+    original = TabletTrackWidget.render
+
+    def fail_on_graph(widget, *args, **kwargs):
+        seen.append((widget.height(), widget.plot.height()))
+        if widget is tracks[0].widget:
+            raise RuntimeError("synthetic short graph failure")
+        return original(widget, *args, **kwargs)
+
+    monkeypatch.setattr(TabletTrackWidget, "render", fail_on_graph)
+    try:
+        with pytest.raises(RuntimeError, match="synthetic short graph failure"):
+            capture_tablet_print_snapshot(
+                tablet, page_aspect_ratio=1.4, fit_columns=True,
+                show_column_header=False, legend_rows=(0, 0),
+                target_graph_body_height=70, fixed_fit_layout_body_height=290,
+            )
+        assert seen and seen[0][1] == pytest.approx(70., abs=2.)
+        assert (tablet.size(), tablet.visible_depth_range,
+                tuple((t.widget.height(), t.widget.plot.height()) for t in tracks)) == before
+        assert tablet._print_track_height_override is None
+        assert all(not label.isHidden() for t in tracks for label in t.widget._curve_header_labels.values())
     finally:
         tablet.close()
         qapp.processEvents()

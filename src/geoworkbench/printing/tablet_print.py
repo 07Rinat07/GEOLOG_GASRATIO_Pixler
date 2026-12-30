@@ -467,6 +467,8 @@ def capture_tablet_print_snapshot(
         item.widget.synchronized_header_heights for item in rendered
     ]
     original_tablet_size = tablet.size()
+    original_print_height: int | None = None
+    print_height_overridden = False
     pixmaps: list[QImage | QPixmap | None] = []
     depth_samples: list[TabletDepthRasterSamples] = []
     curve_style_states: list[_CurvePrintState] = []
@@ -606,7 +608,17 @@ def capture_tablet_print_snapshot(
                 desired_height = min(desired_height, height_limit - 1)
 
             delta = desired_height - current_height
-            if abs(delta) > 1 or (
+            if target_graph_body_height is not None and fixed_fit_layout_body_height is not None:
+                # Headerless slices are rendered directly from each track.
+                # The outer clone keeps a 240 px minimum for normal pages;
+                # that minimum must not inflate a short final depth interval.
+                previous_print_height = tablet.set_print_track_height_override(desired_height)
+                if not print_height_overridden:
+                    original_print_height = previous_print_height
+                    print_height_overridden = True
+                _activate_layout_tree(tablet)
+                tablet.refresh_shared_vertical_rulers()
+            elif abs(delta) > 1 or (
                 height_limit is not None and current_height > height_limit - 1
             ):
                 tablet.resize(
@@ -643,6 +655,11 @@ def capture_tablet_print_snapshot(
             layout = next_layout
 
         content_height = max(item.widget.height() for item in rendered)
+        if (
+            fixed_fit_layout_body_height is not None and target_graph_body_height is not None
+            and abs(content_height - header_height - target_graph_body_height) > 1
+        ):
+            raise TabletPrintError("Headerless Fit graph cannot retain the planned body height")
         if not 0 < header_height < content_height:
             raise TabletPrintError(
                 "После адаптации печатной формы шапка не оставляет места для графика"
@@ -750,6 +767,8 @@ def capture_tablet_print_snapshot(
             item.widget.set_track_width(width)
             item.widget.set_synchronized_title_header_height(title_height)
             item.widget.set_synchronized_header_height(curve_header_height)
+        if print_height_overridden:
+            tablet.set_print_track_height_override(original_print_height)
         if tablet.size() != original_tablet_size:
             tablet.resize(original_tablet_size)
         _activate_layout_tree(tablet)

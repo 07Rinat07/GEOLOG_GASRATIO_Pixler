@@ -63,7 +63,7 @@ from geoworkbench.tablet.header_geometry import (
     CURVE_HEADER_BOTTOM_CLEARANCE, CURVE_HEADER_PRINT_ROW_HEIGHT,
 )
 from geoworkbench.tablet.models import TrackKind, minimum_track_width
-from geoworkbench.tablet.tablet_view import TabletView
+from geoworkbench.tablet.tablet_view import TabletPrintDensitySample, TabletView
 
 
 # Avoid squeezing an entire first interval into a sliver below a tall passport.
@@ -189,6 +189,35 @@ def _selected_tablet_print_header_height(printable_tracks) -> int:
     )
 
 
+
+def _live_tablet_plot_height(
+    samples: tuple[TabletPrintDensitySample, ...], current_range: tuple[float, float],
+) -> float:
+    """Measure the shared live depth viewport, not the expanded print legend.
+
+    Only settled plots with the same camera range and graph height can
+    establish a common automatic density. Invalid geometry must not silently
+    substitute a guessed interval.
+    """
+    lower, upper = sorted(current_range)
+    tolerance = max(1e-9, (upper - lower) * 1e-6)
+    heights: list[float] = []
+    for sample in samples:
+        height, start, end = sample.plot_height, sample.start, sample.end
+        if (
+            not all(isfinite(value) for value in (height, start, end, lower, upper))
+            or height <= 1.0
+            or upper <= lower
+            or abs(start - lower) > tolerance
+            or abs(end - upper) > tolerance
+        ):
+            raise ValueError("Automatic print density requires a valid shared live plot range")
+        heights.append(height)
+    if not heights or max(heights) - min(heights) > 1.0:
+        raise ValueError("Automatic print density requires a valid shared live plot height")
+    return min(heights)
+
+
 def build_document_plan(
     widget: QWidget,
     job: PrintJobSettings,
@@ -262,14 +291,21 @@ def build_document_plan(
                 else PRINT_SIMPLE_HEADER_MM
             )
             first_header_band_mm = full_header_band_mm or PRINT_SIMPLE_HEADER_MM
-            # Manual intervals do not require a live-screen density estimate.
-            # A print legend can exceed the compact screen's entire height; it
-            # must not make Fit reject the otherwise valid depth range.
+            selected_ids = {item.definition.track_id for item in printable_tracks}
+            density_samples = (
+                tuple(s for s in widget.print_density_samples() if s.track_id in selected_ids)
+                if use_auto_density else ()
+            )
+            live_source_height = max(
+                (s.track_height for s in density_samples), default=source_height,
+            )
+            # The expanded print legend can exceed the compact screen height.
+            # Manual intervals need no screen estimate; automatic intervals
+            # use the actual shared live plot independently of that legend.
             if (
-                not use_auto_density
-                and job.header_placement is PrintHeaderPlacement.FIRST_PAGE
+                job.header_placement is PrintHeaderPlacement.FIRST_PAGE
                 and not media.is_roll
-                and header_height >= source_height
+                and header_height >= live_source_height
             ):
                 regular_body_height_mm = printable_tablet_body_height_mm(
                     media.content_height_mm, header_band_mm=regular_header_band_mm,
@@ -307,8 +343,13 @@ def build_document_plan(
                 first_page_target_content_height_px = target_content_height
                 tablet_header_height_px = header_height
                 tablet_page_aspect_ratio = fit_aspect
-                resolved_units_per_page = current_span
-                first_page_units_per_page = current_span
+                resolved_units_per_page = (
+                    current_span * (fit_body_capacity - 2)
+                    / _live_tablet_plot_height(density_samples, current_range)
+                    if use_auto_density
+                    else current_span
+                )
+                first_page_units_per_page = resolved_units_per_page
             else:
                 auto_geometry = automatic_tablet_page_geometry(
                     # Selected columns determine the automatic density. The live
