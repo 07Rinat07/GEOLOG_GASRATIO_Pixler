@@ -59,6 +59,9 @@ from geoworkbench.printing.unicode_support import UnicodePrintError, preflight_t
 from geoworkbench.project.session import ProjectSession
 from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.tablet.camera import recommended_initial_span
+from geoworkbench.tablet.header_geometry import (
+    CURVE_HEADER_BOTTOM_CLEARANCE, CURVE_HEADER_PRINT_ROW_HEIGHT,
+)
 from geoworkbench.tablet.models import TrackKind, minimum_track_width
 from geoworkbench.tablet.tablet_view import TabletView
 
@@ -84,6 +87,8 @@ class PrintDocumentPage:
     is_column_header_page: bool = False
     rock_appendix_index: int | None = None
     is_passport_page: bool = False
+    column_header_rows: tuple[int, int] | None = None
+    suppress_column_header: bool = False
 
     @property
     def start(self) -> float | None:
@@ -121,6 +126,7 @@ class PrintDocumentPlan:
     first_page_target_content_height_px: int | None = None
     first_page_units_per_page: float | None = None
     rock_appendix: RockAppendixPlan | None = None
+    separated_legend_row_count: int | None = None
 
     @property
     def page_count(self) -> int:
@@ -198,6 +204,7 @@ def build_document_plan(
     pagination = job.pagination
     preferred_breaks: tuple[float, ...] = ()
     separate_passport_page = False
+    separate_legend_rows: tuple[tuple[int, int], ...] = ()
 
     if isinstance(widget, TabletView):
         if job.page.scale_mode is PrintScaleMode.ACTUAL_SIZE and widget.printable_tracks():
@@ -384,6 +391,28 @@ def build_document_plan(
                 or first_graph_height < _MIN_FIRST_PAGE_GRAPH_HEIGHT_PX <= regular_graph_height
             )
             if (
+                regular_graph_height < _MIN_FIRST_PAGE_GRAPH_HEIGHT_PX
+                and job.header_placement is PrintHeaderPlacement.FIRST_PAGE
+                and not media.is_roll
+                and source_width * 25.4 / REFERENCE_PRINT_DPI <= media.content_width_mm
+            ):
+                # The column legend itself is too tall even without a passport.
+                # For a single-width actual-size form, keep complete legend
+                # rows on dedicated sheets before the graphs. Every graph then
+                # uses the full paper band, retaining the physical column width.
+                title_band = max(item.widget.natural_title_header_height for item in printable_tracks)
+                row_count = max(item.widget.print_curve_header_row_count for item in printable_tracks)
+                # Allow for settled widget frames, layout and raster rounding.
+                row_capacity = (regular_total - title_band - CURVE_HEADER_BOTTOM_CLEARANCE - 8) // CURVE_HEADER_PRINT_ROW_HEIGHT
+                if row_count <= 0 or row_capacity <= 0:
+                    raise ValueError("Print column legend cannot fit a complete row; choose larger media")
+                separate_legend_rows = tuple(
+                    (start, min(row_count, start + row_capacity))
+                    for start in range(0, row_count, row_capacity)
+                )
+                separate_passport_page = full_band is not None
+                first_height = target_content_height
+            elif (
                 needs_cover
                 and full_band is not None
                 and job.header_placement is PrintHeaderPlacement.FIRST_PAGE
@@ -462,8 +491,9 @@ def build_document_plan(
         and job.repeat_column_header_at_bottom
     )
     total = len(vertical_pages) * len(continuations) + int(separate_passport_page)
+    total += len(separate_legend_rows)
     if add_column_header_pages:
-        total += len(continuations)
+        total += len(separate_legend_rows) if separate_legend_rows else len(continuations)
     appendix: RockAppendixPlan | None = None
     if job.include_rock_description_appendix:
         if not isinstance(widget, TabletView) or not widget.supports_rock_description_appendix():
@@ -495,11 +525,28 @@ def build_document_plan(
             is_passport_page=True,
         ))
         index += 1
+    if separate_legend_rows:
+        for rows in separate_legend_rows:
+            pages.append(PrintDocumentPage(
+                PrintPageSlice(None, None, 1, 1), continuations[0], index, total,
+                is_column_header_page=True, column_header_rows=rows,
+            ))
+            index += 1
     for vertical in vertical_pages:
         for continuation in continuations:
-            pages.append(PrintDocumentPage(vertical, continuation, index, total))
+            graph_page = PrintDocumentPage(vertical, continuation, index, total)
+            if separate_legend_rows:
+                graph_page = replace(graph_page, suppress_column_header=True)
+            pages.append(graph_page)
             index += 1
-    if add_column_header_pages:
+    if add_column_header_pages and separate_legend_rows:
+        for rows in separate_legend_rows:
+            pages.append(PrintDocumentPage(
+                PrintPageSlice(None, None, 1, 1), continuations[0], index, total,
+                is_column_header_page=True, column_header_rows=rows,
+            ))
+            index += 1
+    elif add_column_header_pages:
         header_slice = PrintPageSlice(
             None,
             None,
@@ -538,6 +585,7 @@ def build_document_plan(
         first_page_target_content_height_px=first_page_target_content_height_px,
         first_page_units_per_page=first_page_units_per_page,
         rock_appendix=appendix,
+        separated_legend_row_count=separate_legend_rows[-1][1] if separate_legend_rows else None,
     )
 
 
@@ -1012,6 +1060,14 @@ def paint_document_page(
         paint_rock_appendix_page(painter, page_rect, plan.rock_appendix,
                                  page.rock_appendix_index, footer=appendix_footer_text)
         return
+    if plan.separated_legend_row_count is not None:
+        if (
+            not isinstance(widget, TabletView)
+            or max((item.widget.print_curve_header_row_count
+                    for item in _selected_tablet_tracks(widget, job)), default=0)
+            != plan.separated_legend_row_count
+        ):
+            raise ValueError("Column legend rows changed since print planning")
     simple_header_height, footer_height = _band_heights(painter, page_rect)
     vertical_gap = _vertical_gap_height(painter)
     if page.is_passport_page:
@@ -1074,6 +1130,14 @@ def paint_document_page(
     )
 
     range_text = _page_range_text(widget, page, plan, job, localizer)
+    if page.column_header_rows is not None:
+        start, end = page.column_header_rows
+        label = {
+            AppLanguage.RU: "Легенда колонок · строки",
+            AppLanguage.KK: "Бағандар аңызы · жолдар",
+            AppLanguage.EN: "Column legend · rows",
+        }[context.language]
+        range_text = f"{label} {start + 1}–{end}"
     continuation_text = _continuation_text(page, localizer)
     right_text = " · ".join(part for part in (range_text, continuation_text) if part)
 
@@ -1106,6 +1170,12 @@ def paint_document_page(
                 ) else context.title),
                 range_text=right_text,
             )
+        page_target_height = _page_target_content_height(plan, page)
+        headerless_graph_body_height = (
+            max(1, page_target_height - (plan.tablet_header_height_px or 0))
+            if page.suppress_column_header and page_target_height is not None
+            else None
+        )
         paint_widget_page(
             widget,
             painter,
@@ -1117,10 +1187,14 @@ def paint_document_page(
             show_column_header=_should_paint_column_header_at_top(page),
             repeat_column_header_at_bottom=False,
             column_header_only=_should_paint_column_header_only(job, page),
+            column_header_rows=page.column_header_rows,
+            headerless_graph_body_height=(
+                headerless_graph_body_height if page.column_header_rows is None else None
+            ),
             included_track_ids=job.included_track_ids,
             included_value_annotation_ids=job.included_value_annotation_ids,
             grid_print_overrides=job.grid_print_overrides,
-            target_content_height=_page_target_content_height(plan, page),
+            target_content_height=page_target_height,
             layout_content_height=plan.target_content_height_px,
             page_aspect_ratio=plan.tablet_page_aspect_ratio,
             depth_probe=depth_probe,
@@ -1180,14 +1254,16 @@ def _should_paint_column_header_only(
     job: PrintJobSettings,
     page: PrintDocumentPage,
 ) -> bool:
-    return job.repeat_column_header_at_bottom and page.is_column_header_page
+    return page.is_column_header_page and (
+        job.repeat_column_header_at_bottom or page.column_header_rows is not None
+    )
 
 
 def _should_paint_column_header_at_top(page: PrintDocumentPage) -> bool:
     # Split sheets may be read independently and their curves may not exist
     # on page one. Give every horizontal continuation its own local legend.
     # Preserve the existing single-width, assembled-roll header policy.
-    return not page.is_column_header_page and not page.is_passport_page and (
+    return not page.is_column_header_page and not page.is_passport_page and not page.suppress_column_header and (
         page.vertical.index == 1 or page.continuation.total > 1
     )
 

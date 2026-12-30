@@ -376,6 +376,8 @@ def capture_tablet_print_snapshot(
     continuation: PrintContinuationSlice | None = None,
     depth_sample_values: tuple[float, ...] = (),
     max_visible_height: int | None = None,
+    legend_rows: tuple[int, int] | None = None,
+    target_graph_body_height: int | None = None,
 ) -> TabletPrintSnapshot:
     """Settle all selected tracks, then rasterize only the requested paper strip.
 
@@ -416,6 +418,15 @@ def capture_tablet_print_snapshot(
     ):
         raise TabletPrintError("Invalid physical viewport height limit")
 
+    if target_graph_body_height is not None and (
+        isinstance(target_graph_body_height, bool)
+        or not isinstance(target_graph_body_height, int)
+        or target_graph_body_height <= 0
+        or show_column_header
+        or legend_rows != (0, 0)
+        or fit_columns
+    ):
+        raise TabletPrintError("Invalid headerless graph height")
     if depth_sample_values and (
         len(depth_sample_values) < 3
         or any(not isfinite(value) for value in depth_sample_values)
@@ -429,6 +440,17 @@ def capture_tablet_print_snapshot(
         rendered = tuple(item for item in rendered if item.definition.track_id in included)
     if not rendered:
         raise TabletPrintError("На планшете нет видимых колонок для печати")
+    if legend_rows is not None:
+        start, end = legend_rows
+        row_count = max(item.widget.print_curve_header_row_count for item in rendered)
+        if (
+            fit_columns
+            or repeat_column_header_at_bottom
+            or not 0 <= start <= end <= row_count
+            or (start == end and target_graph_body_height is None)
+            or (start != end and (not show_column_header or depth_sample_values))
+        ):
+            raise TabletPrintError("Invalid print legend row slice")
 
     definitions = [item.definition for item in rendered]
     original_widths = [item.widget.width() for item in rendered]
@@ -459,7 +481,10 @@ def capture_tablet_print_snapshot(
         )
         annotation_print_enabled = True
         for item in rendered:
-            item.widget.set_print_mode(True)
+            if legend_rows is None:
+                item.widget.set_print_mode(True)
+            else:
+                item.widget.set_print_mode(True, legend_rows=legend_rows)
         curve_style_states = _activate_print_curve_styles(
             rendered,
             raster_scale=float(raster_scale),
@@ -484,8 +509,8 @@ def capture_tablet_print_snapshot(
         # the repeated lower header.
         header_height = _settled_print_header_height(rendered)
 
-        requested_body_height: int | None = None
-        if target_content_height is not None:
+        requested_body_height: int | None = target_graph_body_height
+        if requested_body_height is None and target_content_height is not None:
             # Preserve the graph body requested by pagination. Adaptive print
             # widths can wrap titles and increase the final header after this
             # initial measurement; settle the viewport as final header + body.

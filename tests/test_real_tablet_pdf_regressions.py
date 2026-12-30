@@ -648,6 +648,12 @@ def test_actual_size_moves_first_only_passport_to_cover_without_losing_depths(
         depth_groups = [page for page in graphs if page.continuation.index == 1]
         assert [(page.start, page.end) for page in depth_groups] == [(0., 50.), (50., 100.)]
         assert len(graphs) == 2 * plan.continuation_count
+        assert [(p.vertical.index, p.continuation.index) for p in graphs] == [
+            (vertical, horizontal)
+            for vertical in (1, 2)
+            for horizontal in range(1, plan.continuation_count + 1)
+        ]
+        assert all(not p.suppress_column_header and p.column_header_rows is None for p in graphs)
         assert all(not _should_paint_full_header(job, page, context) for page in graphs)
         assert all(_should_paint_column_header_at_top(page)
                    for page in graphs if page.vertical.index == 1)
