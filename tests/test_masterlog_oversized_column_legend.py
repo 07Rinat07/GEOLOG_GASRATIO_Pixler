@@ -727,3 +727,60 @@ def test_short_headerless_fit_capture_restores_track_height_after_failure(qapp, 
     finally:
         tablet.close()
         qapp.processEvents()
+
+
+@pytest.mark.parametrize("capacity", (26.4, 39.8, 79.5))
+def test_fit_oversized_auto_rebalances_short_tail_without_overfilling_graph(
+    qapp, tmp_path, capacity,
+):
+    """Force a near-empty remainder independently of platform font metrics."""
+    tablet, _ = _oversized_tablet()
+    tablet.show()
+    qapp.processEvents()
+    target = tmp_path / "balanced-fit.pdf"
+    job = PrintJobSettings(
+        output_format=PrintOutputFormat.PDF, target=target, dpi=150,
+        page=PrintPageSettings(page_format=PrintPageFormat.A4,
+                               orientation=PrintOrientation.LANDSCAPE,
+                               scale_mode=PrintScaleMode.FIT, fit_form_columns=True),
+        pagination=PrintPaginationSettings(range_mode=PrintRangeMode.FULL,
+                                           auto_units_per_page=True),
+        header_placement=PrintHeaderPlacement.FIRST_PAGE, strict_unicode=False,
+    )
+    try:
+        initial = build_document_plan(tablet, job)
+        depth_span = 40. * capacity / initial.resolved_units_per_page
+        tablet.set_visible_depth(1000., 1000. + depth_span)
+        qapp.processEvents()
+        before = tablet.visible_depth_range
+        plan = build_document_plan(tablet, job)
+        assert plan.resolved_units_per_page == pytest.approx(capacity)
+        graphs = [p for p in plan.pages if p.has_vertical_range]
+        # Keep the original page count needed by the measured capacity.
+        # No graph is allowed to absorb an interval larger than its body.
+        from math import ceil
+
+        assert len(graphs) == ceil(80. / capacity)
+        spans = [p.end-p.start for p in graphs]
+        assert all(s <= capacity + 1e-8 for s in spans)
+        assert spans == pytest.approx([80./len(graphs)] * len(graphs))
+        assert graphs[0].start == 1000. and graphs[-1].end == 1080.
+        assert all(a.end == b.start for a, b in zip(graphs, graphs[1:]))
+        result = export_document_pdf(tablet, target, job, context=PrintDocumentContext("Masterlog"),
+                                     overwrite=True)
+        assert result.page_count == plan.page_count
+        assert tablet.visible_depth_range == before
+        with fitz.open(target) as pdf:
+            graph_heights = []
+            widths = []
+            for p, rendered in zip(plan.pages, pdf, strict=True):
+                if p.has_vertical_range:
+                    boxes = [fitz.Rect(i["bbox"]) for i in rendered.get_image_info()]
+                    assert len(boxes) == 3 and all(rendered.rect.contains(b) for b in boxes)
+                    graph_heights.append(min(b.height for b in boxes))
+                    widths.append(sum(b.width for b in boxes))
+            assert graph_heights == pytest.approx([graph_heights[0]]*len(graphs), abs=2.)
+            assert widths == pytest.approx([widths[0]]*len(graphs), abs=1.)
+    finally:
+        tablet.close()
+        qapp.processEvents()

@@ -553,6 +553,7 @@ def build_document_plan(
                 full_range=full_range,
                 first_units_per_page=first_page_units_per_page,
                 regular_units_per_page=resolved_units_per_page,
+                preserve_capacity=use_auto_density and fixed_fit_layout_body_height_px is not None,
             )
         else:
             vertical_pages = build_page_slices(
@@ -719,6 +720,7 @@ def _build_automatic_page_slices(
     regular_units_per_page: float,
     last_units_per_page: float | None = None,
     single_units_per_page: float | None = None,
+    preserve_capacity: bool = False,
 ) -> tuple[PrintPageSlice, ...]:
     if full_range is None:
         return (PrintPageSlice(None, None, 1, 1),)
@@ -765,6 +767,7 @@ def _build_automatic_page_slices(
                 end,
                 first_units_per_page=max(first_units_per_page, 1e-9),
                 regular_units_per_page=max(regular_units_per_page, 1e-9),
+                preserve_capacity=preserve_capacity,
             )
         )
     total = len(raw)
