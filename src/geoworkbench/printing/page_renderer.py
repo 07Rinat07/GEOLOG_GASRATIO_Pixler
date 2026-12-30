@@ -204,11 +204,8 @@ def paint_widget_page(
                     ),
                     target_content_height=1 if column_header_rows is not None else target_content_height,
                     max_visible_height=max_visible_height,
-                    **(
-                        {"legend_rows": (0, 0), "target_graph_body_height": headerless_graph_body_height}
-                        if headerless_graph_body_height is not None
-                        else {"legend_rows": column_header_rows} if column_header_rows is not None else {}
-                    ),
+                    legend_rows=(0, 0) if headerless_graph_body_height is not None else column_header_rows,
+                    target_graph_body_height=headerless_graph_body_height,
                     layout_content_height=layout_content_height,
                     depth_sample_values=depth_probe.values if depth_probe is not None else (),
                     continuation=(

@@ -1187,11 +1187,9 @@ def paint_document_page(
             show_column_header=_should_paint_column_header_at_top(page),
             repeat_column_header_at_bottom=False,
             column_header_only=_should_paint_column_header_only(job, page),
-            **(
-                {"column_header_rows": page.column_header_rows}
-                if page.column_header_rows is not None
-                else {"headerless_graph_body_height": headerless_graph_body_height}
-                if headerless_graph_body_height is not None else {}
+            column_header_rows=page.column_header_rows,
+            headerless_graph_body_height=(
+                headerless_graph_body_height if page.column_header_rows is None else None
             ),
             included_track_ids=job.included_track_ids,
             included_value_annotation_ids=job.included_value_annotation_ids,
