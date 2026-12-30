@@ -1358,7 +1358,6 @@ class MasterlogHeaderDialog(QDialog):
         )
 
         close_buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        close_buttons.rejected.connect(self.reject)
         close_buttons.button(QDialogButtonBox.StandardButton.Close).clicked.connect(self.accept)
 
         layout = QVBoxLayout(self)
