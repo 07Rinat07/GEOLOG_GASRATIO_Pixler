@@ -68,6 +68,8 @@ from geoworkbench.tablet.tablet_view import TabletPrintDensitySample, TabletView
 
 # Avoid squeezing an entire first interval into a sliver below a tall passport.
 _MIN_FIRST_PAGE_GRAPH_HEIGHT_PX = 32  # at REFERENCE_PRINT_DPI
+# Use the same useful-graph floor for short automatically scaled sheets.
+_MIN_AUTOMATIC_FIXED_FIT_GRAPH_HEIGHT_PX = _MIN_FIRST_PAGE_GRAPH_HEIGHT_PX
 
 
 @dataclass(frozen=True, slots=True)
@@ -478,11 +480,30 @@ def build_document_plan(
                         first_geometry.target_content_height_px
                     )
             if use_auto_density:
+                capacity_span = domain_span
+                if (
+                    fixed_fit_layout_body_height_px is not None
+                    and pagination.range_mode is PrintRangeMode.CUSTOM
+                ):
+                    # The page-count safeguard must use the requested domain
+                    # for a fixed Fit layout. Otherwise zooming into a tiny
+                    # selected interval still uses the full well's page limit,
+                    # silently coarsening the selected depth density.
+                    selected = build_page_slices(
+                        pagination=replace(
+                            pagination, units_per_page=max(domain_span, 1e-9),
+                            auto_units_per_page=False, overlap=0.0,
+                        ),
+                        current_range=current_range, full_range=full_range,
+                    )
+                    assert len(selected) == 1
+                    assert selected[0].start is not None and selected[0].end is not None
+                    capacity_span = max(1e-9, selected[0].end - selected[0].start)
                 (
                     first_page_units_per_page,
                     resolved_units_per_page,
                 ) = bounded_automatic_page_capacities(
-                    domain_span,
+                    capacity_span,
                     first_units_per_page=first_page_units_per_page,
                     regular_units_per_page=resolved_units_per_page,
                 )
@@ -615,6 +636,41 @@ def build_document_plan(
                 current_range=widget.visible_depth_range,
                 full_range=full_range,
             )
+        if (
+            use_auto_density
+            and fixed_fit_layout_body_height_px is not None
+            and target_content_height is not None
+            and tablet_header_height_px is not None
+            and resolved_units_per_page is not None
+        ):
+            # The common Fit width and measured density are intentional.
+            # A tiny selected range can map to just a few raster rows,
+            # consumed by plot frames/axes. Refuse before creating any PDF
+            # sheets rather than silently enlarging the selected interval.
+            body_height = target_content_height - tablet_header_height_px
+            for vertical in vertical_pages:
+                if vertical.start is None or vertical.end is None:
+                    continue
+                span = abs(vertical.end - vertical.start)
+                graph_height = round(body_height * min(1.0, span / resolved_units_per_page))
+                if graph_height < _MIN_AUTOMATIC_FIXED_FIT_GRAPH_HEIGHT_PX:
+                    language = job.output_language or (
+                        context.language if context is not None else AppLanguage.RU
+                    )
+                    raise ValueError({
+                        AppLanguage.RU: (
+                            "График Auto Fit слишком короткий при текущем масштабе; "
+                            "приблизьте выбранный диапазон или задайте интервал страницы вручную"
+                        ),
+                        AppLanguage.KK: (
+                            "Ағымдағы масштабта Auto Fit графигі тым қысқа; "
+                            "таңдалған аралықты үлкейтіңіз немесе бет аралығын қолмен белгілеңіз"
+                        ),
+                        AppLanguage.EN: (
+                            "Automatic Fit graph is too short at the current zoom; "
+                            "zoom into the selected range or set a manual page interval"
+                        ),
+                    }[language])
         axis_label = widget.printable_vertical_label
         axis_unit = widget.printable_vertical_unit
     else:
