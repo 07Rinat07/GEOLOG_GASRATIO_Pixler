@@ -1729,13 +1729,17 @@ class TabletTrackWidget(QFrame):
 
     @property
     def natural_title_header_height(self) -> int:
+        return self.title_header_height_for_width(self._display_width)
+
+    def title_header_height_for_width(self, track_width: int) -> int:
+        """Measure the same wrapped title at a proposed width without changing the widget."""
         if self.definition.title_orientation != "horizontal":
             return 96
         # Horizontal titles may wrap after a form is adapted to paper width.
         # A fixed 36 px band clipped the second line both on the first page and
         # in the repeated footer header.  Ask QLabel for its word-wrapped height
         # at the actual track width, then keep the historical one-line minimum.
-        content_width = max(24, self._display_width - 12)
+        content_width = max(24, int(track_width) - 12)
         bounds = QFontMetrics(self.title.font()).boundingRect(
             QRect(0, 0, content_width, 10_000),
             int(Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap),

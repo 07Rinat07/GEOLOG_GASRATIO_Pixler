@@ -138,6 +138,7 @@ def paint_widget_page(
     grid_print_overrides: tuple[tuple[str, bool], ...] = (),
     target_content_height: int | None = None,
     layout_content_height: int | None = None,
+    fixed_fit_layout_body_height: int | None = None,
     page_aspect_ratio: float | None = None,
     depth_probe: PageDepthCoordinateProbe | None = None,
 ) -> None:
@@ -152,6 +153,8 @@ def paint_widget_page(
 
     if column_header_rows is not None and not column_header_only:
         raise PageRenderError("Legend row slices require a header-only page")
+    if fixed_fit_layout_body_height is not None and scale_mode is not PrintScaleMode.FIT:
+        raise PageRenderError("Fixed Fit layout requires Fit scale mode")
     if depth_probe is not None and (
         column_header_only or not isinstance(widget, TabletView) or not widget.printable_tracks()
     ):
@@ -207,6 +210,7 @@ def paint_widget_page(
                     legend_rows=(0, 0) if headerless_graph_body_height is not None else column_header_rows,
                     target_graph_body_height=headerless_graph_body_height,
                     layout_content_height=layout_content_height,
+                    fixed_fit_layout_body_height=fixed_fit_layout_body_height,
                     depth_sample_values=depth_probe.values if depth_probe is not None else (),
                     continuation=(
                         continuation if scale_mode is PrintScaleMode.ACTUAL_SIZE else None
