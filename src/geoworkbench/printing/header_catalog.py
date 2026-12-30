@@ -75,6 +75,24 @@ def is_user_header_template(template: MasterlogTemplate) -> bool:
     return template.properties.get("catalog_kind") == HEADER_CATALOG_KIND
 
 
+def header_preferred_orientation(template: MasterlogTemplate) -> str:
+    # Legacy full Masterlog/SKF templates may only store their authored page
+    # orientation. Explicit universal headers remain universal.
+    preferred = str(template.properties.get("preferred_orientation", "")).strip().casefold()
+    if preferred in {"portrait", "landscape", "both"}:
+        return preferred
+    authored = str(template.properties.get("orientation", "")).strip().casefold()
+    return authored if authored in {"portrait", "landscape"} else "both"
+
+
+def header_layout_orientation(template: MasterlogTemplate) -> str:
+    preferred = header_preferred_orientation(template)
+    if preferred in {"portrait", "landscape"}:
+        return preferred
+    authored = str(template.properties.get("orientation", "portrait")).strip().casefold()
+    return authored if authored in {"portrait", "landscape"} else "portrait"
+
+
 def catalog_items(
     templates: dict[str, MasterlogTemplate],
     language: AppLanguage = AppLanguage.RU,
@@ -101,7 +119,7 @@ def catalog_items(
             factory=False,
             header_height_mm=template.header_height_mm,
             element_count=len(template.header_elements),
-            preferred_orientation=str(template.properties.get("preferred_orientation", "both")),
+            preferred_orientation=header_preferred_orientation(template),
         )
         for template in sorted(
             (item for item in templates.values() if is_user_header_template(item)),

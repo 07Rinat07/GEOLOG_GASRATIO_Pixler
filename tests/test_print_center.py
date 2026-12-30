@@ -606,3 +606,67 @@ def test_print_center_manual_no_header_choice_becomes_explicit(qapp) -> None:
     assert preferences.header_selection_explicit is True
     assert preferences.header_template_id is None
     dialog.close()
+
+
+@pytest.mark.parametrize("language", (AppLanguage.RU, AppLanguage.KK, AppLanguage.EN))
+def test_selected_fixed_header_wins_over_unrelated_form_pair(qapp, language):
+    pair = {"portrait": "form-portrait", "landscape": "form-landscape"}
+    custom = "customer-landscape"
+    choices = tuple((item, item) for item in (*pair.values(), custom))
+    orientations = {pair["portrait"]: "portrait", pair["landscape"]: "landscape",
+                    custom: "landscape"}
+    dialog = PrintCenterDialog(language=language, header_choices=choices,
+                               paired_header_template_ids=pair,
+                               header_orientation_by_id=orientations)
+    try:
+        dialog.header_combo.setCurrentIndex(dialog.header_combo.findData(custom))
+        assert dialog.header_combo.currentData() == custom
+        assert dialog.job_settings(allow_missing_target=True).page.orientation is PrintOrientation.LANDSCAPE
+    finally:
+        dialog.close()
+    explicit = PrintExportPreferences(header_template_id=custom, header_selection_explicit=True)
+    dialog = PrintCenterDialog(language=language, initial_preferences=explicit,
+                               header_choices=choices, paired_header_template_ids=pair,
+                               header_orientation_by_id=orientations)
+    try:
+        assert dialog.header_combo.currentData() == custom
+        assert dialog.job_settings(allow_missing_target=True).page.orientation is PrintOrientation.LANDSCAPE
+    finally:
+        dialog.close()
+
+
+@pytest.mark.parametrize("language", (AppLanguage.RU, AppLanguage.KK, AppLanguage.EN))
+def test_print_center_refreshes_orientation_contract_after_catalog_and_editor(qapp, language):
+    current = "customer"
+    new = "new-portrait"
+    state = {"choices": ((current, "Customer"),), "orientations": {current: "portrait"}}
+
+    def open_catalog():
+        state["choices"] = ((current, "Customer edited"), (new, "New portrait"))
+        state["orientations"] = {current: "landscape", new: "portrait"}
+        return state["choices"]
+
+    def edit_header(catalog_id):
+        assert catalog_id == current
+        return new
+
+    dialog = PrintCenterDialog(
+        language=language, header_choices=state["choices"],
+        initial_header_template_id=current, header_orientation_by_id=state["orientations"],
+        manage_headers_callback=open_catalog,
+        edit_header_callback=edit_header,
+        header_catalog_state_callback=lambda: (state["choices"], state["orientations"]),
+    )
+    try:
+        assert dialog.page_settings().orientation is PrintOrientation.PORTRAIT
+        dialog._manage_headers()
+        assert dialog.header_combo.currentData() == current
+        assert dialog.header_combo.currentText() == "Customer edited"
+        assert dialog.page_settings().orientation is PrintOrientation.LANDSCAPE
+        dialog._open_header_editor()
+        assert dialog.header_combo.currentData() == new
+        assert dialog.page_settings().orientation is PrintOrientation.PORTRAIT
+        assert dialog.job_settings(allow_missing_target=True).header_template_id == new
+        assert dialog.preferences().header_template_id == new
+    finally:
+        dialog.close()

@@ -55,7 +55,8 @@ from geoworkbench.ui.window_geometry import fit_window_to_screen
 PreviewCallback = Callable[[PrintJobSettings], None]
 HeaderCatalogCallback = Callable[[], tuple[tuple[str, str], ...]]
 HeaderPreviewCallback = Callable[[str], QPixmap | None]
-HeaderEditCallback = Callable[[str], None]
+HeaderEditCallback = Callable[[str], str | None]
+HeaderCatalogStateCallback = Callable[[], tuple[tuple[tuple[str, str], ...], dict[str, str]]]
 PrinterCatalogCallback = Callable[[], tuple[tuple[str, bool], ...]]
 PrinterValidationCallback = Callable[[PrintJobSettings], None]
 
@@ -82,6 +83,7 @@ class PrintCenterDialog(QDialog):
         manage_headers_callback: HeaderCatalogCallback | None = None,
         header_preview_callback: HeaderPreviewCallback | None = None,
         edit_header_callback: HeaderEditCallback | None = None,
+        header_catalog_state_callback: HeaderCatalogStateCallback | None = None,
         printer_choices: tuple[tuple[str, bool], ...] | None = None,
         refresh_printers_callback: PrinterCatalogCallback | None = None,
         validate_printer_callback: PrinterValidationCallback | None = None,
@@ -112,6 +114,7 @@ class PrintCenterDialog(QDialog):
         self.manage_headers_callback = manage_headers_callback
         self.header_preview_callback = header_preview_callback
         self.edit_header_callback = edit_header_callback
+        self.header_catalog_state_callback = header_catalog_state_callback
         self.refresh_printers_callback = refresh_printers_callback
         self.validate_printer_callback = validate_printer_callback
         self.track_print_options = tuple(track_print_options)
@@ -132,7 +135,8 @@ class PrintCenterDialog(QDialog):
         if (
             isinstance(effective_initial_header, str)
             and effective_initial_header.strip()
-            and page.orientation.value not in self.paired_header_template_ids
+            and (preferences.header_selection_explicit
+                 or page.orientation.value not in self.paired_header_template_ids)
         ):
             header_orientation = self.header_orientation_by_id.get(
                 effective_initial_header.strip(),
@@ -1041,7 +1045,13 @@ class PrintCenterDialog(QDialog):
         current = self.header_combo.currentData()
         if not isinstance(current, str) or not current.strip():
             return
-        paired_id = self.paired_header_template_ids.get(orientation)
+        # A form pair is only applicable while a member of that pair is
+        # selected. It must never replace an unrelated custom header.
+        paired_id = (
+            self.paired_header_template_ids.get(orientation)
+            if current in self.paired_header_template_ids.values()
+            else None
+        )
         if paired_id is None:
             paired_id = self._orientation_header_candidate(current, orientation)
         if paired_id is not None:
@@ -1091,7 +1101,14 @@ class PrintCenterDialog(QDialog):
             return
         index = self.orientation_combo.findData(orientation)
         if index >= 0:
-            self.orientation_combo.setCurrentIndex(index)
+            # A header-driven orientation change must not call the inverse
+            # page-driven pair selector and replace the user's chosen header.
+            self.orientation_combo.blockSignals(True)
+            try:
+                self.orientation_combo.setCurrentIndex(index)
+            finally:
+                self.orientation_combo.blockSignals(False)
+            self._refresh_action_summary()
 
     def _orientation_header_candidate(
         self,
@@ -1125,12 +1142,29 @@ class PrintCenterDialog(QDialog):
         except (KeyError, RuntimeError, ValueError) as exc:
             QMessageBox.warning(self, self.windowTitle(), str(exc))
             return
-        self.header_choices = tuple(choices)
-        self._set_header_choices(
-            self.header_choices,
-            str(current) if isinstance(current, str) else None,
+        self._reload_header_catalog(
+            str(current) if isinstance(current, str) else None, tuple(choices),
         )
+
+    def _reload_header_catalog(
+        self, selected_id: str | None, choices: tuple[tuple[str, str], ...] | None = None,
+    ) -> None:
+        # Catalog edits can add templates, change their orientation, or
+        # remove the selected item. Refresh choices AND contracts together.
+        if self.header_catalog_state_callback is not None:
+            refreshed_choices, orientations = self.header_catalog_state_callback()
+            choices = refreshed_choices
+            self.header_orientation_by_id = {
+                str(template_id).strip(): str(orientation).strip().casefold()
+                for template_id, orientation in orientations.items()
+                if str(template_id).strip()
+            }
+        if choices is not None:
+            self.header_choices = tuple(choices)
+        self._set_header_choices(self.header_choices, selected_id)
+        self._sync_orientation_to_header()
         self._refresh_header_preview()
+        self._refresh_action_summary()
 
     def _refresh_header_preview(self, _index: int | None = None) -> None:
         raw = self.header_combo.currentData()
@@ -1212,8 +1246,13 @@ class PrintCenterDialog(QDialog):
         raw = self.header_combo.currentData()
         if not isinstance(raw, str) or not raw.strip() or self.edit_header_callback is None:
             return
-        self.edit_header_callback(raw)
-        self._refresh_header_preview()
+        try:
+            selected = self.edit_header_callback(raw)
+            if selected is not None:
+                self._header_selection_explicit = True
+            self._reload_header_catalog(selected or raw)
+        except (KeyError, RuntimeError, ValueError) as exc:
+            QMessageBox.warning(self, self.windowTitle(), str(exc))
 
     def _dpi(self) -> int:
         data = self.dpi_combo.currentData()

@@ -62,6 +62,7 @@ from geoworkbench.project.annotation_schema import (
     is_annotation_object,
 )
 from geoworkbench.project.stratigraphy_controller import stratigraphy_rank_order
+from geoworkbench.printing.header_catalog import header_layout_orientation
 from geoworkbench.printing.header_fields import resolve_header_asset_ref, resolve_header_field
 from geoworkbench.printing.image_asset_rendering import draw_image_asset
 from geoworkbench.printing.lba_visuals import (
@@ -529,10 +530,25 @@ def masterlog_header_size_mm(template: MasterlogTemplate) -> QSizeF:
     if template.page_format.casefold() == "roll":
         page_width = 0.0
     else:
-        page_width = _fixed_page_size_mm(template).width()
+        page_size = _fixed_page_size_mm(template)
+        # A legacy catalog can have an updated preferred orientation but a
+        # stale authored page flag. Use the same effective header orientation
+        # as the editor and print center, without mutating the saved template.
+        authored_landscape = _page_orientation(template) is QPageLayout.Orientation.Landscape
+        effective_landscape = header_layout_orientation(template) == "landscape"
+        page_width = page_size.width() if authored_landscape == effective_landscape else page_size.height()
+    element_bottom = max(
+        (element.y_mm + element.height_mm for element in template.header_elements),
+        default=0.0,
+    )
+    # Preview already expands an undersized header. Count the same actual
+    # bounds before PDF layout so an element cannot bleed into the graph.
+    header_height = float(template.header_height_mm)
+    if element_bottom > header_height + 1e-6:
+        header_height = element_bottom + 2.0
     return QSizeF(
         max(25.0, float(element_right), float(page_width)),
-        max(5.0, float(template.header_height_mm)),
+        max(5.0, header_height),
     )
 
 
