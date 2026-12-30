@@ -1655,8 +1655,11 @@ def _vertical_gap_height(painter: QPainter) -> float:
 def _band_heights(painter: QPainter, page_rect: QRectF) -> tuple[float, float]:
     dpi = max(72, painter.device().logicalDpiY()) if painter.device() is not None else 96
     millimeter = dpi / 25.4
-    header = max(PRINT_SIMPLE_HEADER_MM * millimeter, page_rect.height() * 0.025)
-    footer = max(PRINT_FOOTER_MM * millimeter, page_rect.height() * 0.020)
+    # Match printable_tablet_body_height_mm at Fit and 100%. Scaling the
+    # margins with roll length consumes space already assigned to graph rows.
+    # Keep the upper bounds for unusually short custom sheets.
+    header = PRINT_SIMPLE_HEADER_MM * millimeter
+    footer = PRINT_FOOTER_MM * millimeter
     return min(header, page_rect.height() * 0.12), min(footer, page_rect.height() * 0.10)
 
 
