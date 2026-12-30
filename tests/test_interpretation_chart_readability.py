@@ -406,3 +406,21 @@ def test_preview_legend_modes_shift_plot_by_actual_legend_height(qapp, monkeypat
     assert compact.geometry.plot_bottom - compact.geometry.plot_top == pytest.approx(
         hidden.geometry.plot_bottom - hidden.geometry.plot_top
     )
+
+
+@pytest.mark.parametrize("language", list(AppLanguage))
+def test_phase_note_follows_visible_ratios_and_keeps_sums_in_methodology(language):
+    dataset = _dataset()
+
+    def note():
+        html = interpretation_chart_key_html(_report(), dataset, language)
+        return html.partition("</table>")[2]
+
+    full = note()
+    assert all(name in full for name in ("Wh", "Bh", "Ch"))
+    assert "ΣC4" not in full and "ΣC5" not in full
+    del dataset.curves["CH"]
+    pair = note()
+    assert "Wh" in pair and "Bh" in pair and "Ch" not in pair
+    del dataset.curves["BH"]
+    assert not note()

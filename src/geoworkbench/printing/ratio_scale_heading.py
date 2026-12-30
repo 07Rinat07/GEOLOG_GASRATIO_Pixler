@@ -12,7 +12,9 @@ def ratio_scale_header_height(paint_device: QPaintDevice) -> float:
     """Reserve a wrapped identifier and two readable tick rows in point coordinates."""
     size = modern_oilfield_report_profile().typography.caption_pt
     metrics = QFontMetricsF(point_coordinate_font(size, text="1000", paint_device=paint_device), paint_device)
-    return 4.0 * (metrics.height() + 2.0) + 4.0
+    # Three name rows with the same 4 pt padding as track_heading_height,
+    # two tick rows, and 2 pt clearance at each edge.
+    return 5.0 * (metrics.height() + 2.0) + 8.0
 
 
 def paint_ratio_scale_heading(
@@ -30,7 +32,7 @@ def paint_ratio_scale_heading(
     row_height = metrics.height() + 2.0
     height = ratio_scale_header_height(painter.device())
     paint_track_heading(
-        painter, QRectF(lane.left(), lane.top() - height, lane.width(), 2.0 * row_height),
+        painter, QRectF(lane.left(), lane.top() - height + 2.0, lane.width(), 3.0 * row_height + 4.0),
         mnemonic, visual.typography.caption_pt, point_coordinates=True,
     )
     painter.save()

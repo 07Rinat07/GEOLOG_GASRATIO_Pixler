@@ -79,6 +79,12 @@ def report_curve_panels(
             seen.add(curve.metadata.curve_id)
             if len(curves) >= (3 if panel_name == "total" else 5):
                 break
+        if panel_name == "total":
+            # Display raw gas before derived channels, preserving selection priority.
+            raw_names = {"TG", "TGAS", "TOTALGAS", "TOTAL_GAS", "TG_CALC"}
+            curves.sort(key=lambda c: raw_names.isdisjoint({
+                c.metadata.original_mnemonic.upper(), (c.metadata.canonical_mnemonic or "").upper(),
+            }))
         panels.append((panel_name, tuple(curves)))
     available = dict(panels)
     return tuple(

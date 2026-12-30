@@ -81,7 +81,8 @@ _LABELS = {
         "WH": "Доля компонентов C2–C5 в сумме C1–C5, %.",
         "BH": "Отношение лёгких компонентов C1–C2 к тяжёлым C3–C5.",
         "CH": "Отношение суммы компонентов C4–C5 к пропану C3.",
-        "pair": "Кривые Wh и Bh рассматриваются совместно; ΣC4 = iC4 + nC4, ΣC5 = iC5 + nC5.",
+        "pair": "Для предварительной оценки фазового состава углеводородов сопоставляют Wh и Bh.",
+        "trio": "Для предварительной оценки фазового состава углеводородов сопоставляют Wh и Bh. Коэффициент Ch уточняет оценку.",
         "source": "Значения показанной кривой; единица указана в подписи.",
         "opus": "Расчётный показатель ОПУС по профилю отчёта.",
         "basis": "ОПУС: pi = 100 × Ci / Σ(C1…C5); C4 и C5 включают соответствующие изомеры.",
@@ -93,7 +94,8 @@ _LABELS = {
         "WH": "C1–C5 қосындысындағы C2–C5 компоненттерінің үлесі, %.",
         "BH": "Жеңіл C1–C2 компоненттерінің ауыр C3–C5 компоненттеріне қатынасы.",
         "CH": "C4–C5 компоненттері қосындысының C3 пропанына қатынасы.",
-        "pair": "Wh және Bh қисықтары бірге қарастырылады; ΣC4 = iC4 + nC4, ΣC5 = iC5 + nC5.",
+        "pair": "Көмірсутектердің фазалық құрамын алдын ала бағалау үшін Wh және Bh салыстырылады.",
+        "trio": "Көмірсутектердің фазалық құрамын алдын ала бағалау үшін Wh және Bh салыстырылады. Ch коэффициенті бағалауды нақтылайды.",
         "source": "Көрсетілген қисықтың мәндері; өлшем бірлігі қолтаңбада берілген.",
         "opus": "Есеп профилі бойынша ОПУС есептік көрсеткіші.",
         "basis": "ОПУС: pi = 100 × Ci / Σ(C1…C5); C4 және C5 тиісті изомерлерді қамтиды.",
@@ -105,7 +107,8 @@ _LABELS = {
         "WH": "Share of C2–C5 components in the C1–C5 total, %.",
         "BH": "Ratio of light C1–C2 components to heavy C3–C5 components.",
         "CH": "Ratio of the C4–C5 component sum to propane C3.",
-        "pair": "Read Wh and Bh together; ΣC4 = iC4 + nC4, ΣC5 = iC5 + nC5.",
+        "pair": "Compare Wh and Bh for a preliminary assessment of hydrocarbon phase.",
+        "trio": "Compare Wh and Bh for a preliminary assessment of hydrocarbon phase. Use Ch to refine the assessment.",
         "source": "Values of the displayed curve; the legend gives its unit.",
         "opus": "Calculated OPUS indicator from the report profile.",
         "basis": "OPUS: pi = 100 × Ci / Σ(C1…C5); C4 and C5 include their respective isomers.",
@@ -171,7 +174,7 @@ def interpretation_chart_key_html(
         return ""
     notes = ""
     if {"WH", "BH"} <= seen:
-        notes += "<p>" + escape(labels["pair"]) + "</p>"
+        notes += "<p>" + escape(labels["trio" if "CH" in seen else "pair"]) + "</p>"
     if any(name in opus_formulas for name in seen):
         notes += "<p>" + escape(labels["basis"]) + "</p>"
     return (

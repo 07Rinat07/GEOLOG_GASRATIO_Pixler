@@ -7,6 +7,7 @@ from math import ceil, isfinite
 from PySide6.QtGui import QFontMetricsF, QPaintDevice, QTextLayout, QTextOption
 
 from geoworkbench.domain.models import CurveData
+from geoworkbench.printing.gas_ratio_reference import ratio_source_label
 from geoworkbench.printing.hydrocarbon_interpretation_curve_labels import curve_legend_text
 from geoworkbench.printing.hydrocarbon_interpretation_pdf_layout import (
     CHART_LEGEND_HEIGHT, MAX_AUTOMATIC_CHART_PAGES, DepthPage,
@@ -49,7 +50,8 @@ def curve_legend_layout(
         if value_range is None:
             continue
         text = curve_legend_text(curve, *value_range, language,
-                                 canonical_hint=hints.get(curve.metadata.original_mnemonic.strip().upper()))
+                                 canonical_hint=hints.get(curve.metadata.original_mnemonic.strip().upper()),
+                                 source_name=ratio_source_label(curve, curves))
         font = point_coordinate_font(modern_oilfield_report_profile().typography.caption_pt,
                                      text=text, paint_device=paint_device)
         metrics = QFontMetricsF(font, paint_device)

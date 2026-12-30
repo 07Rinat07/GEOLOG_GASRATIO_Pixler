@@ -161,6 +161,40 @@ def curve_display_name(
     return fallback.replace("_", "/")
 
 
+def _column_name(curve: CurveData, language: AppLanguage, canonical_hint: str | None) -> str | None:
+    """Short names for narrow tracks. Keep source units and unknown channels intact."""
+    meta = curve.metadata
+    key = (canonical_hint or meta.canonical_mnemonic or meta.original_mnemonic).strip().upper()
+    names: tuple[str, str, str] | None
+    if key in {"TG", "TGAS", "TG_CALC", "TOTALGAS", "TOTAL_GAS"}:
+        names = ("Общий газ", "Жалпы газ", "Total gas")
+    elif key in {"TG_NORM_CALC", "TG_NORM", "NORMALIZED_TOTAL_GAS", "TOTAL_GAS_NORM", "NORM_TG", "TGNORM"}:
+        names = ("Нормализованный газ", "Нормаланған газ", "Normalized gas")
+    else:
+        names = {
+            "DEXP": ("D-экспонента", "D-көрсеткіші", "D-exponent"),
+            "DEXPC": ("D-эксп. (корр.)", "Түзетілген D", "Corrected D"),
+            "ROP": ("Скорость проходки", "Өту жылдамдығы", "Rate of Penetration"),
+            "BIT": ("Диаметр долота", "Қашау диаметрі", "Bit diameter"),
+            "BS": ("Диаметр долота", "Қашау диаметрі", "Bit diameter"),
+        }.get(key)
+        if names is None:
+            return None
+    return names[{AppLanguage.RU: 0, AppLanguage.KK: 1, AppLanguage.EN: 2}[language]]
+
+
+def column_label(curve: CurveData, language: AppLanguage, hints: dict[str, str] | None = None) -> str:
+    meta = curve.metadata
+    hint = (hints or {}).get(meta.original_mnemonic.strip().upper())
+    title = _column_name(curve, language, hint) or curve_display_name(
+        curve, language, canonical_hint=hint,
+    )
+    units = meta.unit or ""
+    if language is AppLanguage.RU:
+        units = {"normalized gas units": "норм. ед.", "m/h": "м/ч", "mm": "мм"}.get(units, units)
+    return f"{title}, {units}" if units else title
+
+
 def curve_legend_text(
     curve: CurveData,
     low: float,
@@ -168,12 +202,15 @@ def curve_legend_text(
     language: AppLanguage,
     *,
     canonical_hint: str | None = None,
+    source_name: str | None = None,
 ) -> str:
-    label = curve_display_name(
+    label = _column_name(curve, language, canonical_hint) or curve_display_name(
         curve,
         language,
         canonical_hint=canonical_hint,
     )
+    if source_name is not None:
+        label = f"{label} · {source_name}"
     units = curve.metadata.unit
     if language is AppLanguage.RU:
         units = {"normalized gas units": "норм. ед.", "m/h": "м/ч", "mm": "мм"}.get(units or "", units)

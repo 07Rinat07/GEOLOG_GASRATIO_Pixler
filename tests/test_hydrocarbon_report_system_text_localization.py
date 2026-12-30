@@ -113,3 +113,18 @@ def test_unrecognized_evidence_and_operator_comments_are_not_translated(language
     assert localize_detector_metric("max robust z = unknown", language) == (
         "max robust z = unknown"
     )
+
+
+@pytest.mark.parametrize("language", list(AppLanguage))
+def test_gas_ratio_method_describes_isomer_totals_once_without_changing_custom_text(language):
+    from geoworkbench.services.hydrocarbon_interpretation_report_locale import (
+        _PREVIOUS_GAS_RATIO_RULE,
+    )
+
+    report = build_hydrocarbon_interpretation_report(_session())
+    html = hydrocarbon_interpretation_html(report, language)
+    for definition in ("ΣC4 = iC4 + nC4", "ΣC5 = iC5 + nC5"):
+        assert html.count(definition) == 1
+        assert definition in localize_method_calculation(_PREVIOUS_GAS_RATIO_RULE, language)
+    custom = _PREVIOUS_GAS_RATIO_RULE + " (operator note)"
+    assert localize_method_calculation(custom, language) == custom
