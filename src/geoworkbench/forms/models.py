@@ -439,11 +439,30 @@ class FormDocument:
         self.columns.insert(max(0, min(target_index, len(self.columns))), column)
 
     def editable_copy(self, *, name: str | None = None) -> FormDocument:
+        return self._editable_copy(name, None, self.authored_language)
+
+    def _editable_copy(
+        self, name: str | None, family_id: str | None, language: str | None,
+    ) -> FormDocument:
         from copy import deepcopy
 
         clone = deepcopy(self)
         clone.form_id = str(uuid4())
-        clone.family_id = clone.form_id
+        clone.family_id = clone.form_id if family_id is None else family_id
+        clone.authored_language = language
+
+        def compatible(header: str) -> bool:
+            # A localized factory link selects a specific family during printing.
+            if not header.startswith("factory-header:") or ":family:" not in header:
+                return True
+            return header.endswith(f":lang:{language}:family:{clone.family_id}")
+
+        clone.print_header_template_ids = {
+            key: value for key, value in clone.print_header_template_ids.items()
+            if compatible(value)
+        }
+        if clone.print_header_template_id and not compatible(clone.print_header_template_id):
+            clone.print_header_template_id = None
         clone.name = name or f"{self.name} — копия"
         clone.origin = FormTemplateOrigin.USER
         clone.read_only = False
@@ -459,9 +478,7 @@ class FormDocument:
         The caller explicitly declares the language; this does not translate
         labels or modify bindings. User authors can edit the detached copy.
         """
-        clone = self.editable_copy(name=name)
-        clone.family_id = family_id
-        clone.authored_language = authored_language
+        clone = self._editable_copy(name, family_id, authored_language)
         if orientation is not None:
             clone.preferred_page_orientation = orientation
             clone.print_header_template_id = clone.print_header_for_orientation(orientation.value)
