@@ -47,6 +47,7 @@ from geoworkbench.domain.text_presentation import (
     text_position_fraction,
 )
 from geoworkbench.printing.header_catalog import header_layout_orientation
+from geoworkbench.printing.masterlog_renderer import masterlog_header_page_size_mm
 from geoworkbench.printing.header_fields import (
     PASSPORT_HEADER_FIELDS,
     SUPPORTED_HEADER_FIELDS,
@@ -1595,32 +1596,8 @@ class MasterlogHeaderDialog(QDialog):
 
 
     def _page_size_mm(self) -> tuple[float, float]:
-        dimensions = {
-            "A0": (841.0, 1189.0),
-            "A1": (594.0, 841.0),
-            "A2": (420.0, 594.0),
-            "A3": (297.0, 420.0),
-            "A4": (210.0, 297.0),
-            "letter": (215.9, 279.4),
-            "legal": (215.9, 355.6),
-        }
-        if self.template.page_format == "custom":
-            raw_width = self.template.properties.get("custom_width_mm", 210.0)
-            raw_height = self.template.properties.get("custom_height_mm", 297.0)
-            width = float(raw_width) if isinstance(raw_width, (int, float)) else 210.0
-            height = float(raw_height) if isinstance(raw_height, (int, float)) else 297.0
-        elif self.template.page_format == "roll":
-            raw_width = self.template.properties.get("custom_width_mm", 210.0)
-            width = float(raw_width) if isinstance(raw_width, (int, float)) else 210.0
-            height = max(self.template.header_height_mm, 297.0)
-        else:
-            width, height = dimensions.get(self.template.page_format, (210.0, 297.0))
-        if (
-            self.template.page_format != "roll"
-            and header_layout_orientation(self.template) == "landscape"
-        ):
-            width, height = height, width
-        return max(25.0, width), max(25.0, height)
+        size = masterlog_header_page_size_mm(self.template)
+        return size.width(), size.height()
 
     def _draw_grid(self, width: float, height: float) -> None:
         step = max(1.0, self.snap_input.value())

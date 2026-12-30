@@ -522,6 +522,27 @@ def _paint_masterlog_control_footer(
     painter.restore()
 
 
+def masterlog_header_page_size_mm(template: MasterlogTemplate) -> QSizeF:
+    """Use the effective catalog orientation even for legacy page flags."""
+    if template.page_format.casefold() == "roll":
+        # The catalog has no depth range to determine a final roll length.
+        return QSizeF(_custom_page_size_mm(template).width(), max(297.0, template.header_height_mm + 180.0))
+    size = _fixed_page_size_mm(template)
+    authored_landscape = _page_orientation(template) is QPageLayout.Orientation.Landscape
+    effective_landscape = header_layout_orientation(template) == "landscape"
+    return size if authored_landscape == effective_landscape else size.transposed()
+
+
+def masterlog_header_band_mm(
+    template: MasterlogTemplate, content_width_mm: float, content_height_mm: float,
+) -> float:
+    """Reserve the same band in page preview, pagination and the print painter."""
+    size = masterlog_header_size_mm(template)
+    proportional = content_width_mm * size.height() / size.width()
+    minimum = min(content_height_mm * 0.08, 15.0)
+    return max(minimum, min(proportional, content_height_mm * 0.34))
+
+
 def masterlog_header_size_mm(template: MasterlogTemplate) -> QSizeF:
     element_right = max(
         (element.x_mm + element.width_mm for element in template.header_elements),
@@ -530,13 +551,7 @@ def masterlog_header_size_mm(template: MasterlogTemplate) -> QSizeF:
     if template.page_format.casefold() == "roll":
         page_width = 0.0
     else:
-        page_size = _fixed_page_size_mm(template)
-        # A legacy catalog can have an updated preferred orientation but a
-        # stale authored page flag. Use the same effective header orientation
-        # as the editor and print center, without mutating the saved template.
-        authored_landscape = _page_orientation(template) is QPageLayout.Orientation.Landscape
-        effective_landscape = header_layout_orientation(template) == "landscape"
-        page_width = page_size.width() if authored_landscape == effective_landscape else page_size.height()
+        page_width = masterlog_header_page_size_mm(template).width()
     element_bottom = max(
         (element.y_mm + element.height_mm for element in template.header_elements),
         default=0.0,

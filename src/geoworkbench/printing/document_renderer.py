@@ -27,7 +27,7 @@ from geoworkbench.printing.auto_pagination import (
 from geoworkbench.printing.form_column_layout import adaptive_column_layout, original_column_layout
 from geoworkbench.printing.header_fields import template_header_values
 from geoworkbench.printing.masterlog_renderer import (
-    masterlog_header_size_mm,
+    masterlog_header_band_mm,
     paint_masterlog_header,
 )
 from geoworkbench.printing.page_renderer import (
@@ -838,12 +838,7 @@ def _planned_full_header_band_height_mm(
         or context.session is None
     ):
         return None
-    size = masterlog_header_size_mm(context.header_template)
-    if size.width() <= 0.0 or size.height() <= 0.0:
-        return None
-    proportional = content_width_mm * size.height() / size.width()
-    minimum = min(content_height_mm * 0.08, 15.0)
-    return max(minimum, min(proportional, content_height_mm * 0.34))
+    return masterlog_header_band_mm(context.header_template, content_width_mm, content_height_mm)
 
 
 def _build_automatic_page_slices(
@@ -1658,15 +1653,11 @@ def _continuation_text(page: PrintDocumentPage, localizer: Localizer) -> str:
 def _print_header_band_height(
     painter: QPainter, page_rect: QRectF, template: MasterlogTemplate
 ) -> float:
-    size = masterlog_header_size_mm(template)
-    if size.width() <= 0 or size.height() <= 0:
-        return 1.0
-    proportional = page_rect.width() * size.height() / size.width()
     dpi = max(72, painter.device().logicalDpiY()) if painter.device() is not None else 96
-    minimum = min(page_rect.height() * 0.08, 15.0 * dpi / 25.4)
-    # A very tall imported header must not consume the whole sheet.  The header
-    # stays legible while at least half of the printable page remains for curves.
-    return max(minimum, min(proportional, page_rect.height() * 0.34))
+    px_per_mm = dpi / 25.4
+    return masterlog_header_band_mm(
+        template, page_rect.width() / px_per_mm, page_rect.height() / px_per_mm,
+    ) * px_per_mm
 
 
 def _vertical_gap_height(painter: QPainter) -> float:
