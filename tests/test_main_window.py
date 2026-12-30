@@ -1,4 +1,4 @@
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 import threading
@@ -711,117 +711,138 @@ def test_window_clears_views_for_project_without_datasets(qapp) -> None:
     window.close()
 
 
-def test_window_applies_selected_track_x_scale(qapp) -> None:
+@contextmanager
+def _managed_inspector_window():
+    """Close and release the native test window even if an assertion fails."""
     window = MainWindow()
-    session, layout = make_session()
-    bind_session(window, session)
-    window._show_current_dataset()
-    window._selected_track_id = "curve"
+    try:
+        yield window
+    finally:
+        if isValid(window):
+            window.close()
+            if isValid(window):
+                delete(window)
 
-    window.set_selected_track_x_scale(XScale.LOGARITHMIC)
-    qapp.processEvents()
 
-    assert layout.track_by_id("curve").x_scale is XScale.LOGARITHMIC
-    assert session.dirty is True
-    window.close()
+def test_inspector_window_context_does_not_retain_native_main_windows(qapp):
+    def live_main_windows():
+        return {
+            id(window) for window in qapp.topLevelWidgets()
+            if isinstance(window, MainWindow) and isValid(window)
+        }
 
+    before = live_main_windows()
+    for _ in range(3):
+        with _managed_inspector_window() as window:
+            session, layout = make_session()
+            bind_session(window, session)
+            window._show_current_dataset()
+            session.dirty = False
+            window._apply_inspector_track_settings("curve", 420, "linear", -10.0, 10.0)
+            qapp.processEvents()
+            assert layout.track_by_id("curve").width == 420
+            assert session.dirty is True
+        assert not isValid(window)
+        assert live_main_windows() == before
+
+
+def test_window_applies_selected_track_x_scale(qapp) -> None:
+    with _managed_inspector_window() as window:
+        session, layout = make_session()
+        bind_session(window, session)
+        window._show_current_dataset()
+        window._selected_track_id = "curve"
+
+        window.set_selected_track_x_scale(XScale.LOGARITHMIC)
+        qapp.processEvents()
+
+        assert layout.track_by_id("curve").x_scale is XScale.LOGARITHMIC
+        assert session.dirty is True
 
 def test_window_persists_width_requested_by_track_widget(qapp) -> None:
-    window = MainWindow()
-    session, layout = make_session()
-    bind_session(window, session)
-    window._show_current_dataset()
-    session.dirty = False
+    with _managed_inspector_window() as window:
+        session, layout = make_session()
+        bind_session(window, session)
+        window._show_current_dataset()
+        session.dirty = False
 
-    window.tablet_view.track_width_change_requested.emit("curve", 340)
-    qapp.processEvents()
+        window.tablet_view.track_width_change_requested.emit("curve", 340)
+        qapp.processEvents()
 
-    assert layout.track_by_id("curve").width == 340
-    assert session.dirty is True
-    assert window.windowTitle().endswith(" *")
-    window.close()
-
+        assert layout.track_by_id("curve").width == 340
+        assert session.dirty is True
+        assert window.windowTitle().endswith(" *")
 
 def test_window_applies_track_settings_from_inspector(qapp) -> None:
-    window = MainWindow()
-    session, layout = make_session()
-    bind_session(window, session)
-    window._show_current_dataset()
-    session.dirty = False
+    with _managed_inspector_window() as window:
+        session, layout = make_session()
+        bind_session(window, session)
+        window._show_current_dataset()
+        session.dirty = False
 
-    window._apply_inspector_track_settings("curve", 420, "linear", -10.0, 10.0)
-    qapp.processEvents()
+        window._apply_inspector_track_settings("curve", 420, "linear", -10.0, 10.0)
+        qapp.processEvents()
 
-    track = layout.track_by_id("curve")
-    assert track.width == 420
-    assert track.x_min == -10.0
-    assert track.x_max == 10.0
-    assert session.dirty is True
-    window.close()
-
+        track = layout.track_by_id("curve")
+        assert track.width == 420
+        assert track.x_min == -10.0
+        assert track.x_max == 10.0
+        assert session.dirty is True
 
 def test_window_applies_curve_style_from_inspector(qapp) -> None:
-    window = MainWindow()
-    session, layout = make_session()
-    layout.track_by_id("curve").curve_mnemonics = ["ROP"]
-    bind_session(window, session)
-    window._show_current_dataset()
-    session.dirty = False
+    with _managed_inspector_window() as window:
+        session, layout = make_session()
+        layout.track_by_id("curve").curve_mnemonics = ["ROP"]
+        bind_session(window, session)
+        window._show_current_dataset()
+        session.dirty = False
 
-    window._apply_inspector_curve_style("curve", "ROP", "#445566", 2.5, "dash")
+        window._apply_inspector_curve_style("curve", "ROP", "#445566", 2.5, "dash")
 
-    style = layout.track_by_id("curve").curve_style("ROP")
-    assert style is not None
-    assert style.color == "#445566"
-    assert style.width == 2.5
-    assert style.line_style is CurveLineStyle.DASH
-    assert session.dirty is True
-    window.close()
-
+        style = layout.track_by_id("curve").curve_style("ROP")
+        assert style is not None
+        assert style.color == "#445566"
+        assert style.width == 2.5
+        assert style.line_style is CurveLineStyle.DASH
+        assert session.dirty is True
 
 def test_window_applies_grid_from_inspector(qapp) -> None:
-    window = MainWindow()
-    session, layout = make_session()
-    bind_session(window, session)
-    window._show_current_dataset()
-    session.dirty = False
+    with _managed_inspector_window() as window:
+        session, layout = make_session()
+        bind_session(window, session)
+        window._show_current_dataset()
+        session.dirty = False
 
-    window._apply_inspector_grid("curve", False, True, 0.55)
+        window._apply_inspector_grid("curve", False, True, 0.55)
 
-    track = layout.track_by_id("curve")
-    assert (track.grid_x, track.grid_y, track.grid_alpha) == (False, True, 0.55)
-    assert session.dirty is True
-    window.close()
-
+        track = layout.track_by_id("curve")
+        assert (track.grid_x, track.grid_y, track.grid_alpha) == (False, True, 0.55)
+        assert session.dirty is True
 
 def test_window_applies_x_scale_visibility_from_inspector(qapp) -> None:
-    window = MainWindow()
-    session, layout = make_session()
-    bind_session(window, session)
-    window._show_current_dataset()
-    session.dirty = False
+    with _managed_inspector_window() as window:
+        session, layout = make_session()
+        bind_session(window, session)
+        window._show_current_dataset()
+        session.dirty = False
 
-    window._apply_inspector_x_scale_visibility("curve", False)
+        window._apply_inspector_x_scale_visibility("curve", False)
 
-    assert layout.track_by_id("curve").show_x_scale is False
-    assert window.inspector.show_x_scale_input.isChecked() is False
-    assert session.dirty is True
-    window.close()
-
+        assert layout.track_by_id("curve").show_x_scale is False
+        assert window.inspector.show_x_scale_input.isChecked() is False
+        assert session.dirty is True
 
 def test_window_applies_x_axis_label_from_inspector(qapp) -> None:
-    window = MainWindow()
-    session, layout = make_session()
-    bind_session(window, session)
-    window._show_current_dataset()
-    session.dirty = False
+    with _managed_inspector_window() as window:
+        session, layout = make_session()
+        bind_session(window, session)
+        window._show_current_dataset()
+        session.dirty = False
 
-    window._apply_inspector_x_axis_label("curve", "ROP, m/h")
+        window._apply_inspector_x_axis_label("curve", "ROP, m/h")
 
-    assert layout.track_by_id("curve").x_axis_label == "ROP, m/h"
-    assert session.dirty is True
-    window.close()
-
+        assert layout.track_by_id("curve").x_axis_label == "ROP, m/h"
+        assert session.dirty is True
 
 def test_window_applies_selected_tablet_preset(qapp, monkeypatch) -> None:
     window = MainWindow()
