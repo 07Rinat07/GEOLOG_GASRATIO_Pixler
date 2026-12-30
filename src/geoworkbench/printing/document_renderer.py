@@ -600,10 +600,23 @@ def build_document_plan(
                 span = abs(vertical.end - vertical.start)
                 graph_height = round(body_height * min(1.0, span / resolved_units_per_page))
                 if graph_height < _MIN_AUTOMATIC_FIXED_FIT_GRAPH_HEIGHT_PX:
-                    raise ValueError(
-                        "Automatic Fit graph is too short at the current zoom; "
-                        "zoom into the selected range or set a manual page interval"
+                    language = job.output_language or (
+                        context.language if context is not None else AppLanguage.RU
                     )
+                    raise ValueError({
+                        AppLanguage.RU: (
+                            "График Auto Fit слишком короткий при текущем масштабе; "
+                            "приблизьте выбранный диапазон или задайте интервал страницы вручную"
+                        ),
+                        AppLanguage.KK: (
+                            "Ағымдағы масштабта Auto Fit графигі тым қысқа; "
+                            "таңдалған аралықты үлкейтіңіз немесе бет аралығын қолмен белгілеңіз"
+                        ),
+                        AppLanguage.EN: (
+                            "Automatic Fit graph is too short at the current zoom; "
+                            "zoom into the selected range or set a manual page interval"
+                        ),
+                    }[language])
         axis_label = widget.printable_vertical_label
         axis_unit = widget.printable_vertical_unit
     else:

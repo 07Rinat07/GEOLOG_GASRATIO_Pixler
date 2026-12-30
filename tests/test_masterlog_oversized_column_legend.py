@@ -15,6 +15,7 @@ from geoworkbench.printing.pagination import PrintPaginationSettings, PrintRange
 from geoworkbench.printing.print_job import PrintHeaderPlacement, PrintJobSettings, PrintOutputFormat
 from geoworkbench.printing.print_layout import PrintScaleMode
 from geoworkbench.project.session import ProjectSession
+from geoworkbench.services.localization import AppLanguage
 from geoworkbench.tablet.models import TabletLayout, TrackDefinition, TrackKind
 from geoworkbench.tablet.tablet_view import TabletTrackWidget, TabletView
 from geoworkbench.printing.form_column_layout import original_column_layout
@@ -837,7 +838,8 @@ def test_fit_oversized_auto_uses_clamped_visible_span(qapp, tmp_path):
 
 
 @pytest.mark.parametrize("span", (.05, .5, 2.))
-def test_fit_oversized_auto_rejects_unreadably_short_selected_graph(qapp, tmp_path, span):
+@pytest.mark.parametrize("language", list(AppLanguage))
+def test_fit_oversized_auto_rejects_unreadably_short_selected_graph(qapp, tmp_path, span, language):
     from geoworkbench.printing.document_export import DocumentExportError
 
     tablet, _ = _oversized_tablet()
@@ -851,11 +853,17 @@ def test_fit_oversized_auto_rejects_unreadably_short_selected_graph(qapp, tmp_pa
         job.pagination, range_mode=PrintRangeMode.CUSTOM,
         custom_start=1005., custom_end=1005.+span,
     ))
-    context = PrintDocumentContext("Masterlog")
+    context = PrintDocumentContext("Masterlog", language=language)
+    job = replace(job, output_language=language)
+    error = {
+        AppLanguage.RU: "слишком короткий при текущем масштабе",
+        AppLanguage.KK: "графигі тым қысқа",
+        AppLanguage.EN: "too short at the current zoom",
+    }[language]
     try:
-        with pytest.raises(ValueError, match="too short at the current zoom"):
+        with pytest.raises(ValueError, match=error):
             build_document_plan(tablet, job, context=context)
-        with pytest.raises((ValueError, DocumentExportError), match="too short at the current zoom"):
+        with pytest.raises((ValueError, DocumentExportError), match=error):
             export_document_pdf(tablet, target, job, context=context, overwrite=True)
         assert target.read_bytes() == b"existing export"
         assert tablet.visible_depth_range == before
