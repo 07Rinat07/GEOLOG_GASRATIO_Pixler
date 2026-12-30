@@ -889,6 +889,11 @@ class FormManagerDialog(QDialog):
         self.repository.save(form)
         self.reload(form.form_id)
 
+    def _editable_copy(self, source: FormDocument, *, name: str) -> FormDocument:
+        return source.editable_copy(name=name, header_families={
+            item.catalog_id: item.form_family_id for item in self.header_choices
+        })
+
     def _copy(self) -> None:
         source = self._current()
         if source is None:
@@ -901,7 +906,7 @@ class FormManagerDialog(QDialog):
         )
         if not ok or not name.strip():
             return
-        copy = source.editable_copy(name=name.strip())
+        copy = self._editable_copy(source, name=name.strip())
         self.repository.save(copy)
         self.reload(copy.form_id)
 
@@ -922,7 +927,7 @@ class FormManagerDialog(QDialog):
             )
             if not ok or not name.strip():
                 return
-            form = form.editable_copy(name=name.strip())
+            form = self._editable_copy(form, name=name.strip())
             self.repository.save(form)
         dialog = FormStructureEditorDialog(
             form,
@@ -1049,10 +1054,10 @@ class FormManagerDialog(QDialog):
             payload = json.loads(Path(filename).read_text(encoding="utf-8"))
             form = form_from_dict(payload)
             if form.read_only:
-                form = form.editable_copy(name=form.name)
+                form = self._editable_copy(form, name=form.name)
             if any(existing.form_id == form.form_id for existing in self.repository.list_forms()):
-                form = form.editable_copy(
-                    name=f"{form.name} — {self._text('импорт', 'импорт', 'import')}"
+                form = self._editable_copy(
+                    form, name=f"{form.name} — {self._text('импорт', 'импорт', 'import')}"
                 )
             self.repository.save(form)
             self.reload(form.form_id)

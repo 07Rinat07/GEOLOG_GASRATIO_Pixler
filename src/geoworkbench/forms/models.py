@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from math import isfinite
@@ -438,11 +439,14 @@ class FormDocument:
         column = self.remove_column(column_id)
         self.columns.insert(max(0, min(target_index, len(self.columns))), column)
 
-    def editable_copy(self, *, name: str | None = None) -> FormDocument:
-        return self._editable_copy(name, None, self.authored_language)
+    def editable_copy(
+        self, *, name: str | None = None, header_families: Mapping[str, str | None] | None = None,
+    ) -> FormDocument:
+        return self._editable_copy(name, None, self.authored_language, header_families or {})
 
     def _editable_copy(
         self, name: str | None, family_id: str | None, language: str | None,
+        header_families: Mapping[str, str | None],
     ) -> FormDocument:
         from copy import deepcopy
 
@@ -452,6 +456,11 @@ class FormDocument:
         clone.authored_language = language
 
         def compatible(header: str) -> bool:
+            # User headers have opaque IDs; use their explicit catalog family,
+            # not a guessed name or suffix. Unscoped legacy links remain valid.
+            family = header_families.get(header)
+            if family is not None and family != clone.family_id:
+                return False
             # A localized factory link selects a specific family during printing.
             if not header.startswith("factory-header:") or ":family:" not in header:
                 return True
@@ -472,13 +481,14 @@ class FormDocument:
     def editable_variant_copy(
         self, *, name: str, family_id: str, authored_language: str,
         orientation: FormPageOrientation | None = None,
+        header_families: Mapping[str, str | None] | None = None,
     ) -> FormDocument:
         """Create an independent user variant, preserving authored contents.
 
         The caller explicitly declares the language; this does not translate
         labels or modify bindings. User authors can edit the detached copy.
         """
-        clone = self._editable_copy(name, family_id, authored_language)
+        clone = self._editable_copy(name, family_id, authored_language, header_families or {})
         if orientation is not None:
             clone.preferred_page_orientation = orientation
             clone.print_header_template_id = clone.print_header_for_orientation(orientation.value)
