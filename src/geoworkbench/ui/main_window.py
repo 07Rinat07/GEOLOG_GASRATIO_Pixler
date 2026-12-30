@@ -5013,7 +5013,11 @@ class MainWindow(QMainWindow):
                     selected_form_id,
                     accepted_preferences,
                 )
-            else:
+            if form_id and form_id != selected_form_id:
+                self.user_profile_settings.save_print_export_preferences_for_form(
+                    form_id, accepted_preferences,
+                )
+            elif not form_id:
                 self.print_export_preferences = accepted_preferences
                 self.user_profile_settings.save_print_export_preferences(
                     self.print_export_preferences

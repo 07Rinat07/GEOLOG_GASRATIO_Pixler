@@ -6139,17 +6139,34 @@ class TabletView(QWidget):
     def create_variant_print_clone(
         self, layout: TabletLayout, *, dataset: Dataset, track_mapping: dict[str, str],
         language: AppLanguage,
+        included_value_annotation_ids: tuple[str, ...] | None = None,
     ) -> TabletView:
         """Copy a chosen print layout and remap annotations without touching the live tablet."""
-        if self._dataset is not dataset or layout.vertical_index_id != self.vertical_index_id:
+        if self._dataset is not dataset:
             raise TabletPrintVariantError("axis")
+        resolution = resolve_vertical_axis(
+            dataset, layout.vertical_index_id,
+            prefer_calendar_time=dataset_has_absolute_calendar_time(dataset),
+        )
+        if resolution.index is None or resolution.index.index_id != self.vertical_index_id:
+            raise TabletPrintVariantError("axis")
+        if resolution.replace_layout_index:
+            layout = deepcopy(layout)
+            layout.vertical_index_id = resolution.index.index_id
         target_ids = {track.track_id for track in layout.visible_tracks()}
         mapped: list[CanvasObject] = []
+        included_values = (frozenset(included_value_annotation_ids)
+                           if included_value_annotation_ids is not None else None)
         for item in self._canvas_objects:
             copied = deepcopy(item)
             if is_annotation_object(item):
                 record = annotation_from_canvas(item)
-                if not record.visible or not record.print_enabled:
+                print_enabled = (
+                    record.annotation_id in included_values
+                    if record.kind is AnnotationKind.VALUE and included_values is not None
+                    else record.print_enabled
+                )
+                if not record.visible or not print_enabled:
                     # A nonprinted annotation cannot be made printable by the
                     # variant handoff; retain it only when its track is known.
                     if record.track_id not in track_mapping:

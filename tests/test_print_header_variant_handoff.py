@@ -562,7 +562,7 @@ def test_full_print_center_saves_selected_variant_preferences_and_releases_dialo
         window.tablet_view.set_layout_and_dataset(FormApplyEngine().build_layout(source.form, dataset).layout, dataset)
         before = deepcopy(window.tablet_view.layout_model)
         window.open_print_center(widget=window.tablet_view, report_form=source.form)
-        assert saved == [(target.form.form_id, AppLanguage.KK)]
+        assert saved == [(target.form.form_id, AppLanguage.KK), (source.form.form_id, AppLanguage.KK)]
         assert previews == executed == [target.form.form_id]
         assert window.tablet_view.layout_model == before
         QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

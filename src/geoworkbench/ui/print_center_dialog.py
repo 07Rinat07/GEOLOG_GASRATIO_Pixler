@@ -1332,7 +1332,7 @@ class PrintCenterDialog(QDialog):
                         combo.setCurrentIndex(combo.findData(value))
                     finally:
                         combo.blockSignals(False)
-                self.report_output_language.setEnabled(False)
+                self.report_output_language.setEnabled(not selection.header_language_fixed)
                 self._refresh_linked_form_label()
             else:
                 self.track_print_options = self._base_track_options

@@ -15,6 +15,7 @@ from geoworkbench.forms.models import FormDocument, FormPageOrientation
 from geoworkbench.printing.page_settings import PrintOrientation
 from geoworkbench.printing.print_job import PrintJobSettings, PrintTrackOption
 from geoworkbench.services.localization import AppLanguage
+from geoworkbench.tablet.axis_selection import dataset_has_absolute_calendar_time, resolve_vertical_axis
 from geoworkbench.tablet.models import TrackDefinition
 from geoworkbench.tablet.tablet_view import TabletPrintVariantError, TabletView
 
@@ -66,6 +67,7 @@ class HeaderPrintSelection:
     language: AppLanguage
     orientation: FormPageOrientation
     linked_header_id: str | None = None
+    header_language_fixed: bool = True
 
 
 def choose_header_variant(
@@ -137,6 +139,7 @@ def choose_header_variant(
     return HeaderPrintSelection(
         deepcopy(chosen), header_id, effective_language, effective_orientation,
         chosen.print_header_for_orientation(effective_orientation.value),
+        header_language_fixed=raw_language in ("ru", "kk", "en"),
     )
 
 
@@ -158,8 +161,11 @@ def describe_variant_print(
         layout = FormApplyEngine().build_layout(selection.form, dataset).layout
     except (KeyError, TypeError, ValueError) as exc:
         raise _error("axis", selection.language) from exc
-    if layout.vertical_index_id != source.vertical_index_id:
+    resolution = resolve_vertical_axis(dataset, layout.vertical_index_id,
+                                       prefer_calendar_time=dataset_has_absolute_calendar_time(dataset))
+    if resolution.index is None or resolution.index.index_id != source.vertical_index_id:
         raise _error("axis", selection.language)
+    layout.vertical_index_id = resolution.index.index_id
     return PrintVariantPresentation(selection, tuple(
         PrintTrackOption(track.track_id, track.title, grid_print=track.grid_print,
                          grid_x=track.grid_x, grid_y=track.grid_y)
@@ -282,8 +288,11 @@ def prepare_variant_print(
         layout = FormApplyEngine().build_layout(selection.form, dataset).layout
     except (KeyError, TypeError, ValueError) as exc:
         raise _error("axis", selection.language) from exc
-    if layout.vertical_index_id != source.vertical_index_id:
+    resolution = resolve_vertical_axis(dataset, layout.vertical_index_id,
+                                       prefer_calendar_time=dataset_has_absolute_calendar_time(dataset))
+    if resolution.index is None or resolution.index.index_id != source.vertical_index_id:
         raise _error("axis", selection.language)
+    layout.vertical_index_id = resolution.index.index_id
     mapping = _unique_track_mapping(
         tuple(item.definition for item in source.printable_tracks()),
         tuple(layout.visible_tracks()),
@@ -303,6 +312,7 @@ def prepare_variant_print(
     try:
         clone = source.create_variant_print_clone(
             layout, dataset=dataset, track_mapping=mapping, language=selection.language,
+            included_value_annotation_ids=job.included_value_annotation_ids,
         )
     except TabletPrintVariantError as exc:
         raise _error(exc.code, selection.language) from exc
