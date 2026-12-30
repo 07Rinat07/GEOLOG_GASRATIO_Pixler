@@ -612,4 +612,7 @@ def a4_factory_templates(language: str = "ru") -> dict[str, FormDocument]:
         "factory-composite-log-a4-portrait": _composite_log(lang, "portrait"),
         "factory-composite-log-a4-landscape": _composite_log(lang, "landscape"),
     }
+    for form in forms.values():
+        form.authored_language = lang
+        form.validate()
     return {form_id: deepcopy(forms[form_id]) for form_id in A4_FACTORY_TEMPLATE_IDS}

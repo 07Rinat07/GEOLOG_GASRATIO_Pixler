@@ -800,6 +800,7 @@ class FormManagerDialog(QDialog):
                     self._available_forms(),
                     family_id=form.family_id,
                     orientation=requested.value,
+                    language=form.authored_language,
                 )
             except ValueError:
                 paired = None
@@ -841,6 +842,7 @@ class FormManagerDialog(QDialog):
             dialog.form_name,
             dialog.axis_kind,
             preferred_page_orientation=dialog.page_orientation,
+            authored_language=dialog.authored_language,
         )
         self.repository.save(form)
         self.reload(form.form_id)

@@ -7171,8 +7171,12 @@ class MainWindow(QMainWindow):
                 description=self._t("ui.saved_from_tablet_description"),
                 language=self.language,
             )
+            form.authored_language = dialog.authored_language
             if existing is not None:
                 form.form_id = existing.form_id
+                form.family_id = existing.family_id
+                form.authored_language = dialog.authored_language or existing.authored_language
+                form.preferred_page_orientation = existing.preferred_page_orientation
                 form.style_id = existing.style_id
                 form.print_header_template_id = existing.print_header_template_id
                 form.print_header_template_ids = dict(existing.print_header_template_ids)

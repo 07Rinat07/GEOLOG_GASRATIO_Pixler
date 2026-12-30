@@ -319,6 +319,7 @@ class FormDocument:
     visible_axis_bottom: float | None = None
     revision: int = 1
     family_id: str = ""
+    authored_language: str | None = None
 
     def __post_init__(self) -> None:
         _require_id(self.form_id, "form_id")
@@ -374,6 +375,7 @@ class FormDocument:
         *,
         description: str = "",
         preferred_page_orientation: FormPageOrientation = FormPageOrientation.PORTRAIT,
+        authored_language: str | None = None,
     ) -> FormDocument:
         form_id = str(uuid4())
         return cls(
@@ -383,9 +385,14 @@ class FormDocument:
             axis_kind=axis_kind,
             description=description,
             preferred_page_orientation=preferred_page_orientation,
+            authored_language=authored_language,
         )
 
     def validate(self) -> None:
+        # Unknown language on legacy/user forms is intentional: never infer
+        # authored column captions from the current interface locale.
+        if self.authored_language is not None and self.authored_language not in {"ru", "kk", "en"}:
+            raise ValueError("Form authored language must be ru, kk, en, or unspecified")
         track_ids: list[str] = []
         binding_ids: list[str] = []
         for column in self.columns:
@@ -441,6 +448,24 @@ class FormDocument:
         clone.origin = FormTemplateOrigin.USER
         clone.read_only = False
         clone.revision = 1
+        return clone
+
+    def editable_variant_copy(
+        self, *, name: str, family_id: str, authored_language: str,
+        orientation: FormPageOrientation | None = None,
+    ) -> FormDocument:
+        """Create an independent user variant, preserving authored contents.
+
+        The caller explicitly declares the language; this does not translate
+        labels or modify bindings. User authors can edit the detached copy.
+        """
+        clone = self.editable_copy(name=name)
+        clone.family_id = family_id
+        clone.authored_language = authored_language
+        if orientation is not None:
+            clone.preferred_page_orientation = orientation
+            clone.print_header_template_id = clone.print_header_for_orientation(orientation.value)
+        clone.__post_init__()
         return clone
 
     def print_header_for_orientation(self, orientation: str) -> str | None:

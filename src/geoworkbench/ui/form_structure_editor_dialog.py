@@ -259,6 +259,43 @@ class FormStructureEditorDialog(QDialog):
             self._text("Целевой лист", "Мақсатты парақ", "Target sheet"),
             self.page_orientation_combo,
         )
+        self.variant_language_combo = QComboBox()
+        self.variant_language_combo.setObjectName("form-editor-authored-language")
+        self.variant_language_combo.addItem(self._text(
+            "Не указан", "Көрсетілмеген", "Unspecified",
+        ), None)
+        for label, code in (("Русский", "ru"), ("Қазақша", "kk"), ("English", "en")):
+            self.variant_language_combo.addItem(label, code)
+        self.variant_language_combo.setCurrentIndex(max(
+            0, self.variant_language_combo.findData(self.editor.form.authored_language),
+        ))
+        self.variant_language_combo.setToolTip(self._text(
+            "Язык написанных названий, не автоматический перевод.",
+            "Жазылған атаулардың тілі, автоматты аударма емес.",
+            "Language of the authored names, not automatic translation.",
+        ))
+        form_properties.addRow(self._text("Язык формы", "Пішін тілі", "Form language"),
+                               self.variant_language_combo)
+        self.variant_family_combo = QComboBox()
+        self.variant_family_combo.setObjectName("form-editor-family")
+        self.variant_family_combo.addItem(self._text(
+            "Собственное семейство", "Жеке топ", "Own family",
+        ), self.editor.form.form_id)
+        families: dict[str, str] = {}
+        for member in self.repository.list_forms():
+            if not member.read_only and member.family_id != self.editor.form.form_id:
+                families.setdefault(member.family_id, member.name)
+        if self.editor.form.family_id != self.editor.form.form_id:
+            families.setdefault(self.editor.form.family_id, self.editor.form.name)
+        for family, label in sorted(families.items(), key=lambda item: item[1].casefold()):
+            self.variant_family_combo.addItem(label, family)
+        self.variant_family_combo.setCurrentIndex(max(
+            0, self.variant_family_combo.findData(self.editor.form.family_id),
+        ))
+        form_properties.addRow(self._text("Семейство формы", "Пішіндер тобы", "Form family"),
+                               self.variant_family_combo)
+        self.variant_language_combo.currentIndexChanged.connect(self._apply_variant_metadata)
+        self.variant_family_combo.currentIndexChanged.connect(self._apply_variant_metadata)
         root.addLayout(form_properties)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -753,6 +790,15 @@ class FormStructureEditorDialog(QDialog):
         self._set_width_advice_role(role)
         self.width_advice.setText(text)
 
+    def _apply_variant_metadata(self, _index: int = -1) -> None:
+        if self._updating_properties:
+            return
+        language = self.variant_language_combo.currentData()
+        family = self.variant_family_combo.currentData()
+        self.editor.form.authored_language = language if language in {"ru", "kk", "en"} else None
+        self.editor.form.family_id = family if isinstance(family, str) else self.editor.form.form_id
+        self._form_changed()
+
     def _apply_page_orientation(self, _index: int = -1) -> None:
         if self._updating_properties:
             return
@@ -829,6 +875,12 @@ class FormStructureEditorDialog(QDialog):
                 restored.preferred_page_orientation.value
             )
             self.page_orientation_combo.setCurrentIndex(max(0, index))
+            self.variant_language_combo.setCurrentIndex(max(
+                0, self.variant_language_combo.findData(restored.authored_language),
+            ))
+            self.variant_family_combo.setCurrentIndex(max(
+                0, self.variant_family_combo.findData(restored.family_id),
+            ))
         finally:
             self._updating_properties = False
         self.preview_controller.apply(restored)
@@ -1426,6 +1478,19 @@ class FormStructureEditorDialog(QDialog):
             QMessageBox.warning(self, self.windowTitle(), str(exc))
 
     def _save(self) -> None:
+        form = self.editor.form
+        if form.authored_language is not None and any(
+            other.form_id != form.form_id and other.family_id == form.family_id
+            and other.authored_language == form.authored_language
+            and other.preferred_page_orientation is form.preferred_page_orientation
+            for other in self.repository.list_forms()
+        ):
+            QMessageBox.warning(self, self.windowTitle(), self._text(
+                "В этом семействе уже есть форма выбранного языка и ориентации.",
+                "Бұл топта таңдалған тіл мен бағыттағы пішін бұрыннан бар.",
+                "This family already has a form for the selected language and orientation.",
+            ))
+            return
         if not form_fits_a4(
             self.editor.form,
             self.editor.form.preferred_page_orientation,

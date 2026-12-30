@@ -355,6 +355,7 @@ def factory_templates(language: str = "ru") -> dict[str, FormDocument]:
         "factory-masterlog-geological-geochemical": _masterlog_geological_geochemical(lang),
     }
     for form in templates.values():
+        form.authored_language = lang
         _apply_compact_geology_widths(form)
     return {key: deepcopy(value) for key, value in templates.items()}
 

@@ -122,6 +122,7 @@ def resolve_form_family_member(
     *,
     family_id: str,
     orientation: FormPageOrientation | str,
+    language: str | None = None,
 ) -> FormDocument | None:
     """Resolve exactly one explicit family member for the requested orientation.
 
@@ -143,11 +144,14 @@ def resolve_form_family_member(
             "orientation поддерживает только portrait и landscape"
         ) from exc
 
+    if language is not None and language not in {"ru", "kk", "en"}:
+        raise ValueError("Form authored language must be ru, kk, or en")
     matches = [
         form
         for form in forms
         if form.family_id == normalized_family_id
         and form.preferred_page_orientation is normalized_orientation
+        and (language is None or form.authored_language == language)
     ]
     if len(matches) > 1:
         raise ValueError(
