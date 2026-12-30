@@ -32,6 +32,7 @@ from geoworkbench.services.lba_standard import (
 from geoworkbench.services.fluid_phase_contract import fluid_hypothesis_phase_label
 from geoworkbench.services.localization import AppLanguage
 from geoworkbench.services.hydrocarbon_interpretation_report_locale import (
+    GAS_RATIO_RULE,
     localize_detector_metric,
     localize_method_calculation,
     localize_method_name,
@@ -205,11 +206,7 @@ _METHODS: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
         "Haworth wetness/balance/character",
         ("WH", "BH", "CH"),
         "Haworth, Sellens & Whittaker (1985), AAPG Bulletin 69(8), 1305–1310.",
-        (
-            "Wh=100×(C2+C3+ΣC4+ΣC5)/(C1+C2+C3+ΣC4+ΣC5); "
-            "Bh=(C1+C2)/(C3+ΣC4+ΣC5); Ch=(ΣC4+ΣC5)/C3. "
-            "The fluid label is a preliminary palette-based interpretation."
-        ),
+        GAS_RATIO_RULE,
     ),
     (
         "Pixler hydrocarbon ratios",

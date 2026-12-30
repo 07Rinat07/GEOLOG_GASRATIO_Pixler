@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from geoworkbench.printing.gas_ratio_reference import ratio_reference_color
-from geoworkbench.printing.interpretation_curve_strokes import curve_line_pen_style
+from geoworkbench.printing.interpretation_curve_strokes import curve_line_pen_style, relative_plot_rect
 from geoworkbench.printing.hydrocarbon_interpretation_curve_selection import chart_panel_render_options
 
 from geoworkbench.printing.gas_context_track import (
@@ -383,8 +383,9 @@ def _draw_panel(
         y = _depth_y(tick, page, rect)
         painter.setPen(QPen(QColor(palette.border), layout.thin_rule_pt))
         painter.drawLine(QLineF(rect.left(), y, rect.right(), y))
+    plot = relative_plot_rect(rect, margin=3.0)
     for index in range(5):
-        x = rect.left() + index / 4.0 * rect.width()
+        x = plot.left() + index / 4.0 * plot.width()
         painter.setPen(QPen(QColor(palette.border), layout.thin_rule_pt * 0.5))
         painter.drawLine(QLineF(x, rect.top(), x, rect.bottom()))
         painter.setFont(point_coordinate_font(typography.caption_pt, text="100", paint_device=painter.device()))
@@ -574,6 +575,7 @@ def _draw_curves(
     ranges: dict[str, tuple[float, float]],
     *,
     point_series: bool | None = None,
+    columns: tuple[QRectF, ...] | None = None,
 ) -> None:
     depth = np.asarray(dataset.depth, dtype=np.float64)
     indices = np.flatnonzero(
@@ -593,8 +595,9 @@ def _draw_curves(
 
     painter.save()
     painter.setClipRect(rect.adjusted(0.8, 0.8, -0.8, -0.8))
-    curve_rect = rect.adjusted(3.0, 0.0, -3.0, 0.0)
     for curve_index, curve in enumerate(curves):
+        lane = columns[curve_index] if columns else rect
+        curve_rect = relative_plot_rect(lane, margin=3.0)
         values = np.asarray(curve.values, dtype=np.float64)
         value_range = ranges.get(curve.metadata.curve_id)
         if values.shape != depth.shape or value_range is None:
@@ -919,10 +922,10 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             ),
             "depth": "Глубина",
             "no_data": "Нет измерений на этом интервале",
-            "total": "Общий и нормализованный газ",
+            "total": "Газосодержание",
             "opus": "Показатели ОПУС",
             "ratios": "Газовые отношения",
-            "drilling": "Буровой контекст и DEXP",
+            "drilling": "Параметры бурения",
             "note": "",
         },
         AppLanguage.KK: {
@@ -933,10 +936,10 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             ),
             "depth": "Тереңдік",
             "no_data": "Бұл аралықта өлшемдер жоқ",
-            "total": "Жалпы және нормаланған газ",
+            "total": "Газ мөлшері",
             "opus": "ОПУС көрсеткіштері",
             "ratios": "Газ қатынастары",
-            "drilling": "Бұрғылау контексті және DEXP",
+            "drilling": "Бұрғылау параметрлері",
             "note": "",
         },
         AppLanguage.EN: {
@@ -947,10 +950,10 @@ def _labels(language: AppLanguage) -> dict[str, str]:
             ),
             "depth": "Depth",
             "no_data": "No measurements in this interval",
-            "total": "Total and normalized gas",
+            "total": "Gas content",
             "opus": "OPUS indicators",
             "ratios": "Gas ratios",
-            "drilling": "Drilling context and DEXP",
+            "drilling": "Drilling parameters",
             "note": "",
         },
     }[language]

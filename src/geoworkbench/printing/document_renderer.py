@@ -534,10 +534,10 @@ def build_document_plan(
             index += 1
     for vertical in vertical_pages:
         for continuation in continuations:
-            pages.append(PrintDocumentPage(
-                vertical, continuation, index, total,
-                suppress_column_header=bool(separate_legend_rows),
-            ))
+            graph_page = PrintDocumentPage(vertical, continuation, index, total)
+            if separate_legend_rows:
+                graph_page = replace(graph_page, suppress_column_header=True)
+            pages.append(graph_page)
             index += 1
     if add_column_header_pages and separate_legend_rows:
         for rows in separate_legend_rows:

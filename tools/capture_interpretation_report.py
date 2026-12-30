@@ -401,9 +401,9 @@ def _verify_chart_pages(
         _require_text(
             text,
             (
-                "Общий и нормализованный газ",
+                "Газосодержание",
                 "Газовые отношения",
-                "Буровой контекст и DEXP",
+                "Параметры бурения",
             ),
             f"{label} chart page {chart_index + 1}",
         )

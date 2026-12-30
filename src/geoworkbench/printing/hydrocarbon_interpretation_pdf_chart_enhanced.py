@@ -5,6 +5,7 @@ from typing import TypedDict
 from geoworkbench.printing.hydrocarbon_interpretation_curve_selection import chart_panel_render_options
 
 from geoworkbench.printing.gas_ratio_reference import (
+    ratio_columns, paint_ratio_column_header,
     ratio_minor_ticks, ratio_lane_label, ratio_plot_tracks, ratio_reference_color,
 )
 
@@ -36,6 +37,7 @@ from geoworkbench.printing.hydrocarbon_fluid_markers import (
     marker_lanes,
 )
 from geoworkbench.printing.hydrocarbon_interpretation_curve_labels import (
+    column_label,
     report_curve_label_hints,
 )
 from geoworkbench.printing.geology_track_rendering import (
@@ -244,15 +246,9 @@ def render_chart_pages(
     )
     headings = []
     for (name, curves), rect in zip(panels, provisional.panel_rects, strict=True):
-        absolute_ratio_lanes = name == "ratios" and bool(
-            ratio_plot_tracks(curves, chart_panels.ratio_scale)
-        )
         headings.append((
-            base_chart._labels(language)[name] if absolute_ratio_lanes
-            else base_chart._relative_panel_heading(name, language),
-            rect.width(),
-            typography.caption_pt if absolute_ratio_lanes else typography.table_pt,
-            ratio_scale_header_height(canvas.painter.device()) if absolute_ratio_lanes else 20.0,
+            base_chart._labels(language)[name], rect.width(), typography.table_pt,
+            ratio_scale_header_height(canvas.painter.device()) + 17.0,
         ))
     headings.extend(
         (_geology_track_labels(language)[name], rect.width(), typography.caption_pt, 20.0)
@@ -766,6 +762,7 @@ def _draw_chart_page(
             candidates,
             language,
             header_height=geometry.track_header_height, ratio_scale=ratio_scale,
+            display_hints=display_hints,
         )
         base_chart._draw_legend(
             painter,
@@ -886,15 +883,35 @@ def _draw_depth_axis(
                 16.0,
             )
             alignment = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        if text_rect.top() < rect.top() or text_rect.bottom() > rect.bottom():
+            painter.fillRect(text_rect, QColor(palette.page))
         painter.setPen(QColor(palette.text))
         painter.drawText(
             text_rect,
             alignment,
             base_chart._depth_label(value, major_step),
         )
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.setPen(QPen(QColor(palette.border_strong), layout.strong_rule_pt))
-    painter.drawRect(rect)
+
+
+def _group_title(
+    painter: QPainter, rect: QRectF, name: str, language: AppLanguage, header_height: float,
+    *, relative: bool,
+) -> None:
+    typography = modern_oilfield_report_profile().typography
+    column_height = ratio_scale_header_height(painter.device())
+    top = rect.top() - column_height
+    paint_track_heading(
+        painter, QRectF(rect.left(), rect.top() - header_height + 1.0, rect.width(),
+                        max(10.0, header_height - column_height - 15.0)),
+        base_chart._labels(language)[name], typography.table_pt, point_coordinates=True,
+    )
+    subtitle = base_chart._relative_panel_heading(name, language).split("\n")[-1] if relative else {
+        AppLanguage.RU: "Шкалы значений",
+        AppLanguage.KK: "Мәндер шкаласы",
+        AppLanguage.EN: "Value scales",
+    }[language]
+    paint_track_heading(painter, QRectF(rect.left(), top - 14.0, rect.width(), 14.0),
+                        subtitle, typography.caption_pt, point_coordinates=True)
 
 
 def _draw_panel(
@@ -910,6 +927,7 @@ def _draw_panel(
     *,
     header_height: float = CHART_TRACK_HEADER_HEIGHT,
     ratio_scale: str = "auto",
+    display_hints: dict[str, str] | None = None,
 ) -> None:
     visual = modern_oilfield_report_profile()
     palette = visual.palette
@@ -942,33 +960,45 @@ def _draw_panel(
         painter.setPen(QPen(QColor(palette.border_strong), layout.thin_rule_pt))
         painter.drawLine(QLineF(rect.left(), y, rect.right(), y))
 
-    for index in range(5):
-        x = rect.left() + index / 4.0 * rect.width()
-        painter.setPen(QPen(QColor(palette.border), layout.thin_rule_pt))
-        painter.drawLine(QLineF(x, rect.top(), x, rect.bottom()))
-        painter.setPen(QPen(QColor(palette.text_secondary), layout.thin_rule_pt))
-        painter.drawLine(QLineF(x, rect.top(), x, rect.top() + 3.0))
-        painter.drawLine(QLineF(x, rect.bottom(), x, rect.bottom() - 3.0))
-        painter.setFont(point_coordinate_font(typography.caption_pt, text="100%", paint_device=painter.device()))
-        painter.setPen(QColor(palette.text_secondary))
-        label_left = (
-            rect.left() + 2.0 if index == 0 else rect.right() - 30.0 if index == 4 else x - 14.0
-        )
-        painter.drawText(
-            QRectF(label_left, rect.top() - 19.0, 28.0, 12.0),
-            Qt.AlignmentFlag.AlignCenter,
-            f"{index * 25}%",
-        )
-
     _draw_candidate_bands(painter, rect, page, candidates)
-    heading = base_chart._relative_panel_heading(panel_name, language)
-    paint_track_heading(
-        painter,
-        QRectF(rect.left(), rect.top() - header_height + 2.0,
-               rect.width(), header_height - 20.0),
-        heading, typography.table_pt,
-        point_coordinates=True,
-    )
+    _group_title(painter, rect, panel_name, language, header_height, relative=True)
+    columns = ratio_columns(painter, rect, len(curves), gap=8.0, paper=QColor(palette.page))
+    height = ratio_scale_header_height(painter.device())
+    row = (height - 8.0) / 5.0
+    for index, (curve, lane) in enumerate(zip(curves, columns, strict=True)):
+        color = QColor(base_chart._COLORS[index % len(base_chart._COLORS)])
+        paint_ratio_column_header(painter, lane, height, color)
+        paint_track_heading(
+            painter, QRectF(lane.left(), lane.top() - height + 2.0, lane.width(), 3.0 * row + 4.0),
+            column_label(curve, language, display_hints), typography.caption_pt, point_coordinates=True,
+        )
+        font = point_coordinate_font(typography.caption_pt, text="100%", paint_device=painter.device())
+        painter.setFont(font)
+        metrics = QFontMetricsF(font, painter.device())
+        plot = base_chart.relative_plot_rect(lane, margin=3.0)
+        for tick in range(5):
+            x = plot.left() + tick / 4 * plot.width()
+            painter.setPen(QPen(QColor(palette.border), layout.thin_rule_pt))
+            painter.drawLine(QLineF(x, lane.top(), x, lane.bottom()))
+            painter.setPen(QPen(QColor(palette.text_secondary), layout.thin_rule_pt))
+            painter.drawLine(QLineF(x, lane.bottom(), x, lane.bottom() - 3.0))
+        # Stagger intermediate labels on narrow tracks, keeping both endpoints visible.
+        stagger = lane.width() < 6 * (metrics.horizontalAdvance("100%") + 1.0)
+        occupied: list[QRectF] = []
+        for tick in (0, 4, 1, 3, 2):
+            label = f"{tick * 25}%"
+            width = metrics.horizontalAdvance(label) + 1.0
+            x = plot.left() + tick / 4 * plot.width()
+            left = max(lane.left(), min(x - width / 2, lane.right() - width))
+            box = QRectF(left, lane.top() - 2 * row - 2.0, width, row)
+            if (stagger and tick % 2) or any(box.intersects(old) for old in occupied):
+                box.translate(0, row)
+            if width <= lane.width() and not any(box.intersects(old) for old in occupied):
+                painter.drawText(box, Qt.AlignmentFlag.AlignCenter, label)
+                occupied.append(box)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(lane)
+        painter.drawRect(QRectF(lane.left(), lane.top() - height, lane.width(), height))
     if not any(curve.metadata.curve_id in ranges for curve in curves):
         label = base_chart._labels(language)["no_data"]
         paint_fitted_point_text(painter, rect, label, typography.body_pt, palette.text_muted,
@@ -981,12 +1011,8 @@ def _draw_panel(
             dataset,
             curves,
             ranges,
-            point_series=False,
+            point_series=False, columns=columns,
         )
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.setPen(QPen(QColor(palette.border_strong), layout.strong_rule_pt))
-    painter.drawRect(rect)
-
 
 
 def _draw_ratio_tracks(
@@ -1004,7 +1030,6 @@ def _draw_ratio_tracks(
     """Draw Wh, Bh and Ch on separate axes."""
     visual = modern_oilfield_report_profile()
     palette = visual.palette
-    typography = visual.typography
     layout = visual.layout
 
     tracks = ratio_plot_tracks(curves, ratio_scale)
@@ -1014,19 +1039,7 @@ def _draw_ratio_tracks(
     painter.fillRect(rect, QColor(palette.page))
     _draw_candidate_bands(painter, rect, page, candidates)
 
-    heading = base_chart._labels(language)["ratios"]
-    paint_track_heading(
-        painter,
-        QRectF(
-            rect.left(),
-            rect.top() - header_height + 1.0,
-            rect.width(),
-            max(10.0, header_height - ratio_scale_header_height(painter.device())),
-        ),
-        heading,
-        typography.caption_pt,
-        point_coordinates=True,
-    )
+    _group_title(painter, rect, "ratios", language, header_height, relative=False)
 
     depth = np.asarray(dataset.depth, dtype=np.float64)
     # Compute and sort the visible page rows once; the collector below then
@@ -1039,15 +1052,13 @@ def _draw_ratio_tracks(
     page_rows = page_rows[np.argsort(depth[page_rows], kind="stable")]
     page_depth = depth[page_rows]
     lane_count = max(group for _, _, group in tracks) + 1
-    lane_width = rect.width() / lane_count
+    columns = ratio_columns(
+        painter, rect, lane_count, gap=8.0, paper=QColor(visual.palette.page),
+    )
+    column_header = ratio_scale_header_height(painter.device())
     labelled_lanes: set[int] = set()
     for curve, scale, lane_index in tracks:
-        lane = QRectF(
-            rect.left() + lane_index * lane_width,
-            rect.top(),
-            lane_width,
-            rect.height(),
-        )
+        lane = columns[lane_index]
         for tick in minor_depth_ticks(page):
             y = base_chart._depth_y(tick, page, lane)
             painter.setPen(QPen(QColor(palette.border), layout.thin_rule_pt * 0.5))
@@ -1071,7 +1082,8 @@ def _draw_ratio_tracks(
             painter.setPen(QPen(QColor(palette.border), layout.thin_rule_pt * 0.5))
             painter.drawLine(QLineF(x, lane.top(), x, lane.bottom()))
 
-        mnemonic = ratio_lane_label(curve)
+        paint_ratio_column_header(painter, lane, column_header, ratio_reference_color(curve))
+        mnemonic = ratio_lane_label(curve, curves)
         if lane_index not in labelled_lanes:
             paint_ratio_scale_heading(painter, lane, mnemonic, scale_ticks)
             labelled_lanes.add(lane_index)
@@ -1116,12 +1128,10 @@ def _draw_ratio_tracks(
                 painter.restore()
 
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(QColor(palette.text_secondary), layout.thin_rule_pt))
+        painter.setPen(QPen(QColor(visual.palette.text_secondary), layout.thin_rule_pt))
         painter.drawRect(lane)
+        painter.drawRect(QRectF(lane.left(), lane.top() - column_header, lane.width(), column_header))
 
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.setPen(QPen(QColor(palette.border_strong), layout.strong_rule_pt))
-    painter.drawRect(rect)
     return True
 
 

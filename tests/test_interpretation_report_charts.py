@@ -1054,7 +1054,7 @@ def test_report_curve_legends_use_readable_parameter_names() -> None:
         11.0,
         AppLanguage.RU,
     )
-    assert legend.startswith("Скорость бур. [м/ч]")
+    assert legend.startswith("Скорость проходки [м/ч]")
     assert "S106" not in legend
 
 

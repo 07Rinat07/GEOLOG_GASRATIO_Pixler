@@ -18,9 +18,23 @@ _METHOD_KK = {
     "Jorden–Shirley / Rehm–McClendon d-exponent": "Jorden–Shirley / Rehm–McClendon d-көрсеткіші",
 }
 
+_PREVIOUS_GAS_RATIO_RULE = (
+    "Wh=100×(C2+C3+ΣC4+ΣC5)/(C1+C2+C3+ΣC4+ΣC5); "
+    "Bh=(C1+C2)/(C3+ΣC4+ΣC5); Ch=(ΣC4+ΣC5)/C3. "
+    "The fluid label is a preliminary palette-based interpretation."
+)
+GAS_RATIO_RULE = (
+    _PREVIOUS_GAS_RATIO_RULE
+    + " For complete isomer pairs, ΣC4 = iC4 + nC4 and ΣC5 = iC5 + nC5. "
+    "Do not add a reported total to its isomers."
+)
+
 _METHOD_CALCULATION_RU = {
-    "Wh=100×(C2+C3+ΣC4+ΣC5)/(C1+C2+C3+ΣC4+ΣC5); Bh=(C1+C2)/(C3+ΣC4+ΣC5); Ch=(ΣC4+ΣC5)/C3. The fluid label is a preliminary palette-based interpretation.":
-        "Wh = 100 × Σ(C2–C5) / Σ(C1–C5). Bh = (C1 + C2) / Σ(C3–C5). Ch = (ΣC4 + ΣC5) / C3. Оценка фазы предварительная.",
+    GAS_RATIO_RULE: (
+        "Wh = 100 × Σ(C2–C5) / Σ(C1–C5). Bh = (C1 + C2) / Σ(C3–C5). Ch = (ΣC4 + ΣC5) / C3. "
+        "Для каждой группы используют суммарный канал или сумму двух измеренных изомеров "
+        "(ΣC4 = iC4 + nC4, ΣC5 = iC5 + nC5). Оценка фазы предварительная."
+    ),
     "C1/C2, C1/C3, C1/ΣC4 and C1/ΣC5; profile shape is supporting evidence, not a standalone productivity proof.":
         "Сопоставляют C1/C2, C1/C3, C1/ΣC4 и C1/ΣC5. Форма профиля сама по себе не подтверждает продуктивность.",
     "Each component is normalized to explicit reference drilling conditions; source and calculated normalized curves remain separate.":
@@ -30,14 +44,12 @@ _METHOD_CALCULATION_RU = {
 }
 
 _METHOD_CALCULATION_KK = {
-    (
+    GAS_RATIO_RULE: (
         "Wh=100×(C2+C3+ΣC4+ΣC5)/(C1+C2+C3+ΣC4+ΣC5); "
         "Bh=(C1+C2)/(C3+ΣC4+ΣC5); Ch=(ΣC4+ΣC5)/C3. "
-        "The fluid label is a preliminary palette-based interpretation."
-    ): (
-        "Wh=100×(C2+C3+ΣC4+ΣC5)/(C1+C2+C3+ΣC4+ΣC5); "
-        "Bh=(C1+C2)/(C3+ΣC4+ΣC5); Ch=(ΣC4+ΣC5)/C3. "
-        "Флюид түрі палетка бойынша алдын ала бағаланады."
+        "Флюид түрі палетка бойынша алдын ала бағаланады. "
+        "Әр жұптың екі изомері де өлшенсе, ΣC4 = iC4 + nC4, ΣC5 = iC5 + nC5. "
+        "Топтың дайын қосындысына оның компоненттерін қайта қоспайды."
     ),
     (
         "C1/C2, C1/C3, C1/ΣC4 and C1/ΣC5; profile shape is supporting "
@@ -203,6 +215,9 @@ def localize_method_name(value: str, language: AppLanguage) -> str:
 
 
 def localize_method_calculation(value: str, language: AppLanguage) -> str:
+    # Older snapshots keep their original text. Update only the known built-in caption.
+    if value == _PREVIOUS_GAS_RATIO_RULE:
+        value = GAS_RATIO_RULE
     if language is AppLanguage.RU:
         return _METHOD_CALCULATION_RU.get(value, value)
     if language is AppLanguage.KK:
@@ -299,6 +314,7 @@ def localize_detector_metric(value: str, language: AppLanguage) -> str:
 
 
 __all__ = [
+    "GAS_RATIO_RULE",
     "localize_detector_metric",
     "localize_method_calculation",
     "localize_method_name",

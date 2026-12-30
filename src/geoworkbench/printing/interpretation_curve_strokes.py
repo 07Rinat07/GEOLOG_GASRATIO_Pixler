@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QRectF
 
 
 _CURVE_STROKES = (
@@ -21,4 +21,10 @@ def curve_line_pen_style(curve_index: int) -> Qt.PenStyle:
     return _CURVE_STROKES[curve_index % len(_CURVE_STROKES)]
 
 
-__all__ = ["curve_line_pen_style"]
+def relative_plot_rect(lane: QRectF, *, margin: float) -> QRectF:
+    """Keep full-width strokes visible without shifting curves relative to the grid."""
+    inset = min(margin, lane.width() / 4.0)
+    return lane.adjusted(inset, 0.0, -inset, 0.0)
+
+
+__all__ = ["curve_line_pen_style", "relative_plot_rect"]

@@ -104,6 +104,16 @@ def test_production_ratio_heading_is_readable_once_per_lane_and_above_traces(
             assert len(balance) == 1 and identifiers[0]['bbox'][2] < balance[0]['bbox'][0]
             assert len(identifiers) == 1
             assert identifiers[0]['size'] == pytest.approx(7.0, abs=0.08)
+            # Each header sits inside its own frame, aligned with the plot below it.
+            frames = [item["rect"] for item in page.get_drawings() if item["type"] == "s"]
+            headers = []
+            for title in ("Wh, %", "Bh", "Ch"):
+                label, = [fitz.Rect(span["bbox"]) for span in spans if span["text"] == title]
+                header = min((r for r in frames if r.contains(label)), key=lambda r: r.get_area())
+                assert any(abs(r.x0 - header.x0) < 0.1 and abs(r.x1 - header.x1) < 0.1
+                           and abs(r.y0 - header.y1) < 0.1 and r.height > 1 for r in frames)
+                headers.append(header)
+            assert all(right.x0 - left.x1 > 1 for left, right in zip(headers, headers[1:]))
             reference = ratio_reference_color(dataset.curves['WH']).getRgbF()[:3]
             traces = [draw for draw in page.get_drawings() if draw['color'] and
                       all(abs(a-b) < 0.002 for a,b in zip(draw['color'], reference, strict=True))]
