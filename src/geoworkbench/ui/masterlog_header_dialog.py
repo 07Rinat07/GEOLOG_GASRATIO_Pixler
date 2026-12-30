@@ -45,6 +45,7 @@ from geoworkbench.domain.text_presentation import (
     text_angle,
     text_position_fraction,
 )
+from geoworkbench.printing.header_catalog import header_layout_orientation
 from geoworkbench.printing.header_fields import (
     PASSPORT_HEADER_FIELDS,
     SUPPORTED_HEADER_FIELDS,
@@ -52,6 +53,7 @@ from geoworkbench.printing.header_fields import (
     header_field_label,
     resolve_header_field,
     resolve_header_asset_ref,
+    template_header_values,
 )
 from geoworkbench.printing.image_asset_rendering import image_asset_pixmap
 from geoworkbench.printing.image_assets import (
@@ -964,6 +966,7 @@ class HeaderDataDialog(QDialog):
         parent=None,
         *,
         language: AppLanguage = AppLanguage.RU,
+        source_template: MasterlogTemplate | None = None,
     ) -> None:
         super().__init__(parent)
         self.controller = controller
@@ -971,8 +974,11 @@ class HeaderDataDialog(QDialog):
         self.language = language
         self.setWindowTitle(_TEXT[language]["data_title"])
         self.inputs: dict[str, QLineEdit | QTextEdit] = {}
-        template = controller.session.project.masterlog_templates[template_id]
-        saved = controller.header_fields(template_id)
+        template = (
+            source_template if source_template is not None
+            else controller.session.project.masterlog_templates[template_id]
+        )
+        saved = template_header_values(template)
 
         form_widget = QWidget()
         form = QFormLayout(form_widget)
@@ -1004,6 +1010,12 @@ class HeaderDataDialog(QDialog):
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText({
+            AppLanguage.RU: "Сохранить", AppLanguage.KK: "Сақтау", AppLanguage.EN: "Save",
+        }[language])
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText({
+            AppLanguage.RU: "Отмена", AppLanguage.KK: "Бас тарту", AppLanguage.EN: "Cancel",
+        }[language])
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         footer = QHBoxLayout()
@@ -1022,6 +1034,16 @@ class HeaderDataDialog(QDialog):
     def _clear(self) -> None:
         for control in self.inputs.values():
             control.clear()
+
+    def accept(self) -> None:
+        if any(len(value) > 4000 for value in self.values().values()):
+            QMessageBox.warning(self, self.windowTitle(), {
+                AppLanguage.RU: "Значение каждого поля шапки должно содержать не более 4000 символов.",
+                AppLanguage.KK: "Тақырыптың әрбір өрісінде 4000 таңбадан артық болмауы керек.",
+                AppLanguage.EN: "Each header field must contain at most 4000 characters.",
+            }[self.language])
+            return
+        super().accept()
 
     def values(self) -> dict[str, str]:
         result: dict[str, str] = {}
@@ -1127,6 +1149,7 @@ class MasterlogHeaderDialog(QDialog):
         super().__init__(parent)
         self.controller, self.template_id = controller, template_id
         self.localizer = Localizer.create(language)
+        self.saved_catalog_id: str | None = None
         self._selected_element_id: str | None = None
         self._fit_on_refresh = True
         self.setWindowTitle(self.localizer.text("masterlog_header.title"))
@@ -1410,7 +1433,7 @@ class MasterlogHeaderDialog(QDialog):
         )
         header_width = max(page_width, element_right, 1.0)
         header_height = max(self.template.header_height_mm, element_bottom, 1.0)
-        orientation = str(self.template.properties.get("orientation", "portrait"))
+        orientation = header_layout_orientation(self.template)
         orientation_text = {
             AppLanguage.RU: {"portrait": "книжная", "landscape": "альбомная"},
             AppLanguage.KK: {"portrait": "кітаптық", "landscape": "альбомдық"},
@@ -1579,7 +1602,7 @@ class MasterlogHeaderDialog(QDialog):
             width, height = dimensions.get(self.template.page_format, (210.0, 297.0))
         if (
             self.template.page_format != "roll"
-            and self.template.properties.get("orientation", "portrait") == "landscape"
+            and header_layout_orientation(self.template) == "landscape"
         ):
             width, height = height, width
         return max(25.0, width), max(25.0, height)
@@ -2195,12 +2218,17 @@ class MasterlogHeaderDialog(QDialog):
                 AppLanguage.KK: "Жаңа тақырып атауы",
                 AppLanguage.EN: "New header name",
             }[self.localizer.language],
-            text=f"{self.template.name} — шапка",
+            text=self.template.name + {
+                AppLanguage.RU: " — шапка",
+                AppLanguage.KK: " — тақырып",
+                AppLanguage.EN: " — header",
+            }[self.localizer.language],
         )
         if not accepted:
             return
         try:
             template = self.controller.save_header_to_catalog(self.template_id, name)
+            self.saved_catalog_id = template.template_id
         except ValueError as exc:
             QMessageBox.warning(self, self.windowTitle(), str(exc))
             return

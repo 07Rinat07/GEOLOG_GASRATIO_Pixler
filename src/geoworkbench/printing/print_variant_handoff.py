@@ -13,7 +13,7 @@ from geoworkbench.domain.models import Dataset, MasterlogTemplate
 from geoworkbench.forms.apply import FormApplyEngine
 from geoworkbench.forms.models import FormDocument, FormPageOrientation
 from geoworkbench.printing.page_settings import PrintOrientation
-from geoworkbench.printing.print_job import PrintJobSettings
+from geoworkbench.printing.print_job import PrintJobSettings, PrintTrackOption
 from geoworkbench.services.localization import AppLanguage
 from geoworkbench.tablet.models import TrackDefinition
 from geoworkbench.tablet.tablet_view import TabletPrintVariantError, TabletView
@@ -65,6 +65,7 @@ class HeaderPrintSelection:
     header_id: str
     language: AppLanguage
     orientation: FormPageOrientation
+    linked_header_id: str | None = None
 
 
 def choose_header_variant(
@@ -86,7 +87,7 @@ def choose_header_variant(
         raise _error("header", language)
     raw_language = header.properties.get("preferred_language")
     if raw_language is not None and (
-        not isinstance(raw_language, str) or raw_language not in {"ru", "kk", "en", "both"}
+        not isinstance(raw_language, str) or raw_language not in {"ru", "kk", "en", "both", "all"}
     ):
         raise _error("header", language)
     effective_language = AppLanguage(raw_language) if raw_language in ("ru", "kk", "en") else language
@@ -105,12 +106,19 @@ def choose_header_variant(
     if family is not None and (not isinstance(family, str) or not family.strip()):
         raise _error("header", language)
     available = tuple(forms)
+    origin = header.properties.get("print_variant_header_origin")
+    # A user copy of an explicitly linked factory header may keep the
+    # original link, provided its family, language and orientation still
+    # match. This is stored provenance, not a guessed name or suffix.
+    linked_ids = {header_id}
+    if isinstance(origin, str) and family is not None and raw_language in ("ru", "kk", "en") and raw_orientation in ("portrait", "landscape"):
+        linked_ids.add(origin)
     matching = [
         form for form in available
         if (family is None or form.family_id == family)
         and form.authored_language == effective_language.value
         and form.preferred_page_orientation is effective_orientation
-        and form.print_header_for_orientation(effective_orientation.value) == header_id
+        and form.print_header_for_orientation(effective_orientation.value) in linked_ids
     ]
     active_matches = [form for form in matching if form.family_id == active_family_id]
     candidates = active_matches or matching
@@ -126,7 +134,33 @@ def choose_header_variant(
         for form in available
     ) != 1:
         raise _error("ambiguous", effective_language)
-    return HeaderPrintSelection(deepcopy(chosen), header_id, effective_language, effective_orientation)
+    return HeaderPrintSelection(
+        deepcopy(chosen), header_id, effective_language, effective_orientation,
+        chosen.print_header_for_orientation(effective_orientation.value),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class PrintVariantPresentation:
+    selection: HeaderPrintSelection
+    track_options: tuple[PrintTrackOption, ...]
+
+
+def describe_variant_print(
+    source: TabletView, *, dataset: Dataset, selection: HeaderPrintSelection,
+) -> PrintVariantPresentation:
+    """Expose the actual chosen form's composition without mutating the source."""
+    try:
+        layout = FormApplyEngine().build_layout(selection.form, dataset).layout
+    except (KeyError, TypeError, ValueError) as exc:
+        raise _error("axis", selection.language) from exc
+    if layout.vertical_index_id != source.vertical_index_id:
+        raise _error("axis", selection.language)
+    return PrintVariantPresentation(selection, tuple(
+        PrintTrackOption(track.track_id, track.title, grid_print=track.grid_print,
+                         grid_x=track.grid_x, grid_y=track.grid_y)
+        for track in layout.visible_tracks()
+    ))
 
 
 @dataclass(slots=True)
@@ -167,6 +201,7 @@ def _unique_track_mapping(
 
 def prepare_variant_print(
     source: TabletView, *, dataset: Dataset, selection: HeaderPrintSelection, job: PrintJobSettings,
+    selection_is_target: bool = False,
 ) -> PreparedVariantPrint:
     """Prepare the selected graph form without modifying the original tablet.
 
@@ -178,7 +213,8 @@ def prepare_variant_print(
         job.header_template_id != selection.header_id
         or selection.form.authored_language != selection.language.value
         or selection.form.preferred_page_orientation is not selection.orientation
-        or selection.form.print_header_for_orientation(selection.orientation.value) != selection.header_id
+        or selection.form.print_header_for_orientation(selection.orientation.value)
+        != (selection.linked_header_id or selection.header_id)
     ):
         raise _error("header", selection.language)
     try:
@@ -192,11 +228,15 @@ def prepare_variant_print(
         tuple(layout.visible_tracks()),
     )
     try:
+        control_map = (
+            {track.track_id: track.track_id for track in layout.visible_tracks()}
+            if selection_is_target else mapping
+        )
         tracks = (
-            tuple(mapping[track] for track in job.included_track_ids)
+            tuple(control_map[track] for track in job.included_track_ids)
             if job.included_track_ids is not None else None
         )
-        grids = tuple((mapping[track], enabled) for track, enabled in job.grid_print_overrides)
+        grids = tuple((control_map[track], enabled) for track, enabled in job.grid_print_overrides)
     except KeyError as exc:
         raise _error("tracks", selection.language) from exc
     try:

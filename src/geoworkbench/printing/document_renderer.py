@@ -224,6 +224,24 @@ def build_document_plan(
     *,
     context: PrintDocumentContext | None = None,
 ) -> PrintDocumentPlan:
+    # A linked variant is an explicit print contract; callers outside the
+    # print center must not produce a mixed-language or mismatched sheet.
+    if context is not None and context.header_template is not None:
+        props = context.header_template.properties
+        selected_language = props.get("preferred_language")
+        selected_orientation = props.get("preferred_orientation")
+        if props.get("form_family_id") and (
+            (selected_language in ("ru", "kk", "en")
+             and (job.output_language or context.language).value != selected_language)
+            or (selected_orientation in ("portrait", "landscape")
+                and job.page.orientation.value != selected_orientation)
+        ):
+            language = job.output_language or context.language
+            raise ValueError({
+                AppLanguage.RU: "Язык или ориентация печати не соответствует связанной шапке.",
+                AppLanguage.KK: "Баспа тілі немесе бағыты байланысқан тақырыпқа сәйкес келмейді.",
+                AppLanguage.EN: "Print language or orientation does not match the linked header.",
+            }[language])
     source_width, source_height = printable_content_dimensions(widget, job)
     target_content_height: int | None = None
     tablet_page_aspect_ratio: float | None = None

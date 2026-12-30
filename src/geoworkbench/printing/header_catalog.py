@@ -26,6 +26,8 @@ class HeaderCatalogItem:
     header_height_mm: float
     element_count: int
     preferred_orientation: str
+    preferred_language: str | None = None
+    form_family_id: str | None = None
 
 
 def factory_header_catalog_id(
@@ -94,9 +96,29 @@ def is_user_header_template(template: MasterlogTemplate) -> bool:
     return template.properties.get("catalog_kind") == HEADER_CATALOG_KIND
 
 
+def header_preferred_orientation(template: MasterlogTemplate) -> str:
+    # Legacy full Masterlog/SKF templates may only store their authored page
+    # orientation. Explicit universal headers remain universal.
+    preferred = str(template.properties.get("preferred_orientation", "")).strip().casefold()
+    if preferred in {"portrait", "landscape", "both"}:
+        return preferred
+    authored = str(template.properties.get("orientation", "")).strip().casefold()
+    return authored if authored in {"portrait", "landscape"} else "both"
+
+
+def header_layout_orientation(template: MasterlogTemplate) -> str:
+    preferred = header_preferred_orientation(template)
+    if preferred in {"portrait", "landscape"}:
+        return preferred
+    authored = str(template.properties.get("orientation", "portrait")).strip().casefold()
+    return authored if authored in {"portrait", "landscape"} else "portrait"
+
+
 def catalog_items(
     templates: dict[str, MasterlogTemplate],
     language: AppLanguage = AppLanguage.RU,
+    *,
+    include_language_variants: bool = False,
 ) -> tuple[HeaderCatalogItem, ...]:
     factory = tuple(
         HeaderCatalogItem(
@@ -120,14 +142,40 @@ def catalog_items(
             factory=False,
             header_height_mm=template.header_height_mm,
             element_count=len(template.header_elements),
-            preferred_orientation=str(template.properties.get("preferred_orientation", "both")),
+            preferred_orientation=header_preferred_orientation(template),
+            preferred_language=(
+                str(template.properties["preferred_language"])
+                if isinstance(template.properties.get("preferred_language"), str) else None
+            ),
+            form_family_id=(
+                str(template.properties["form_family_id"])
+                if isinstance(template.properties.get("form_family_id"), str) else None
+            ),
         )
         for template in sorted(
             (item for item in templates.values() if is_user_header_template(item)),
             key=lambda item: item.name.casefold(),
         )
     )
-    return factory + user
+    if not include_language_variants:
+        return factory + user
+    # Lazy import avoids a dependency cycle: the form registry references the
+    # same factory header presets. Each family variant gets its own catalog ID.
+    from geoworkbench.forms.print_variants import factory_print_variants
+
+    variants = []
+    for variant in factory_print_variants():
+        preset = factory_header_preset(variant.header_catalog_id)
+        variants.append(HeaderCatalogItem(
+            catalog_id=variant.header_catalog_id,
+            name=f"{variant.form.name} · {variant.language.value.upper()}",
+            description=preset.description(language),
+            read_only=True, factory=True, header_height_mm=preset.height_mm,
+            element_count=len(preset.elements),
+            preferred_orientation=variant.orientation.value,
+            preferred_language=variant.language.value, form_family_id=variant.family_id,
+        ))
+    return tuple(variants) + factory + user
 
 
 def resolve_catalog_header(

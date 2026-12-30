@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from geoworkbench.domain.models import MasterlogTemplate
+from geoworkbench.printing.header_catalog import header_layout_orientation
 from geoworkbench.printing.masterlog_renderer import (
     masterlog_header_size_mm,
     paint_masterlog_header,
@@ -52,7 +53,7 @@ def _page_size_mm(template: MasterlogTemplate) -> tuple[float, float]:
         height = max(297.0, template.header_height_mm + 180.0)
     else:
         width, height = dimensions.get(template.page_format, (210.0, 297.0))
-    if template.page_format != "roll" and template.properties.get("orientation") == "landscape":
+    if template.page_format != "roll" and header_layout_orientation(template) == "landscape":
         width, height = height, width
     return max(25.0, width), max(25.0, height)
 
@@ -79,6 +80,9 @@ def render_header_preview_pixmap(
 ) -> QPixmap:
     """Render a WYSIWYG preview using the same painter as PDF/printing."""
 
+    preferred_language = template.properties.get("preferred_language")
+    if preferred_language in ("ru", "kk", "en"):
+        language = AppLanguage(preferred_language)
     safe_width = max(320, int(target_size.width()))
     safe_height = max(180, int(target_size.height()))
     image = QImage(safe_width, safe_height, QImage.Format.Format_ARGB32_Premultiplied)

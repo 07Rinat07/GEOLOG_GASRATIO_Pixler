@@ -468,6 +468,13 @@ is being migrated into synchronized RU/KK/EN user guides.
 
 ## Masterlog forms and symbols
 
+In the form manager, select all language variants or RU/KK/EN: five factory
+families offer 30 separate portrait/landscape combinations. Selecting a linked
+print header in Print Center selects the matching family, language and
+orientation without changing the working tablet. Create independent header and
+form copies, assign their family and authored language, and link the header in
+the form editor. User-authored captions are not automatically translated.
+
 The project format stores named forms with editable headers and column sets. The image manager now
 provides built-in vector symbols, safe PNG/SVG import, thumbnails, renaming, and protected removal.
 The depth-symbol editor selects a form column, point depth or interval, dimensions, and label with

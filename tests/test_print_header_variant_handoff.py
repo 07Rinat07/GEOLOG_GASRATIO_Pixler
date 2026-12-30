@@ -221,3 +221,343 @@ def test_variant_copy_maps_explicit_track_controls_and_annotations_or_refuses(qa
             prepared.close()
         view.close()
         qapp.processEvents()
+
+
+@pytest.mark.parametrize("chosen", factory_print_variants(),
+                         ids=lambda v: f"{v.family_id}-{v.language.value}-{v.orientation.value}")
+def test_print_center_selects_linked_family_and_executes_real_pdf(
+    qapp, tmp_path, chosen,
+):
+    from types import SimpleNamespace
+    from geoworkbench.forms.apply import FormApplyEngine
+    from geoworkbench.forms.models import FormAxisKind
+    from geoworkbench.forms.repository import FormRepository
+    from geoworkbench.printing.document_export import export_document_pdf
+    from geoworkbench.printing.document_renderer import PrintDocumentContext
+    from geoworkbench.printing.page_settings import PrintPageSettings, PrintOrientation
+    from geoworkbench.printing.print_job import PrintExportPreferences, PrintOutputFormat, PrintTrackOption
+    from geoworkbench.services.report_definition import ReportIntervalContext
+    from geoworkbench.tablet.tablet_view import TabletView
+    from geoworkbench.ui.main_window import MainWindow
+    from geoworkbench.ui.print_center_dialog import PrintCenterDialog
+    from test_interpretation_report import _session
+
+    variants = factory_print_variants()
+    language, orientation = chosen.language, chosen.orientation
+    source_variant = next(v for v in variants if (
+        v.family_id == chosen.family_id if chosen.form.axis_kind is FormAxisKind.TIME
+        else "masterlog" in v.family_id
+    ) and v.language is AppLanguage.EN and v.orientation is FormPageOrientation.PORTRAIT)
+    session = _session()
+    dataset = session.current_dataset
+    assert dataset is not None
+    import numpy as np
+    if chosen.form.axis_kind is FormAxisKind.TIME:
+        from geoworkbench.domain.models import Dataset, DatasetKind, DepthDomain
+        from geoworkbench.project.session import ProjectSession
+
+        dataset = Dataset("daily-linked", "Synthetic time log", DatasetKind.GTI,
+                          DepthDomain.TIME, np.linspace(0., 20., 21))
+        dataset.active_index.unit = "s"
+        session = ProjectSession()
+        session.add_dataset(dataset, "Synthetic time well")
+    for col in chosen.form.columns:
+        for track in col.tracks:
+            for binding in track.bindings:
+                mnemonic = binding.source_mnemonic or binding.canonical_parameter_id
+                if dataset.curve_by_mnemonic(mnemonic) is None:
+                    dataset.upsert_curve(mnemonic, np.linspace(1., 2., len(dataset.depth)), unit=binding.unit)
+    view = TabletView(language=AppLanguage.EN)
+    view.resize(1000, 760)
+    view.set_layout_and_dataset(FormApplyEngine().build_layout(source_variant.form, dataset).layout, dataset)
+    view.show()
+    qapp.processEvents()
+    original = deepcopy(view.layout_model)
+    original_range = view.visible_depth_range
+    session.tablet_layouts[dataset.dataset_id] = view.layout_model
+    harness = SimpleNamespace(session=session, language=AppLanguage.EN,
+                              form_repository=FormRepository(tmp_path/"forms"))
+    for method in (
+        "_linked_print_presentation", "_execute_linked_print_job", "_print_report_curve_ids",
+        "_print_report_channel_mnemonics", "_print_header_choices", "_print_header_orientation_by_id",
+    ):
+        setattr(harness, method, getattr(MainWindow, method).__get__(harness))
+    harness._t = lambda key, **kwargs: key
+    reports = []
+
+    def execute(widget, job, source_name, *, report_form, report_context):
+        assert widget is not view
+        assert report_form.form_id == chosen.form.form_id
+        assert job.header_template_id == chosen.header_catalog_id
+        assert job.output_language is language
+        assert job.page.orientation.value == orientation.value
+        assert [t.definition.track_id for t in widget.printable_tracks()] == [
+            t.track_id for t in FormApplyEngine().build_layout(chosen.form, dataset).layout.visible_tracks()
+        ]
+        mnemonics = tuple(dict.fromkeys(
+            m for track in widget.layout_model.visible_tracks() for m in track.curve_mnemonics
+        ))
+        assert harness._print_report_channel_mnemonics(widget, dataset, job) == mnemonics
+        selected_header = resolve_catalog_header({}, job.header_template_id)
+        report = export_document_pdf(widget, job.target, job, context=PrintDocumentContext(
+            source_name, language=job.output_language, header_template=selected_header, session=session,
+        ), overwrite=True)
+        reports.append(report)
+
+    harness._execute_print_job = execute
+    dialog = PrintCenterDialog(
+        language=AppLanguage.EN,
+        initial_preferences=PrintExportPreferences(output_format=PrintOutputFormat.PDF,
+                                                   output_language=AppLanguage.EN),
+        initial_page=PrintPageSettings(orientation=PrintOrientation.PORTRAIT),
+        header_choices=harness._print_header_choices(),
+        header_orientation_by_id=harness._print_header_orientation_by_id(),
+        initial_header_template_id=source_variant.header_catalog_id,
+        paired_header_template_ids=source_variant.form.print_header_template_ids,
+        supports_pagination=True, current_vertical_range=original_range,
+        full_vertical_range=view.printable_vertical_range(),
+        track_print_options=tuple(PrintTrackOption(item.definition.track_id, item.definition.title)
+                                  for item in view.printable_tracks()),
+        linked_variant_callback=lambda header_id, lang, orient: harness._linked_print_presentation(
+            view, source_variant.form, source_variant.form.form_id, header_id, lang, orient,
+        ),
+    )
+    try:
+        dialog.header_combo.setCurrentIndex(dialog.header_combo.findData(chosen.header_catalog_id))
+        assert dialog.linked_variant is not None
+        assert dialog.linked_variant.selection.form.form_id == chosen.form.form_id
+        assert dialog.header_combo.currentData() == chosen.header_catalog_id
+        assert dialog.report_output_language.currentData() == language
+        assert not dialog.report_output_language.isEnabled()
+        assert dialog.linked_variant.selection.form.name in dialog.linked_form_label.text()
+        dialog.path_input.setText(str(tmp_path/"linked.pdf"))
+        job = dialog.job_settings()
+        assert job.included_track_ids == tuple(option.track_id for option in dialog.linked_variant.track_options)
+        harness._execute_linked_print_job(view, job, "Original", report_form=source_variant.form,
+                                         report_context=ReportIntervalContext(current_range=original_range,
+                                                                              full_range=view.printable_vertical_range()),
+                                         linked=dialog.linked_variant)
+        assert len(reports) == 1
+        with fitz.open(job.target) as pdf:
+            assert all((p.rect.width > p.rect.height) == (orientation is FormPageOrientation.LANDSCAPE)
+                       for p in pdf)
+        assert view.layout_model == original and view.visible_depth_range == original_range
+        assert session.current_tablet_layout == original
+    finally:
+        dialog.close()
+        view.close()
+        qapp.processEvents()
+
+
+def test_user_header_and_form_link_can_be_created_edited_saved_and_reopened(qapp, tmp_path):
+    from geoworkbench.forms.models import FormAxisKind, FormDocument
+    from geoworkbench.forms.repository import FormRepository
+    from geoworkbench.project.masterlog_template_controller import MasterlogTemplateController
+    from geoworkbench.project.session import ProjectSession
+    from geoworkbench.printing.header_catalog import catalog_items
+    from geoworkbench.ui.form_structure_editor_dialog import FormStructureEditorDialog
+    from geoworkbench.ui.header_catalog_dialog import HeaderCatalogDialog
+    from geoworkbench.project.controller import ProjectController
+
+    session = ProjectSession()
+    controller = MasterlogTemplateController(session)
+    repository = FormRepository(tmp_path/"forms")
+    form = FormDocument.create("Customer composite", FormAxisKind.DEPTH, authored_language="kk",
+                               preferred_page_orientation=FormPageOrientation.LANDSCAPE)
+    repository.save(form)
+    custom = controller.create_header_template("Customer header", preferred_orientation="landscape")
+    unrelated = controller.create_header_template("Another family", preferred_orientation="landscape")
+    controller.set_header_variant_metadata(unrelated.template_id, language="kk", family_id="different-family")
+    catalog = HeaderCatalogDialog(controller, language=AppLanguage.KK,
+                                  family_choices=((form.family_id, form.name),))
+    try:
+        catalog.refresh(custom.template_id)
+        catalog.header_language_combo.setCurrentIndex(catalog.header_language_combo.findData("kk"))
+        catalog.header_family_combo.setCurrentIndex(catalog.header_family_combo.findData(form.family_id))
+        assert custom.properties["preferred_language"] == "kk"
+        assert custom.properties["form_family_id"] == form.family_id
+    finally:
+        catalog.close()
+    editor = FormStructureEditorDialog(form, repository, language="kk",
+                                       header_choices=catalog_items(session.project.masterlog_templates,
+                                                                    AppLanguage.KK, include_language_variants=True))
+    try:
+        assert editor.linked_header_combo.findData(unrelated.template_id) == -1
+        editor.linked_header_combo.setCurrentIndex(editor.linked_header_combo.findData(custom.template_id))
+        editor._save()
+        saved = repository.load(form.form_id)
+        assert saved.print_header_for_orientation("landscape") == custom.template_id
+        assert saved.authored_language == "kk"
+    finally:
+        editor.close()
+    path = tmp_path/"linked-header.geologpkg"
+    ProjectController(session=session).save_project(path)
+    reopened = ProjectController().open_project(path)
+    header = resolve_catalog_header(reopened.project.masterlog_templates, custom.template_id)
+    chosen = choose_header_variant(repository.list_forms(), header=header, header_id=custom.template_id,
+                                   active_family_id=form.family_id, language=AppLanguage.RU,
+                                   orientation=FormPageOrientation.PORTRAIT)
+    assert chosen.form.form_id == form.form_id
+    assert chosen.language is AppLanguage.KK
+    assert chosen.orientation is FormPageOrientation.LANDSCAPE
+
+
+def test_form_library_can_show_all_distinct_language_variants(qapp, tmp_path):
+    from geoworkbench.forms.repository import FormRepository
+    from geoworkbench.ui.form_manager_dialog import FormManagerDialog
+
+    dialog = FormManagerDialog(FormRepository(tmp_path/"forms"), language="en")
+    try:
+        assert len(dialog._factory_forms()) == 10  # legacy/current interface catalog stays compatible
+        dialog.factory_language_combo.setCurrentIndex(dialog.factory_language_combo.findData("all"))
+        forms = dialog._factory_forms()
+        assert len(forms) == 30
+        assert len({f.form_id for f in forms}) == 30
+        dialog.factory_language_combo.setCurrentIndex(dialog.factory_language_combo.findData("kk"))
+        forms = dialog._factory_forms()
+        assert len(forms) == 10
+        assert {f.authored_language for f in forms} == {"kk"}
+    finally:
+        dialog.close()
+
+
+@pytest.mark.parametrize("language", list(AppLanguage))
+def test_saved_factory_header_copy_retains_explicit_variant_until_metadata_changes(language):
+    from geoworkbench.project.masterlog_template_controller import MasterlogTemplateController
+    from geoworkbench.project.session import ProjectSession
+
+    variants = factory_print_variants()
+    chosen = next(v for v in variants if "composite" in v.family_id and v.language is language)
+    controller = MasterlogTemplateController(ProjectSession())
+    copied = controller.copy_header_catalog_item(chosen.header_catalog_id, "User header")
+    assert copied.properties["print_variant_header_origin"] == chosen.header_catalog_id
+    assert copied.properties["form_family_id"] == chosen.family_id
+    selection = choose_header_variant([v.form for v in variants], header=copied,
+                                      header_id=copied.template_id, active_family_id=None,
+                                      language=AppLanguage.EN, orientation=FormPageOrientation.PORTRAIT)
+    assert selection.form.form_id == chosen.form.form_id
+    assert selection.header_id == copied.template_id
+    assert selection.linked_header_id == chosen.header_catalog_id
+    # Explicit metadata changes cannot retain a stale automatic factory link.
+    controller.set_header_variant_metadata(copied.template_id, language=language.value,
+                                          family_id="different-user-family")
+    assert "print_variant_header_origin" not in copied.properties
+    with pytest.raises(PrintVariantError):
+        choose_header_variant([v.form for v in variants], header=copied,
+                              header_id=copied.template_id, active_family_id=None,
+                              language=language, orientation=chosen.orientation)
+
+
+def test_linked_header_renderer_rejects_mixed_language_and_orientation(qapp):
+    from PySide6.QtWidgets import QLabel
+    from geoworkbench.printing.document_renderer import PrintDocumentContext, build_document_plan
+    from geoworkbench.printing.page_settings import PrintPageSettings, PrintOrientation
+    from geoworkbench.printing.print_job import PrintJobSettings, PrintOutputFormat
+
+    chosen = next(v for v in factory_print_variants() if v.language is AppLanguage.KK
+                  and v.orientation is FormPageOrientation.LANDSCAPE)
+    source = QLabel("Synthetic")
+    source.resize(800, 600)
+    header = resolve_catalog_header({}, chosen.header_catalog_id)
+    context = PrintDocumentContext("Test", language=AppLanguage.KK, header_template=header)
+    correct = PrintJobSettings(output_format=PrintOutputFormat.PRINTER, output_language=AppLanguage.KK,
+                               page=PrintPageSettings(orientation=PrintOrientation.LANDSCAPE))
+    try:
+        assert build_document_plan(source, correct, context=context).page_count == 1
+        with pytest.raises(ValueError, match="сәйкес келмейді"):
+            build_document_plan(source, replace(correct, page=PrintPageSettings(
+                orientation=PrintOrientation.PORTRAIT)), context=context)
+        with pytest.raises(ValueError, match="does not match"):
+            build_document_plan(source, replace(correct, output_language=AppLanguage.EN), context=context)
+    finally:
+        source.close()
+
+def test_curve_only_print_catalog_does_not_offer_linked_tablet_headers(qapp):
+    from types import SimpleNamespace
+    from geoworkbench.project.masterlog_template_controller import MasterlogTemplateController
+    from geoworkbench.project.session import ProjectSession
+    from geoworkbench.ui.header_catalog_dialog import HeaderCatalogDialog
+    from geoworkbench.ui.main_window import MainWindow
+
+    session = ProjectSession()
+    controller = MasterlogTemplateController(session)
+    chosen = factory_print_variants()[0]
+    copied = controller.copy_header_catalog_item(chosen.header_catalog_id, "Linked copy")
+    ordinary = controller.create_header_template("Ordinary header")
+    harness = SimpleNamespace(session=session, language=AppLanguage.EN, _t=lambda key: key)
+    choices = dict(MainWindow._print_header_choices(harness, include_linked=False))
+    assert chosen.header_catalog_id not in choices
+    assert copied.template_id not in choices
+    assert ordinary.template_id in choices
+    dialog = HeaderCatalogDialog(controller, language=AppLanguage.EN, selection_mode=True,
+                                  include_linked=False)
+    try:
+        ids = {item.catalog_id for item in dialog._available_items()}
+        assert chosen.header_catalog_id not in ids
+        assert copied.template_id not in ids
+        assert ordinary.template_id in ids
+    finally:
+        dialog.close()
+
+
+def test_full_print_center_saves_selected_variant_preferences_and_releases_dialog(qapp, tmp_path, monkeypatch):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication, QDialog
+    from shiboken6 import delete, isValid
+    from geoworkbench.forms.apply import FormApplyEngine
+    from geoworkbench.forms.repository import FormRepository
+    from geoworkbench.printing.print_job import PrintExportPreferences, PrintOutputFormat
+    from geoworkbench.ui.main_window import MainWindow
+    from geoworkbench.ui.print_center_dialog import PrintCenterDialog
+    from test_main_window import bind_session, make_session
+
+    variants = factory_print_variants()
+    source = next(v for v in variants if "masterlog" in v.family_id
+                  and v.language is AppLanguage.EN and v.orientation is FormPageOrientation.PORTRAIT)
+    target = next(v for v in variants if "composite" in v.family_id
+                  and v.language is AppLanguage.KK and v.orientation is FormPageOrientation.LANDSCAPE)
+    session, _ = make_session()
+    dataset = session.current_dataset
+    assert dataset is not None
+    window = MainWindow()
+    dialogs = []
+    saved = []
+    previews = []
+    executed = []
+    profile_type = type(window.user_profile_settings)
+
+    def run(dialog):
+        dialogs.append(dialog)
+        dialog.header_combo.setCurrentIndex(dialog.header_combo.findData(target.header_catalog_id))
+        assert dialog.linked_variant is not None
+        dialog.path_input.setText(str(tmp_path/"linked-output.pdf"))
+        assert dialog.preview_callback is not None
+        dialog.preview_callback(dialog.job_settings())
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(PrintCenterDialog, "exec", run)
+    monkeypatch.setattr(MainWindow, "_preview_linked_print_job",
+                        lambda self, widget, job, name, **kwargs: previews.append(kwargs["linked"].selection.form.form_id))
+    monkeypatch.setattr(MainWindow, "_execute_linked_print_job",
+                        lambda self, widget, job, name, **kwargs: executed.append(kwargs["linked"].selection.form.form_id))
+    monkeypatch.setattr(profile_type, "print_export_preferences_for_form",
+                        lambda self, form_id: PrintExportPreferences(output_format=PrintOutputFormat.PDF))
+    monkeypatch.setattr(profile_type, "save_print_export_preferences_for_form",
+                        lambda self, form_id, prefs: saved.append((form_id, prefs.output_language)))
+    monkeypatch.setattr(profile_type, "save_print_page_settings", lambda *args: None)
+    try:
+        bind_session(window, session)
+        window.form_repository = FormRepository(tmp_path/"forms")
+        window.tablet_view.set_layout_and_dataset(FormApplyEngine().build_layout(source.form, dataset).layout, dataset)
+        before = deepcopy(window.tablet_view.layout_model)
+        window.open_print_center(widget=window.tablet_view, report_form=source.form)
+        assert saved == [(target.form.form_id, AppLanguage.KK)]
+        assert previews == executed == [target.form.form_id]
+        assert window.tablet_view.layout_model == before
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        assert len(dialogs) == 1 and not isValid(dialogs[0])
+    finally:
+        session.dirty = False
+        window.close()
+        if isValid(window):
+            delete(window)

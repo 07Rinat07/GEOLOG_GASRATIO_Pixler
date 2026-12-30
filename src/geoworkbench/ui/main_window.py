@@ -196,12 +196,20 @@ from geoworkbench.printing.print_job import (
     PrintOutputFormat,
     PrintTrackOption,
 )
-from geoworkbench.printing.header_catalog import catalog_items, resolve_catalog_header
+from geoworkbench.printing.header_catalog import (
+    catalog_items, header_preferred_orientation, is_user_header_template, resolve_catalog_header,
+)
 from geoworkbench.ui.header_preview_widget import render_header_preview_pixmap
 from geoworkbench.ui.print_job_status_dialog import PrintJobStatusDialog
 from geoworkbench.ui.stable_print_preview_dialog import StablePrintPreviewDialog
 from geoworkbench.ui.file_workspace_widget import FileWorkspaceWidget
 from geoworkbench.printing.pagination import PrintRangeMode
+from geoworkbench.printing.page_settings import PrintOrientation
+from geoworkbench.forms.print_variants import factory_print_variants
+from geoworkbench.forms.models import FormPageOrientation
+from geoworkbench.printing.print_variant_handoff import (
+    PrintVariantPresentation, choose_header_variant, describe_variant_print, prepare_variant_print,
+)
 from geoworkbench.printing.form_width_advisor import FormWidthLevel, audit_form_width
 from geoworkbench.storage.project_codec import ProjectFormatError
 from geoworkbench.storage.project_file_safety import (
@@ -4879,18 +4887,21 @@ class MainWindow(QMainWindow):
             else self.print_export_preferences
         )
 
+        dialog_ref: ref[PrintCenterDialog] | None = None
+
+        def current_linked_variant() -> PrintVariantPresentation | None:
+            current_dialog = dialog_ref() if dialog_ref is not None else None
+            return current_dialog.linked_variant if current_dialog is not None else None
+
         dialog = PrintCenterDialog(
             self,
             initial_page=self.print_page_settings,
             initial_preferences=initial_preferences,
             language=self.language,
             source_name=resolved_name,
-            preview_callback=lambda job: self._preview_print_job(
-                current,
-                job,
-                resolved_name,
-                report_context=report_context,
-                report_form=report_form,
+            preview_callback=lambda job: self._preview_linked_print_job(
+                current, job, resolved_name, report_context=report_context,
+                report_form=report_form, linked=current_linked_variant(),
             ),
             supports_pagination=paged_tablet is not None,
             current_vertical_range=current_range,
@@ -4899,7 +4910,7 @@ class MainWindow(QMainWindow):
             vertical_unit=(
                 paged_tablet.printable_vertical_unit if paged_tablet is not None else ""
             ),
-            header_choices=self._print_header_choices(),
+            header_choices=self._print_header_choices(include_linked=paged_tablet is not None),
             initial_header_template_id=(
                 report_form.print_header_for_orientation(self.print_page_settings.orientation.value)
                 if report_form is not None and hasattr(report_form, "print_header_for_orientation")
@@ -4911,14 +4922,27 @@ class MainWindow(QMainWindow):
                 else {}
             ),
             header_orientation_by_id=self._print_header_orientation_by_id(),
-            manage_headers_callback=self._manage_print_headers,
+            manage_headers_callback=lambda: self._manage_print_headers(include_linked=paged_tablet is not None),
             header_preview_callback=self._print_header_preview_pixmap,
-            edit_header_callback=self._open_print_header_from_center,
+            edit_header_callback=lambda catalog_id: self._open_print_header_from_center(
+                catalog_id, include_linked=paged_tablet is not None,
+            ),
+            edit_header_data_callback=self._edit_print_header_data_from_center,
+            edit_well_passport_callback=(self.show_well_passport if self.session.current_well is not None else None),
+            header_catalog_state_callback=lambda: (
+                self._print_header_choices(include_linked=paged_tablet is not None),
+                self._print_header_orientation_by_id(),
+            ),
             printer_choices=self._print_jobs.available_printers(),
             refresh_printers_callback=self._print_jobs.available_printers,
-            validate_printer_callback=lambda job: self._validate_print_center_printer(
-                current, job
+            validate_printer_callback=lambda job: self._validate_linked_print_printer(
+                current, job, current_linked_variant(),
             ),
+            linked_variant_callback=(
+                lambda header_id, language, orientation: self._linked_print_presentation(
+                    paged_tablet, report_form, form_id, header_id, language, orientation,
+                )
+            ) if paged_tablet is not None else None,
             track_print_options=(
                 tuple(
                     PrintTrackOption(
@@ -4966,35 +4990,144 @@ class MainWindow(QMainWindow):
                 ) if paged_tablet is not None else None
             ),
         )
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        job = dialog.job_settings()
-        if dialog.value_flag_options:
-            self.depth_annotation_controller.set_value_print_selection(
-                tuple(ident for ident, _ in dialog.value_flag_options),
-                dialog.selected_value_annotation_ids(),
+        dialog_ref = ref(dialog)
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            job = dialog.job_settings()
+            if dialog.value_flag_options:
+                self.depth_annotation_controller.set_value_print_selection(
+                    tuple(ident for ident, _ in dialog.value_flag_options),
+                    dialog.selected_value_annotation_ids(),
+                )
+                self._refresh_annotation_layer()
+            self.print_page_settings = job.page
+            accepted_preferences = dialog.preferences()
+            self.user_profile_settings.save_print_page_settings(job.page)
+            selected_form_id = (
+                dialog.linked_variant.selection.form.form_id
+                if dialog.linked_variant is not None else form_id
             )
-            self._refresh_annotation_layer()
-        self.print_page_settings = job.page
-        accepted_preferences = dialog.preferences()
-        self.user_profile_settings.save_print_page_settings(job.page)
-        if form_id:
-            self.user_profile_settings.save_print_export_preferences_for_form(
-                form_id,
-                accepted_preferences,
+            if selected_form_id:
+                self.user_profile_settings.save_print_export_preferences_for_form(
+                    selected_form_id,
+                    accepted_preferences,
+                )
+            else:
+                self.print_export_preferences = accepted_preferences
+                self.user_profile_settings.save_print_export_preferences(
+                    self.print_export_preferences
+                )
+            self._execute_linked_print_job(
+                current, job, resolved_name, report_form=report_form,
+                report_context=report_context, linked=dialog.linked_variant,
             )
-        else:
-            self.print_export_preferences = accepted_preferences
-            self.user_profile_settings.save_print_export_preferences(
-                self.print_export_preferences
-            )
-        self._execute_print_job(
-            current,
-            job,
-            resolved_name,
-            report_form=report_form,
-            report_context=report_context,
+        finally:
+            dialog.deleteLater()
+
+    def _linked_print_presentation(
+        self, widget: TabletView, report_form, form_id: str | None,
+        header_id: str, language: AppLanguage, orientation: PrintOrientation,
+    ) -> PrintVariantPresentation | None:
+        dataset = self.session.current_dataset
+        if dataset is None:
+            return None
+        header = resolve_catalog_header(self.session.project.masterlog_templates, header_id)
+        variants = factory_print_variants()
+        user_forms = self.form_repository.list_forms()
+        forms = [variant.form for variant in variants] + user_forms
+        explicit = (
+            header.properties.get("form_family_id") is not None
+            or header.properties.get("preferred_language") in ("ru", "kk", "en")
+            or any(form.authored_language is not None
+                   and form.print_header_for_orientation(orientation.value) == header_id
+                   for form in user_forms)
         )
+        if not explicit:
+            # Keep the existing universal/legacy header workflow. Only an
+            # explicit variant activates automatic form replacement.
+            return None
+        active_family = getattr(report_form, "family_id", None)
+        if active_family is None and form_id:
+            active = next((form for form in forms if form.form_id == form_id), None)
+            if active is None:
+                active = next((form for form in complete_form_catalog(
+                    self.form_repository, dataset, self.language.value,
+                ) if form.form_id == form_id), None)
+            active_family = active.family_id if active is not None else None
+        chosen = choose_header_variant(
+            forms, header=header, header_id=header_id, active_family_id=active_family,
+            language=language, orientation=FormPageOrientation(orientation.value),
+        )
+        return describe_variant_print(widget, dataset=dataset, selection=chosen)
+
+    def _preview_linked_print_job(
+        self, widget, job: PrintJobSettings, source_name: str, *,
+        report_context: ReportIntervalContext, report_form=None,
+        linked: PrintVariantPresentation | None = None,
+    ) -> None:
+        if linked is None:
+            self._preview_print_job(widget, job, source_name, report_context=report_context,
+                                    report_form=report_form)
+            return
+        dataset = self.session.current_dataset
+        if not isinstance(widget, TabletView) or dataset is None:
+            raise ValueError(self._t("visual_export.select_view"))
+        prepared = prepare_variant_print(
+            widget, dataset=dataset, selection=linked.selection, job=job, selection_is_target=True,
+        )
+        try:
+            self._preview_print_job(
+                prepared.widget, prepared.job, prepared.form.name,
+                report_context=report_context, report_form=prepared.form,
+            )
+        finally:
+            prepared.close()
+
+    def _validate_linked_print_printer(
+        self, widget, job: PrintJobSettings, linked: PrintVariantPresentation | None,
+    ) -> None:
+        if linked is None:
+            self._validate_print_center_printer(widget, job)
+            return
+        dataset = self.session.current_dataset
+        if not isinstance(widget, TabletView) or dataset is None:
+            raise ValueError(self._t("visual_export.select_view"))
+        prepared = prepare_variant_print(
+            widget, dataset=dataset, selection=linked.selection, job=job, selection_is_target=True,
+        )
+        try:
+            self._validate_print_center_printer(prepared.widget, prepared.job)
+        finally:
+            prepared.close()
+
+    def _execute_linked_print_job(
+        self, widget, job: PrintJobSettings, source_name: str, *,
+        report_context: ReportIntervalContext, report_form=None,
+        linked: PrintVariantPresentation | None = None,
+    ) -> None:
+        if linked is None:
+            self._execute_print_job(widget, job, source_name, report_context=report_context,
+                                    report_form=report_form)
+            return
+        dataset = self.session.current_dataset
+        if not isinstance(widget, TabletView) or dataset is None:
+            QMessageBox.warning(self, self._t("print_center.title"), self._t("visual_export.select_view"))
+            return
+        try:
+            prepared = prepare_variant_print(
+                widget, dataset=dataset, selection=linked.selection, job=job, selection_is_target=True,
+            )
+        except (KeyError, RuntimeError, ValueError) as exc:
+            QMessageBox.warning(self, self._t("print_center.title"), str(exc))
+            return
+        try:
+            self._execute_print_job(
+                prepared.widget, prepared.job, prepared.form.name,
+                report_context=report_context, report_form=prepared.form,
+            )
+        finally:
+            prepared.close()
 
     def _validate_print_center_printer(
         self,
@@ -5236,7 +5369,7 @@ class MainWindow(QMainWindow):
             form_document_snapshot(report_form)
             if report_form is not None
             else tablet_layout_form_snapshot(
-                self.session.current_tablet_layout if isinstance(widget, TabletView) else None,
+                widget.layout_model if isinstance(widget, TabletView) else None,
                 dataset_id=dataset.dataset_id,
                 name=source_name,
             )
@@ -5297,7 +5430,7 @@ class MainWindow(QMainWindow):
         job: PrintJobSettings,
     ) -> tuple[str, ...]:
         if isinstance(widget, TabletView):
-            layout = self.session.current_tablet_layout
+            layout = widget.layout_model
             included = (
                 None
                 if job.included_track_ids is None
@@ -5325,7 +5458,7 @@ class MainWindow(QMainWindow):
         job: PrintJobSettings,
     ) -> tuple[str, ...]:
         if isinstance(widget, TabletView):
-            layout = self.session.current_tablet_layout
+            layout = widget.layout_model
             included = (
                 None
                 if job.included_track_ids is None
@@ -5734,11 +5867,17 @@ class MainWindow(QMainWindow):
         if WellPassportDialog(self.session, self, language=self.language).exec() == QDialog.DialogCode.Accepted:
             self._update_title()
 
+    def _user_header_family_choices(self) -> tuple[tuple[str, str], ...]:
+        families: dict[str, str] = {}
+        for form in self.form_repository.list_forms():
+            families.setdefault(form.family_id, form.name)
+        return tuple(families.items())
+
     def show_header_catalog(self) -> None:
         HeaderCatalogDialog(
             self.masterlog_template_controller,
             self,
-            language=self.language,
+            language=self.language, family_choices=self._user_header_family_choices(),
         ).exec()
         self._update_title()
 
@@ -5750,10 +5889,13 @@ class MainWindow(QMainWindow):
         ).exec()
         self._update_title()
 
-    def _print_header_choices(self) -> tuple[tuple[str, str], ...]:
+    def _print_header_choices(self, *, include_linked: bool = True) -> tuple[tuple[str, str], ...]:
         choices: list[tuple[str, str]] = []
         known: set[str] = set()
-        for item in catalog_items(self.session.project.masterlog_templates, self.language):
+        for item in catalog_items(self.session.project.masterlog_templates, self.language, include_language_variants=True):
+            if not include_linked and item.form_family_id:
+                known.add(item.catalog_id)
+                continue
             label = item.name
             orientation_label = {
                 "portrait": self._t("print.portrait"),
@@ -5762,16 +5904,26 @@ class MainWindow(QMainWindow):
             if orientation_label:
                 label += f" · {orientation_label}"
             if item.factory:
-                label += " — заводская"
+                label += {
+                    AppLanguage.RU: " — заводская",
+                    AppLanguage.KK: " — зауыттық",
+                    AppLanguage.EN: " — factory",
+                }[self.language]
             choices.append((item.catalog_id, label))
             known.add(item.catalog_id)
         for template in sorted(
             self.session.project.masterlog_templates.values(),
             key=lambda value: value.name.casefold(),
         ):
-            if template.template_id in known or not template.header_elements:
+            if (template.template_id in known or not template.header_elements
+                    or (not include_linked and template.properties.get("form_family_id"))):
                 continue
-            choices.append((template.template_id, f"{template.name} — из Masterlog"))
+            suffix = {
+                AppLanguage.RU: " — из Masterlog",
+                AppLanguage.KK: " — Masterlog үлгісінен",
+                AppLanguage.EN: " — from Masterlog",
+            }[self.language]
+            choices.append((template.template_id, template.name + suffix))
         return tuple(choices)
 
     def _print_header_orientation_by_id(self) -> dict[str, str]:
@@ -5779,36 +5931,109 @@ class MainWindow(QMainWindow):
 
         result = {
             item.catalog_id: item.preferred_orientation
-            for item in catalog_items(self.session.project.masterlog_templates, self.language)
+            for item in catalog_items(self.session.project.masterlog_templates, self.language, include_language_variants=True)
         }
         for template in self.session.project.masterlog_templates.values():
             if template.header_elements:
                 result.setdefault(
                     template.template_id,
-                    str(template.properties.get("preferred_orientation", "both")),
+                    header_preferred_orientation(template),
                 )
         return result
 
-    def _manage_print_headers(self) -> tuple[tuple[str, str], ...]:
+    def _manage_print_headers(self, *, include_linked: bool = True) -> tuple[tuple[str, str], ...]:
         self.show_header_catalog()
-        return self._print_header_choices()
+        return self._print_header_choices(include_linked=include_linked)
 
     def _print_header_preview_pixmap(self, catalog_id: str) -> QPixmap | None:
         try:
             template = resolve_catalog_header(self.session.project.masterlog_templates, catalog_id)
         except KeyError:
             return None
+        raw_language = template.properties.get("preferred_language")
+        preview_language = AppLanguage(raw_language) if raw_language in ("ru", "kk", "en") else self.language
         return render_header_preview_pixmap(
-            template, self.session, QSize(1200, 320), language=self.language, mode="header"
+            template, self.session, QSize(1200, 320), language=preview_language, mode="header"
         )
 
-    def _open_print_header_from_center(self, catalog_id: str) -> None:
+    def _open_print_header_from_center(self, catalog_id: str, *, include_linked: bool = True) -> str | None:
         dialog = HeaderCatalogDialog(
-            self.masterlog_template_controller, self, language=self.language
+            self.masterlog_template_controller, self, language=self.language,
+            selection_mode=True, family_choices=self._user_header_family_choices(),
+            include_linked=include_linked,
         )
         dialog.refresh(catalog_id)
-        dialog.exec()
+        accepted = dialog.exec() == QDialog.DialogCode.Accepted
         self._update_title()
+        return dialog.selected_catalog_id if accepted else None
+
+    def _edit_print_header_data_from_center(self, catalog_id: str) -> str | None:
+        from geoworkbench.printing.header_fields import PASSPORT_HEADER_FIELDS, template_header_values
+        from geoworkbench.ui.masterlog_header_dialog import HeaderDataDialog
+
+        controller = self.masterlog_template_controller
+        templates = self.session.project.masterlog_templates
+        source = resolve_catalog_header(templates, catalog_id)
+        dialog = HeaderDataDialog(
+            controller, catalog_id, self, language=self.language, source_template=source,
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        values = dialog.values()
+        well = self.session.current_well
+        if well is not None and well.passport is not None:
+            values = {
+                **{key: value for key, value in template_header_values(source).items()
+                   if key in PASSPORT_HEADER_FIELDS},
+                **values,
+            }
+        if catalog_id in templates and is_user_header_template(source):
+            controller.update_header_fields(catalog_id, values)
+            result_id = catalog_id
+        else:
+            # A factory or complete Masterlog must not be overwritten from
+            # the print center. Ask for an independent reusable copy.
+            language = self.language
+            title = {
+                AppLanguage.RU: "Сохранить шапку для печати",
+                AppLanguage.KK: "Баспа тақырыбын сақтау",
+                AppLanguage.EN: "Save print header",
+            }[language]
+            label = {
+                AppLanguage.RU: "Название самостоятельной шапки",
+                AppLanguage.KK: "Жеке тақырыптың атауы",
+                AppLanguage.EN: "Independent header name",
+            }[language]
+            suffix = {
+                AppLanguage.RU: " — шапка",
+                AppLanguage.KK: " — тақырып",
+                AppLanguage.EN: " — header",
+            }[language]
+            display_name = next(
+                (item.name for item in catalog_items(templates, language, include_language_variants=True)
+                 if item.catalog_id == catalog_id),
+                source.name,
+            )
+            name, accepted = QInputDialog.getText(self, title, label, text=display_name + suffix)
+            if not accepted:
+                return None
+            clean_name = name.strip()
+            if not clean_name or len(clean_name) > 200:
+                raise ValueError({
+                    AppLanguage.RU: "Название шапки должно содержать от 1 до 200 символов.",
+                    AppLanguage.KK: "Тақырып атауында 1–200 таңба болуы керек.",
+                    AppLanguage.EN: "A header name must contain 1–200 characters.",
+                }[language])
+            if any(item.name.casefold() == clean_name.casefold() for item in templates.values()):
+                raise ValueError({
+                    AppLanguage.RU: "Шапка с таким названием уже существует.",
+                    AppLanguage.KK: "Осындай атауы бар тақырып бұрыннан бар.",
+                    AppLanguage.EN: "A header with that name already exists.",
+                }[language])
+            saved = controller.copy_header_catalog_item(catalog_id, clean_name, header_fields=values)
+            result_id = saved.template_id
+        self._update_title()
+        return result_id
 
     def _resolve_print_header(self, job: PrintJobSettings):
         catalog_id = job.header_template_id
@@ -6651,6 +6876,9 @@ class MainWindow(QMainWindow):
             initial_form_id=self.user_profile_settings.selected_form_id(),
             skf_import_callback=self._import_skf_form_and_header,
             geosight_import_callback=self._import_legacy_geosight_forms,
+            header_choices=catalog_items(
+                self.session.project.masterlog_templates, self.language, include_language_variants=True,
+            ),
         )
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
         if not accepted or dialog.selected_form is None:
