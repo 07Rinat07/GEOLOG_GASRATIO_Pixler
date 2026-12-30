@@ -834,3 +834,60 @@ def test_fit_oversized_auto_uses_clamped_visible_span(qapp, tmp_path):
     finally:
         tablet.close()
         qapp.processEvents()
+
+
+@pytest.mark.parametrize("span", (.05, .5, 2.))
+def test_fit_oversized_auto_rejects_unreadably_short_selected_graph(qapp, tmp_path, span):
+    from geoworkbench.printing.document_export import DocumentExportError
+
+    tablet, _ = _oversized_tablet()
+    tablet.show()
+    qapp.processEvents()
+    before = tablet.visible_depth_range
+    target = tmp_path / "short-fit.pdf"
+    target.write_bytes(b"existing export")
+    job = _auto_fit_full_job(target)
+    job = replace(job, pagination=replace(
+        job.pagination, range_mode=PrintRangeMode.CUSTOM,
+        custom_start=1005., custom_end=1005.+span,
+    ))
+    context = PrintDocumentContext("Masterlog")
+    try:
+        with pytest.raises(ValueError, match="too short at the current zoom"):
+            build_document_plan(tablet, job, context=context)
+        with pytest.raises((ValueError, DocumentExportError), match="too short at the current zoom"):
+            export_document_pdf(tablet, target, job, context=context, overwrite=True)
+        assert target.read_bytes() == b"existing export"
+        assert tablet.visible_depth_range == before
+        # Manual depth capacity explicitly requested by the operator still works.
+        manual = replace(job, pagination=replace(
+            job.pagination, units_per_page=span, auto_units_per_page=False,
+        ))
+        result = export_document_pdf(tablet, target, manual, context=context, overwrite=True)
+        with fitz.open(target) as pdf:
+            assert pdf.page_count == result.page_count
+            graph = next(p for p in build_document_plan(tablet, manual).pages if p.has_vertical_range)
+            images = pdf[graph.index-1].get_image_info()
+            assert len(images) == 3
+            assert min(fitz.Rect(x["bbox"]).height for x in images) > 400.
+        assert tablet.visible_depth_range == before
+        # Zooming into the requested range must also work. The automatic
+        # page-count safeguard belongs to this CUSTOM interval, not the well.
+        tablet.set_visible_depth(1005., 1005.+span)
+        qapp.processEvents()
+        zoomed = tablet.visible_depth_range
+        zoom_plan = build_document_plan(tablet, job, context=context)
+        height = float(tablet.printable_tracks()[0].plot.getViewBox().height())
+        expected = span * (zoom_plan.target_content_height_px-zoom_plan.tablet_header_height_px) / height
+        assert zoom_plan.resolved_units_per_page == pytest.approx(expected)
+        zoom_result = export_document_pdf(tablet, target, job, context=context, overwrite=True)
+        assert zoom_result.page_count == zoom_plan.page_count
+        with fitz.open(target) as pdf:
+            graph = next(p for p in zoom_plan.pages if p.has_vertical_range)
+            images = pdf[graph.index-1].get_image_info()
+            assert len(images) == 3
+            assert min(fitz.Rect(x["bbox"]).height for x in images) > 400.
+        assert tablet.visible_depth_range == zoomed
+    finally:
+        tablet.close()
+        qapp.processEvents()
