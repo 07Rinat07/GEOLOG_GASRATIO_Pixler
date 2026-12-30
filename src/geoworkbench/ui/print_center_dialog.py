@@ -84,6 +84,8 @@ class PrintCenterDialog(QDialog):
         header_preview_callback: HeaderPreviewCallback | None = None,
         edit_header_callback: HeaderEditCallback | None = None,
         header_catalog_state_callback: HeaderCatalogStateCallback | None = None,
+        edit_header_data_callback: HeaderEditCallback | None = None,
+        edit_well_passport_callback: Callable[[], None] | None = None,
         printer_choices: tuple[tuple[str, bool], ...] | None = None,
         refresh_printers_callback: PrinterCatalogCallback | None = None,
         validate_printer_callback: PrinterValidationCallback | None = None,
@@ -115,6 +117,8 @@ class PrintCenterDialog(QDialog):
         self.header_preview_callback = header_preview_callback
         self.edit_header_callback = edit_header_callback
         self.header_catalog_state_callback = header_catalog_state_callback
+        self.edit_header_data_callback = edit_header_data_callback
+        self.edit_well_passport_callback = edit_well_passport_callback
         self.refresh_printers_callback = refresh_printers_callback
         self.validate_printer_callback = validate_printer_callback
         self.track_print_options = tuple(track_print_options)
@@ -260,6 +264,36 @@ class PrintCenterDialog(QDialog):
         header_actions.addWidget(self.edit_header_button)
         header_actions.addWidget(self.header_preview_toggle)
         header_layout.addLayout(header_actions)
+        data_actions = QHBoxLayout()
+        self.header_data_button = QPushButton({
+            AppLanguage.RU: "Данные шапки...",
+            AppLanguage.KK: "Тақырып деректері...",
+            AppLanguage.EN: "Header data...",
+        }[language])
+        self.header_data_button.setObjectName("print-center-header-data")
+        self.header_data_button.clicked.connect(self._open_header_data_editor)
+        self.header_data_button.setEnabled(False)
+        self.well_passport_button = QPushButton({
+            AppLanguage.RU: "Паспорт скважины...",
+            AppLanguage.KK: "Ұңғыма паспорты...",
+            AppLanguage.EN: "Well passport...",
+        }[language])
+        self.well_passport_button.setObjectName("print-center-well-passport")
+        self.well_passport_button.setToolTip({
+            AppLanguage.RU: "Общие данные скважины, используются всеми шапками",
+            AppLanguage.KK: "Барлық тақырыптарда қолданылатын ұңғыманың ортақ деректері",
+            AppLanguage.EN: "Shared well data used by all headers",
+        }[language])
+        self.well_passport_button.clicked.connect(self._open_well_passport)
+        self.well_passport_button.setEnabled(edit_well_passport_callback is not None)
+        if edit_header_data_callback is None:
+            self.header_data_button.hide()
+        if edit_well_passport_callback is None:
+            self.well_passport_button.hide()
+        data_actions.addStretch(1)
+        data_actions.addWidget(self.header_data_button)
+        data_actions.addWidget(self.well_passport_button)
+        header_layout.addLayout(data_actions)
 
         self.header_preview = QLabel()
         self.header_preview.setObjectName("print-center-header-preview")
@@ -1174,6 +1208,9 @@ class PrintCenterDialog(QDialog):
         self.edit_header_button.setEnabled(
             has_header and self.edit_header_callback is not None
         )
+        self.header_data_button.setEnabled(
+            has_header and self.edit_header_data_callback is not None
+        )
         preview_callback = self.header_preview_callback
         preview_available = catalog_id is not None and preview_callback is not None
         self.header_preview_toggle.setEnabled(preview_available)
@@ -1243,11 +1280,26 @@ class PrintCenterDialog(QDialog):
         self.header_preview.setMaximumHeight(maximum)
 
     def _open_header_editor(self) -> None:
-        raw = self.header_combo.currentData()
-        if not isinstance(raw, str) or not raw.strip() or self.edit_header_callback is None:
+        self._edit_selected_header(self.edit_header_callback)
+
+    def _open_header_data_editor(self) -> None:
+        self._edit_selected_header(self.edit_header_data_callback)
+
+    def _open_well_passport(self) -> None:
+        if self.edit_well_passport_callback is None:
             return
         try:
-            selected = self.edit_header_callback(raw)
+            self.edit_well_passport_callback()
+            self._refresh_header_preview()
+        except (KeyError, RuntimeError, ValueError) as exc:
+            QMessageBox.warning(self, self.windowTitle(), str(exc))
+
+    def _edit_selected_header(self, callback: HeaderEditCallback | None) -> None:
+        raw = self.header_combo.currentData()
+        if not isinstance(raw, str) or not raw.strip() or callback is None:
+            return
+        try:
+            selected = callback(raw)
             if selected is not None:
                 self._header_selection_explicit = True
             self._reload_header_catalog(selected or raw)

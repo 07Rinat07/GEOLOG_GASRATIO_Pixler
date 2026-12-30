@@ -206,3 +206,99 @@ def test_saved_copy_from_editor_is_selected_for_next_print(qapp, monkeypatch):
             assert catalog.selected_catalog_id == selected
         finally:
             catalog.close()
+
+
+def test_copy_with_print_values_is_atomic_and_leaves_original_unchanged():
+    import pytest
+
+    controller = _controller()
+    source = controller.create_header_template("Source", preferred_orientation="landscape")
+    controller.update_header_fields(source.template_id, {"header.notes": "Original note"})
+    before = set(controller.session.project.masterlog_templates)
+    factory = "factory-header:a4_technology_landscape"
+    with pytest.raises(ValueError):
+        controller.copy_header_catalog_item(factory, "Invalid", header_fields={"header.notes": "x"*4001})
+    assert set(controller.session.project.masterlog_templates) == before
+    copied = controller.copy_header_catalog_item(
+        source.template_id, "Print-specific", header_fields={"header.notes": "Edited note"},
+    )
+    assert copied.properties["header_fields"] == {"header.notes": "Edited note"}
+    assert source.properties["header_fields"] == {"header.notes": "Original note"}
+    assert copied.properties["preferred_orientation"] == "landscape"
+
+
+def test_print_data_factory_cancel_then_save_is_independent_and_reusable(qapp, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QWidget, QDialog, QInputDialog, QDialogButtonBox
+    from geoworkbench.project.controller import ProjectController
+    from geoworkbench.ui.main_window import MainWindow
+    from geoworkbench.ui.masterlog_header_dialog import HeaderDataDialog
+
+    for language in AppLanguage:
+        controller = _controller()
+        parent = QWidget()
+        # QDialogs require a real QWidget parent; the harness uses separate
+        # method binding for project state, passing the parent to the dialog.
+        parent.session = controller.session
+        parent.masterlog_template_controller = controller
+        parent.language = language
+        parent._update_title = lambda: None
+        edit = MainWindow._edit_print_header_data_from_center.__get__(parent)
+        factory = "factory-header:a4_technology_landscape"
+        original = resolve_catalog_header(controller.session.project.masterlog_templates, factory)
+        before_ids = set(controller.session.project.masterlog_templates)
+        monkeypatch.setattr(HeaderDataDialog, "exec", lambda self: QDialog.DialogCode.Rejected)
+        assert edit(factory) is None
+        assert set(controller.session.project.masterlog_templates) == before_ids
+
+        def fill(dialog):
+            assert "header.notes" in dialog.inputs
+            dialog.inputs["header.notes"].setPlainText("Print-specific notes")
+            box = dialog.findChild(QDialogButtonBox)
+            assert box.button(QDialogButtonBox.StandardButton.Ok).text() == {
+                AppLanguage.RU: "Сохранить", AppLanguage.KK: "Сақтау", AppLanguage.EN: "Save",
+            }[language]
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(HeaderDataDialog, "exec", fill)
+        monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("Canceled", False))
+        assert edit(factory) is None
+        assert set(controller.session.project.masterlog_templates) == before_ids
+        monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("Print-specific header", True))
+        selected = edit(factory)
+        assert selected is not None
+        saved = controller.session.project.masterlog_templates[selected]
+        assert saved.properties["header_fields"]["header.notes"] == "Print-specific notes"
+        assert saved.properties["preferred_orientation"] == "landscape"
+        assert saved.header_elements == original.header_elements
+        assert resolve_catalog_header(controller.session.project.masterlog_templates, factory) == original
+        path = tmp_path / f"header-data-{language.value}.geologpkg"
+        ProjectController(session=controller.session).save_project(path)
+        reopened = ProjectController().open_project(path)
+        assert reopened.project.masterlog_templates[selected].properties["header_fields"]["header.notes"] == "Print-specific notes"
+        parent.close()
+
+
+def test_direct_header_data_validation_messages_are_localized(qapp, monkeypatch):
+    from PySide6.QtWidgets import QDialog, QMessageBox
+    from geoworkbench.ui.masterlog_header_dialog import HeaderDataDialog
+
+    for language in AppLanguage:
+        controller = _controller()
+        header = controller.create_header_template("Source")
+        dialog = HeaderDataDialog(controller, header.template_id, language=language)
+        errors = []
+        monkeypatch.setattr(QMessageBox, "warning", lambda _p, _t, text: errors.append(text))
+        try:
+            dialog.inputs["header.notes"].setPlainText("x"*4001)
+            dialog.accept()
+            assert dialog.result() != QDialog.DialogCode.Accepted
+            assert errors and {
+                AppLanguage.RU: "4000 символов", AppLanguage.KK: "4000 таңбадан",
+                AppLanguage.EN: "4000 characters",
+            }[language] in errors[0]
+            dialog.inputs["header.notes"].setPlainText("Readable note")
+            dialog.accept()
+            assert dialog.result() == QDialog.DialogCode.Accepted
+            assert controller.header_fields(header.template_id).get("header.notes", "") == ""
+        finally:
+            dialog.close()

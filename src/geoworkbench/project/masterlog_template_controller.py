@@ -201,7 +201,7 @@ class MasterlogTemplateController:
         return target
 
     def copy_header_catalog_item(
-        self, catalog_id: str, name: str
+        self, catalog_id: str, name: str, *, header_fields: dict[str, str] | None = None,
     ) -> MasterlogTemplate:
         source = resolve_catalog_header(
             self.session.project.masterlog_templates, catalog_id
@@ -212,6 +212,10 @@ class MasterlogTemplateController:
         properties.pop("factory_preset_id", None)
         properties["preferred_orientation"] = header_preferred_orientation(source)
         properties["orientation"] = header_layout_orientation(source)
+        if header_fields is not None:
+            # Validate before inserting a copy into the project; cancel or
+            # invalid input cannot leave an incomplete saved header.
+            properties["header_fields"] = self._normalize_header_fields(header_fields)
         template = MasterlogTemplate(
             template_id=new_id(),
             name=normalized,
@@ -261,6 +265,14 @@ class MasterlogTemplateController:
         values: dict[str, str],
     ) -> dict[str, str]:
         template = self._require(template_id)
+        normalized = self._normalize_header_fields(values)
+        if template.properties.get("header_fields") != normalized:
+            template.properties["header_fields"] = normalized
+            self._touch(template)
+        return dict(normalized)
+
+    @staticmethod
+    def _normalize_header_fields(values: dict[str, str]) -> dict[str, str]:
         if not isinstance(values, dict):
             raise ValueError("Данные шапки должны быть словарём")
         normalized: dict[str, str] = {}
@@ -274,9 +286,7 @@ class MasterlogTemplateController:
                 raise ValueError(f"Поле шапки {key} превышает 4000 символов")
             if clean:
                 normalized[key] = clean
-        template.properties["header_fields"] = normalized
-        self._touch(template)
-        return dict(normalized)
+        return normalized
 
     def update_header_height(self, template_id: str, height_mm: float) -> float:
         template = self._require(template_id)

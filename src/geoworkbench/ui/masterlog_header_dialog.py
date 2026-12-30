@@ -53,6 +53,7 @@ from geoworkbench.printing.header_fields import (
     header_field_label,
     resolve_header_field,
     resolve_header_asset_ref,
+    template_header_values,
 )
 from geoworkbench.printing.image_asset_rendering import image_asset_pixmap
 from geoworkbench.printing.image_assets import (
@@ -965,6 +966,7 @@ class HeaderDataDialog(QDialog):
         parent=None,
         *,
         language: AppLanguage = AppLanguage.RU,
+        source_template: MasterlogTemplate | None = None,
     ) -> None:
         super().__init__(parent)
         self.controller = controller
@@ -972,8 +974,11 @@ class HeaderDataDialog(QDialog):
         self.language = language
         self.setWindowTitle(_TEXT[language]["data_title"])
         self.inputs: dict[str, QLineEdit | QTextEdit] = {}
-        template = controller.session.project.masterlog_templates[template_id]
-        saved = controller.header_fields(template_id)
+        template = (
+            source_template if source_template is not None
+            else controller.session.project.masterlog_templates[template_id]
+        )
+        saved = template_header_values(template)
 
         form_widget = QWidget()
         form = QFormLayout(form_widget)
@@ -1005,6 +1010,12 @@ class HeaderDataDialog(QDialog):
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText({
+            AppLanguage.RU: "Сохранить", AppLanguage.KK: "Сақтау", AppLanguage.EN: "Save",
+        }[language])
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText({
+            AppLanguage.RU: "Отмена", AppLanguage.KK: "Бас тарту", AppLanguage.EN: "Cancel",
+        }[language])
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         footer = QHBoxLayout()
@@ -1023,6 +1034,16 @@ class HeaderDataDialog(QDialog):
     def _clear(self) -> None:
         for control in self.inputs.values():
             control.clear()
+
+    def accept(self) -> None:
+        if any(len(value) > 4000 for value in self.values().values()):
+            QMessageBox.warning(self, self.windowTitle(), {
+                AppLanguage.RU: "Значение каждого поля шапки должно содержать не более 4000 символов.",
+                AppLanguage.KK: "Тақырыптың әрбір өрісінде 4000 таңбадан артық болмауы керек.",
+                AppLanguage.EN: "Each header field must contain at most 4000 characters.",
+            }[self.language])
+            return
+        super().accept()
 
     def values(self) -> dict[str, str]:
         result: dict[str, str] = {}

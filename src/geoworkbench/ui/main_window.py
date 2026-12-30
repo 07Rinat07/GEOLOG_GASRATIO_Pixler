@@ -197,7 +197,7 @@ from geoworkbench.printing.print_job import (
     PrintTrackOption,
 )
 from geoworkbench.printing.header_catalog import (
-    catalog_items, header_preferred_orientation, resolve_catalog_header,
+    catalog_items, header_preferred_orientation, is_user_header_template, resolve_catalog_header,
 )
 from geoworkbench.ui.header_preview_widget import render_header_preview_pixmap
 from geoworkbench.ui.print_job_status_dialog import PrintJobStatusDialog
@@ -4916,6 +4916,8 @@ class MainWindow(QMainWindow):
             manage_headers_callback=self._manage_print_headers,
             header_preview_callback=self._print_header_preview_pixmap,
             edit_header_callback=self._open_print_header_from_center,
+            edit_header_data_callback=self._edit_print_header_data_from_center,
+            edit_well_passport_callback=(self.show_well_passport if self.session.current_well is not None else None),
             header_catalog_state_callback=lambda: (
                 self._print_header_choices(), self._print_header_orientation_by_id(),
             ),
@@ -5825,6 +5827,73 @@ class MainWindow(QMainWindow):
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
         self._update_title()
         return dialog.selected_catalog_id if accepted else None
+
+    def _edit_print_header_data_from_center(self, catalog_id: str) -> str | None:
+        from geoworkbench.printing.header_fields import PASSPORT_HEADER_FIELDS, template_header_values
+        from geoworkbench.ui.masterlog_header_dialog import HeaderDataDialog
+
+        controller = self.masterlog_template_controller
+        templates = self.session.project.masterlog_templates
+        source = resolve_catalog_header(templates, catalog_id)
+        dialog = HeaderDataDialog(
+            controller, catalog_id, self, language=self.language, source_template=source,
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        values = dialog.values()
+        well = self.session.current_well
+        if well is not None and well.passport is not None:
+            values = {
+                **{key: value for key, value in template_header_values(source).items()
+                   if key in PASSPORT_HEADER_FIELDS},
+                **values,
+            }
+        if catalog_id in templates and is_user_header_template(source):
+            controller.update_header_fields(catalog_id, values)
+            result_id = catalog_id
+        else:
+            # A factory or complete Masterlog must not be overwritten from
+            # the print center. Ask for an independent reusable copy.
+            language = self.language
+            title = {
+                AppLanguage.RU: "Сохранить шапку для печати",
+                AppLanguage.KK: "Баспа тақырыбын сақтау",
+                AppLanguage.EN: "Save print header",
+            }[language]
+            label = {
+                AppLanguage.RU: "Название самостоятельной шапки",
+                AppLanguage.KK: "Жеке тақырыптың атауы",
+                AppLanguage.EN: "Independent header name",
+            }[language]
+            suffix = {
+                AppLanguage.RU: " — шапка",
+                AppLanguage.KK: " — тақырып",
+                AppLanguage.EN: " — header",
+            }[language]
+            display_name = next(
+                (item.name for item in catalog_items(templates, language) if item.catalog_id == catalog_id),
+                source.name,
+            )
+            name, accepted = QInputDialog.getText(self, title, label, text=display_name + suffix)
+            if not accepted:
+                return None
+            clean_name = name.strip()
+            if not clean_name or len(clean_name) > 200:
+                raise ValueError({
+                    AppLanguage.RU: "Название шапки должно содержать от 1 до 200 символов.",
+                    AppLanguage.KK: "Тақырып атауында 1–200 таңба болуы керек.",
+                    AppLanguage.EN: "A header name must contain 1–200 characters.",
+                }[language])
+            if any(item.name.casefold() == clean_name.casefold() for item in templates.values()):
+                raise ValueError({
+                    AppLanguage.RU: "Шапка с таким названием уже существует.",
+                    AppLanguage.KK: "Осындай атауы бар тақырып бұрыннан бар.",
+                    AppLanguage.EN: "A header with that name already exists.",
+                }[language])
+            saved = controller.copy_header_catalog_item(catalog_id, clean_name, header_fields=values)
+            result_id = saved.template_id
+        self._update_title()
+        return result_id
 
     def _resolve_print_header(self, job: PrintJobSettings):
         catalog_id = job.header_template_id
