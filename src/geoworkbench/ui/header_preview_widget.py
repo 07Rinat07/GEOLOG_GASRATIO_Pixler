@@ -22,8 +22,9 @@ from PySide6.QtWidgets import (
 )
 
 from geoworkbench.domain.models import MasterlogTemplate
-from geoworkbench.printing.header_catalog import header_layout_orientation
 from geoworkbench.printing.masterlog_renderer import (
+    masterlog_header_band_mm,
+    masterlog_header_page_size_mm,
     masterlog_header_size_mm,
     paint_masterlog_header,
 )
@@ -33,29 +34,8 @@ from geoworkbench.ui.window_geometry import fit_window_to_screen
 
 
 def _page_size_mm(template: MasterlogTemplate) -> tuple[float, float]:
-    dimensions = {
-        "A0": (841.0, 1189.0),
-        "A1": (594.0, 841.0),
-        "A2": (420.0, 594.0),
-        "A3": (297.0, 420.0),
-        "A4": (210.0, 297.0),
-        "letter": (215.9, 279.4),
-        "legal": (215.9, 355.6),
-    }
-    if template.page_format == "custom":
-        raw_width = template.properties.get("custom_width_mm", 210.0)
-        raw_height = template.properties.get("custom_height_mm", 297.0)
-        width = float(raw_width) if isinstance(raw_width, (int, float)) else 210.0
-        height = float(raw_height) if isinstance(raw_height, (int, float)) else 297.0
-    elif template.page_format == "roll":
-        raw_width = template.properties.get("custom_width_mm", 210.0)
-        width = float(raw_width) if isinstance(raw_width, (int, float)) else 210.0
-        height = max(297.0, template.header_height_mm + 180.0)
-    else:
-        width, height = dimensions.get(template.page_format, (210.0, 297.0))
-    if template.page_format != "roll" and header_layout_orientation(template) == "landscape":
-        width, height = height, width
-    return max(25.0, width), max(25.0, height)
+    size = masterlog_header_page_size_mm(template)
+    return size.width(), size.height()
 
 
 def _expanded_template(template: MasterlogTemplate) -> tuple[MasterlogTemplate, bool]:
@@ -106,12 +86,12 @@ def render_header_preview_pixmap(
             painter.fillRect(page, Qt.GlobalColor.white)
             painter.setPen(QPen(QColor("#64748b"), 1.0))
             painter.drawRect(page)
-            header_fraction = min(0.72, effective.header_height_mm / page_height_mm)
+            band_mm = masterlog_header_band_mm(effective, page_width_mm, page_height_mm)
             header_target = QRectF(
                 page.left(),
                 page.top(),
                 page.width(),
-                max(8.0, page.height() * header_fraction),
+                band_mm * scale,
             )
             paint_masterlog_header(
                 painter,
