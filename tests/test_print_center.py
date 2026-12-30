@@ -670,3 +670,43 @@ def test_print_center_refreshes_orientation_contract_after_catalog_and_editor(qa
         assert dialog.preferences().header_template_id == new
     finally:
         dialog.close()
+
+
+@pytest.mark.parametrize("language", list(AppLanguage))
+def test_print_center_has_direct_data_and_passport_actions(qapp, language):
+    selected = []
+    passports = []
+    header = "factory"
+    copy = "saved"
+    state = {"choices": ((header, "Factory"),), "orientations": {header: "portrait"}}
+
+    def edit_data(catalog_id):
+        selected.append(catalog_id)
+        state["choices"] = ((header, "Factory"), (copy, "Saved"))
+        state["orientations"][copy] = "portrait"
+        return copy
+
+    dialog = PrintCenterDialog(
+        language=language, header_choices=state["choices"],
+        header_orientation_by_id=state["orientations"], initial_header_template_id=header,
+        header_catalog_state_callback=lambda: (state["choices"], state["orientations"]),
+        edit_header_data_callback=edit_data, edit_well_passport_callback=lambda: passports.append(True),
+    )
+    try:
+        assert dialog.header_data_button.isEnabled() and dialog.well_passport_button.isEnabled()
+        expected = {
+            AppLanguage.RU: ("Данные шапки...", "Паспорт скважины..."),
+            AppLanguage.KK: ("Тақырып деректері...", "Ұңғыма паспорты..."),
+            AppLanguage.EN: ("Header data...", "Well passport..."),
+        }[language]
+        assert (dialog.header_data_button.text(), dialog.well_passport_button.text()) == expected
+        dialog.header_data_button.click()
+        assert selected == [header]
+        assert dialog.job_settings(allow_missing_target=True).header_template_id == copy
+        assert dialog.preferences().header_template_id == copy
+        dialog.well_passport_button.click()
+        assert passports == [True]
+        dialog.header_combo.setCurrentIndex(0)
+        assert not dialog.header_data_button.isEnabled()
+    finally:
+        dialog.close()

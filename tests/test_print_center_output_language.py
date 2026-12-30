@@ -94,7 +94,7 @@ def test_print_center_persisted_language_reaches_real_outputs_and_passport(
         dataset_export_controller=DatasetExportController(session),
         report_passport_builder=ReportPassportBuilder(),
     )
-    for method in ("_print_report_curve_ids", "_print_report_channel_mnemonics"):
+    for method in ("_print_report_tablet_layout", "_print_report_curve_ids", "_print_report_channel_mnemonics"):
         setattr(harness, method, getattr(MainWindow, method).__get__(harness))
     settings = UserProfileSettings(
         QSettings(str(tmp_path / "profile.ini"), QSettings.Format.IniFormat)
@@ -389,4 +389,95 @@ def test_custom_header_drives_real_pdf_orientation_and_keeps_graphs(language, or
     finally:
         dialog.close()
         source.close()
+        qapp.processEvents()
+
+
+@pytest.mark.parametrize("language", list(AppLanguage))
+def test_direct_print_header_data_is_saved_rendered_and_does_not_shadow_well_passport(
+    qapp, tmp_path, monkeypatch, language,
+):
+    from PySide6.QtWidgets import QWidget, QDialog
+    from geoworkbench.domain.models import MasterlogHeaderElement
+    from geoworkbench.domain.well_passport import WellPassport
+    from geoworkbench.project.well_passport_controller import WellPassportController
+    from geoworkbench.project.masterlog_template_controller import MasterlogTemplateController
+    from geoworkbench.printing.document_renderer import PrintDocumentContext
+    from geoworkbench.printing.document_export import export_document_pdf
+    from geoworkbench.ui.masterlog_header_dialog import HeaderDataDialog
+
+    session = _session()
+    country = {"ru": "Казахстан", "kk": "Қазақстан", "en": "Kazakhstan"}
+    WellPassportController(session).save(WellPassport(texts_i18n={"header.country": country}))
+    passport = deepcopy(session.current_well.passport)
+    controller = MasterlogTemplateController(session)
+    header = controller.create_header_template("Editable print header", preferred_orientation="portrait")
+    header.header_elements = [
+        MasterlogHeaderElement("author", "field", 5., 4., 150., 12.,
+                               {"field": "header.prepared_by", "font_size_mm": 4.}),
+        MasterlogHeaderElement("country", "field", 5., 20., 150., 12.,
+                               {"field": "header.country", "font_size_mm": 4.}),
+    ]
+    controller.update_header_fields(header.template_id,
+                                    {"header.prepared_by": "Original", "header.country": "Archived"})
+    parent = QWidget()
+    parent.session = session
+    parent.masterlog_template_controller = controller
+    parent.language = language
+    parent._update_title = lambda: None
+    edit = MainWindow._edit_print_header_data_from_center.__get__(parent)
+    value = {AppLanguage.RU: "Инженер Ринат", AppLanguage.KK: "Геолог Ринат", AppLanguage.EN: "Geologist Rinat"}[language]
+
+    def cancel(dialog):
+        dialog.inputs["header.prepared_by"].setText("Discard")
+        return QDialog.DialogCode.Rejected
+
+    def save(dialog):
+        assert "header.country" not in dialog.inputs
+        dialog.inputs["header.prepared_by"].setText(value)
+        return QDialog.DialogCode.Accepted
+
+    source = None
+    try:
+        monkeypatch.setattr(HeaderDataDialog, "exec", cancel)
+        assert edit(header.template_id) is None
+        assert controller.header_fields(header.template_id)["header.prepared_by"] == "Original"
+        monkeypatch.setattr(HeaderDataDialog, "exec", save)
+        assert edit(header.template_id) == header.template_id
+        assert controller.header_fields(header.template_id)["header.prepared_by"] == value
+        assert controller.header_fields(header.template_id)["header.country"] == "Archived"
+        assert session.current_well.passport == passport
+        path = tmp_path / "data.geologpkg"
+        ProjectController(session=session).save_project(path)
+        reopened = ProjectController().open_project(path)
+        selected = reopened.project.masterlog_templates[header.template_id]
+        source = TabletView(language=language)
+        source.resize(800, 600)
+        source.set_layout_and_dataset(TabletLayout(tracks=[
+            TrackDefinition("depth", "Depth", TrackKind.DEPTH, width=80),
+            TrackDefinition("gas", "C1", TrackKind.CURVE, width=300, curve_mnemonics=["C1"]),
+        ]), reopened.current_dataset)
+        source.show()
+        qapp.processEvents()
+        dialog = PrintCenterDialog(language=language,
+                                   initial_preferences=PrintExportPreferences(output_language=language, output_format=PrintOutputFormat.PDF),
+                                   header_choices=((header.template_id, header.name),),
+                                   initial_header_template_id=header.template_id,
+                                   header_orientation_by_id={header.template_id: "portrait"})
+        try:
+            dialog.path_input.setText(str(tmp_path / "edited.pdf"))
+            job = dialog.job_settings()
+            export_document_pdf(source, job.target, job,
+                                context=PrintDocumentContext("Masterlog", language=language,
+                                                             header_template=selected, session=reopened),
+                                overwrite=True)
+            rendered = _pdf_text(job.target)
+            assert _compact(value) in _compact(rendered)
+            assert _compact(country[language.value]) in _compact(rendered)
+            assert "Archived" not in rendered and "Discard" not in rendered
+        finally:
+            dialog.close()
+    finally:
+        if source is not None:
+            source.close()
+        parent.close()
         qapp.processEvents()

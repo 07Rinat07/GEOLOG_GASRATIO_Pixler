@@ -246,6 +246,22 @@ class FormCreateDialog(QDialog):
             self._text("Формат формы:", "Пішін форматы:", "Form format:"),
             self.page_orientation_combo,
         )
+        self.form_language_combo = QComboBox(input_box)
+        self.form_language_combo.setObjectName("form-authored-language")
+        self.form_language_combo.addItem(self._text(
+            "Не указан (старая форма)", "Көрсетілмеген (ескі пішін)", "Unspecified (legacy form)",
+        ), None)
+        for label, code in (("Русский", "ru"), ("Қазақша", "kk"), ("English", "en")):
+            self.form_language_combo.addItem(label, code)
+        if mode == "create":
+            self.form_language_combo.setCurrentIndex(max(0, self.form_language_combo.findData(language)))
+        self.form_language_combo.setToolTip(self._text(
+            "Язык написанных названий колонок и параметров, не язык интерфейса; выбор не выполняет перевод.",
+            "Бағандар мен параметрлер атауларының тілі, интерфейс тілі емес; таңдау аудармайды.",
+            "Language of authored column and parameter names, not the interface; selection does not translate.",
+        ))
+        input_layout.addRow(self._text("Язык формы:", "Пішін тілі:", "Form language:"),
+                            self.form_language_combo)
         root.addWidget(input_box)
 
         self.validation_label = QLabel(self)
@@ -297,6 +313,11 @@ class FormCreateDialog(QDialog):
     @property
     def page_orientation(self) -> FormPageOrientation:
         return self._page_orientation
+
+    @property
+    def authored_language(self) -> str | None:
+        value = self.form_language_combo.currentData()
+        return value if value in {"ru", "kk", "en"} else None
 
     @property
     def existing_form(self) -> FormDocument | None:

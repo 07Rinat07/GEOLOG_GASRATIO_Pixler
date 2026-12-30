@@ -72,11 +72,12 @@ class MasterlogTemplateController:
         self._touch(template)
         return template
 
-    def header_catalog_items(self, language: Any = None):
+    def header_catalog_items(self, language: Any = None, *, include_language_variants: bool = False):
         from geoworkbench.services.localization import AppLanguage
 
         resolved = language if isinstance(language, AppLanguage) else AppLanguage.RU
-        return header_catalog_items(self.session.project.masterlog_templates, resolved)
+        return header_catalog_items(self.session.project.masterlog_templates, resolved,
+                                    include_language_variants=include_language_variants)
 
     def create_header_template(
         self,
@@ -186,6 +187,10 @@ class MasterlogTemplateController:
         source = resolve_catalog_header(
             self.session.project.masterlog_templates, catalog_id
         )
+        if source.properties.get("form_family_id"):
+            # This operation replaces geometry, not form bindings. Applying
+            # a linked header here would silently break its explicit contract.
+            raise ValueError("A linked print header must be selected in Print Center or copied independently")
         target.header_height_mm = source.header_height_mm
         target.header_elements = list(deepcopy(source.header_elements))
         target.properties["header_catalog_origin"] = catalog_id
@@ -201,7 +206,7 @@ class MasterlogTemplateController:
         return target
 
     def copy_header_catalog_item(
-        self, catalog_id: str, name: str
+        self, catalog_id: str, name: str, *, header_fields: dict[str, str] | None = None,
     ) -> MasterlogTemplate:
         source = resolve_catalog_header(
             self.session.project.masterlog_templates, catalog_id
@@ -210,8 +215,14 @@ class MasterlogTemplateController:
         properties = deepcopy(source.properties)
         properties["catalog_kind"] = HEADER_CATALOG_KIND
         properties.pop("factory_preset_id", None)
+        if source.properties.get("form_family_id") and catalog_id.startswith("factory-header:"):
+            properties["print_variant_header_origin"] = catalog_id
         properties["preferred_orientation"] = header_preferred_orientation(source)
         properties["orientation"] = header_layout_orientation(source)
+        if header_fields is not None:
+            # Validate before inserting a copy into the project; cancel or
+            # invalid input cannot leave an incomplete saved header.
+            properties["header_fields"] = self._normalize_header_fields(header_fields)
         template = MasterlogTemplate(
             template_id=new_id(),
             name=normalized,
@@ -240,8 +251,34 @@ class MasterlogTemplateController:
             and template.properties.get("orientation") == authored
         ):
             return
+        if template.properties.get("preferred_orientation") != normalized:
+            template.properties.pop("print_variant_header_origin", None)
         template.properties["preferred_orientation"] = normalized
         template.properties["orientation"] = authored
+        self._touch(template)
+
+    def set_header_variant_metadata(
+        self, template_id: str, *, language: str | None, family_id: str | None,
+    ) -> None:
+        template = self._require(template_id)
+        if not is_user_header_template(template):
+            raise ValueError("Only a user print-header template can change variant metadata")
+        if language is not None and language not in {"ru", "kk", "en", "all"}:
+            raise ValueError("Invalid print header language")
+        family = family_id.strip() if isinstance(family_id, str) else None
+        if family_id is not None and (not family or len(family) > 160):
+            raise ValueError("Invalid print header family")
+        if (template.properties.get("preferred_language"), template.properties.get("form_family_id")) == (language, family):
+            return
+        template.properties.pop("print_variant_header_origin", None)
+        if language is None:
+            template.properties.pop("preferred_language", None)
+        else:
+            template.properties["preferred_language"] = language
+        if family is None:
+            template.properties.pop("form_family_id", None)
+        else:
+            template.properties["form_family_id"] = family
         self._touch(template)
 
     def header_fields(self, template_id: str) -> dict[str, str]:
@@ -261,6 +298,14 @@ class MasterlogTemplateController:
         values: dict[str, str],
     ) -> dict[str, str]:
         template = self._require(template_id)
+        normalized = self._normalize_header_fields(values)
+        if template.properties.get("header_fields") != normalized:
+            template.properties["header_fields"] = normalized
+            self._touch(template)
+        return dict(normalized)
+
+    @staticmethod
+    def _normalize_header_fields(values: dict[str, str]) -> dict[str, str]:
         if not isinstance(values, dict):
             raise ValueError("Данные шапки должны быть словарём")
         normalized: dict[str, str] = {}
@@ -274,9 +319,7 @@ class MasterlogTemplateController:
                 raise ValueError(f"Поле шапки {key} превышает 4000 символов")
             if clean:
                 normalized[key] = clean
-        template.properties["header_fields"] = normalized
-        self._touch(template)
-        return dict(normalized)
+        return normalized
 
     def update_header_height(self, template_id: str, height_mm: float) -> float:
         template = self._require(template_id)

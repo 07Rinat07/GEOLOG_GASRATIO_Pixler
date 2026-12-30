@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from math import isfinite
@@ -319,6 +320,7 @@ class FormDocument:
     visible_axis_bottom: float | None = None
     revision: int = 1
     family_id: str = ""
+    authored_language: str | None = None
 
     def __post_init__(self) -> None:
         _require_id(self.form_id, "form_id")
@@ -374,6 +376,7 @@ class FormDocument:
         *,
         description: str = "",
         preferred_page_orientation: FormPageOrientation = FormPageOrientation.PORTRAIT,
+        authored_language: str | None = None,
     ) -> FormDocument:
         form_id = str(uuid4())
         return cls(
@@ -383,9 +386,14 @@ class FormDocument:
             axis_kind=axis_kind,
             description=description,
             preferred_page_orientation=preferred_page_orientation,
+            authored_language=authored_language,
         )
 
     def validate(self) -> None:
+        # Unknown language on legacy/user forms is intentional: never infer
+        # authored column captions from the current interface locale.
+        if self.authored_language is not None and self.authored_language not in {"ru", "kk", "en"}:
+            raise ValueError("Form authored language must be ru, kk, en, or unspecified")
         track_ids: list[str] = []
         binding_ids: list[str] = []
         for column in self.columns:
@@ -431,16 +439,60 @@ class FormDocument:
         column = self.remove_column(column_id)
         self.columns.insert(max(0, min(target_index, len(self.columns))), column)
 
-    def editable_copy(self, *, name: str | None = None) -> FormDocument:
+    def editable_copy(
+        self, *, name: str | None = None, header_families: Mapping[str, str | None] | None = None,
+    ) -> FormDocument:
+        return self._editable_copy(name, None, self.authored_language, header_families or {})
+
+    def _editable_copy(
+        self, name: str | None, family_id: str | None, language: str | None,
+        header_families: Mapping[str, str | None],
+    ) -> FormDocument:
         from copy import deepcopy
 
         clone = deepcopy(self)
         clone.form_id = str(uuid4())
-        clone.family_id = clone.form_id
+        clone.family_id = clone.form_id if family_id is None else family_id
+        clone.authored_language = language
+
+        def compatible(header: str) -> bool:
+            # User headers have opaque IDs; use their explicit catalog family,
+            # not a guessed name or suffix. Unscoped legacy links remain valid.
+            family = header_families.get(header)
+            if family is not None and family != clone.family_id:
+                return False
+            # A localized factory link selects a specific family during printing.
+            if not header.startswith("factory-header:") or ":family:" not in header:
+                return True
+            return header.endswith(f":lang:{language}:family:{clone.family_id}")
+
+        clone.print_header_template_ids = {
+            key: value for key, value in clone.print_header_template_ids.items()
+            if compatible(value)
+        }
+        if clone.print_header_template_id and not compatible(clone.print_header_template_id):
+            clone.print_header_template_id = None
         clone.name = name or f"{self.name} — копия"
         clone.origin = FormTemplateOrigin.USER
         clone.read_only = False
         clone.revision = 1
+        return clone
+
+    def editable_variant_copy(
+        self, *, name: str, family_id: str, authored_language: str,
+        orientation: FormPageOrientation | None = None,
+        header_families: Mapping[str, str | None] | None = None,
+    ) -> FormDocument:
+        """Create an independent user variant, preserving authored contents.
+
+        The caller explicitly declares the language; this does not translate
+        labels or modify bindings. User authors can edit the detached copy.
+        """
+        clone = self._editable_copy(name, family_id, authored_language, header_families or {})
+        if orientation is not None:
+            clone.preferred_page_orientation = orientation
+            clone.print_header_template_id = clone.print_header_for_orientation(orientation.value)
+        clone.__post_init__()
         return clone
 
     def print_header_for_orientation(self, orientation: str) -> str | None:

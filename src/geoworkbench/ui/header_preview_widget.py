@@ -80,6 +80,9 @@ def render_header_preview_pixmap(
 ) -> QPixmap:
     """Render a WYSIWYG preview using the same painter as PDF/printing."""
 
+    preferred_language = template.properties.get("preferred_language")
+    if preferred_language in ("ru", "kk", "en"):
+        language = AppLanguage(preferred_language)
     safe_width = max(320, int(target_size.width()))
     safe_height = max(180, int(target_size.height()))
     image = QImage(safe_width, safe_height, QImage.Format.Format_ARGB32_Premultiplied)

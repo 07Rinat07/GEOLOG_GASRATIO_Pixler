@@ -26,10 +26,38 @@ class HeaderCatalogItem:
     header_height_mm: float
     element_count: int
     preferred_orientation: str
+    preferred_language: str | None = None
+    form_family_id: str | None = None
+
+    def supports_form(self, family_id: str, language: str | None, orientation: str) -> bool:
+        return (
+            self.preferred_orientation in {"both", orientation}
+            and self.preferred_language in {None, "all", "both", language}
+            and self.form_family_id in {None, family_id}
+        )
 
 
-def factory_header_catalog_id(preset_id: str) -> str:
-    return f"{FACTORY_HEADER_PREFIX}{preset_id}"
+def factory_header_catalog_id(
+    preset_id: str, language: AppLanguage | None = None, family_id: str | None = None,
+) -> str:
+    base = f"{FACTORY_HEADER_PREFIX}{preset_id}"
+    if family_id is not None and language is None:
+        raise ValueError("A family-specific factory header needs an explicit language")
+    if language is None:
+        return base
+    localized = f"{base}:lang:{language.value}"
+    return localized if family_id is None else f"{localized}:family:{family_id}"
+
+
+def _factory_header_identity(catalog_id: str) -> tuple[str, AppLanguage | None, str | None]:
+    preset_id = catalog_id.removeprefix(FACTORY_HEADER_PREFIX)
+    localized, family_separator, family = preset_id.rpartition(":family:")
+    if family_separator:
+        preset_id = localized
+    base, separator, suffix = preset_id.rpartition(":lang:")
+    if separator and suffix in {"ru", "kk", "en"}:
+        return base, AppLanguage(suffix), family if family_separator else None
+    return preset_id, None, None
 
 
 def is_factory_header_catalog_id(catalog_id: str) -> bool:
@@ -37,7 +65,7 @@ def is_factory_header_catalog_id(catalog_id: str) -> bool:
 
 
 def factory_header_preset(catalog_id: str) -> MasterlogHeaderPreset:
-    preset_id = catalog_id.removeprefix(FACTORY_HEADER_PREFIX)
+    preset_id, _, _ = _factory_header_identity(catalog_id)
     try:
         return next(
             item for item in BUILTIN_MASTERLOG_HEADER_PRESETS if item.preset_id == preset_id
@@ -96,6 +124,8 @@ def header_layout_orientation(template: MasterlogTemplate) -> str:
 def catalog_items(
     templates: dict[str, MasterlogTemplate],
     language: AppLanguage = AppLanguage.RU,
+    *,
+    include_language_variants: bool = False,
 ) -> tuple[HeaderCatalogItem, ...]:
     factory = tuple(
         HeaderCatalogItem(
@@ -120,20 +150,73 @@ def catalog_items(
             header_height_mm=template.header_height_mm,
             element_count=len(template.header_elements),
             preferred_orientation=header_preferred_orientation(template),
+            preferred_language=(
+                str(template.properties["preferred_language"])
+                if isinstance(template.properties.get("preferred_language"), str) else None
+            ),
+            form_family_id=(
+                str(template.properties["form_family_id"])
+                if isinstance(template.properties.get("form_family_id"), str) else None
+            ),
         )
         for template in sorted(
             (item for item in templates.values() if is_user_header_template(item)),
             key=lambda item: item.name.casefold(),
         )
     )
-    return factory + user
+    if not include_language_variants:
+        return factory + user
+    # Lazy import avoids a dependency cycle: the form registry references the
+    # same factory header presets. Each family variant gets its own catalog ID.
+    from geoworkbench.forms.print_variants import factory_print_variants
+
+    variants = []
+    for variant in factory_print_variants():
+        preset = factory_header_preset(variant.header_catalog_id)
+        variants.append(HeaderCatalogItem(
+            catalog_id=variant.header_catalog_id,
+            name=f"{variant.form.name} · {variant.language.value.upper()}",
+            description=preset.description(language),
+            read_only=True, factory=True, header_height_mm=preset.height_mm,
+            element_count=len(preset.elements),
+            preferred_orientation=variant.orientation.value,
+            preferred_language=variant.language.value, form_family_id=variant.family_id,
+        ))
+    return tuple(variants) + factory + user
 
 
 def resolve_catalog_header(
     templates: dict[str, MasterlogTemplate], catalog_id: str
 ) -> MasterlogTemplate:
     if is_factory_header_catalog_id(catalog_id):
-        return header_template_from_preset(factory_header_preset(catalog_id))
+        preset = factory_header_preset(catalog_id)
+        _, language, family_id = _factory_header_identity(catalog_id)
+        if language is None:
+            return header_template_from_preset(preset)
+        variant = header_template_from_preset(
+            preset, catalog_id=catalog_id, name=preset.name(language),
+        )
+        variant.properties["preferred_language"] = language.value
+        if family_id is not None:
+            variant.properties["form_family_id"] = family_id
+        if family_id == "factory-composite-log-a4" and preset.preset_id in (
+            "a4_geology_technology_gas_portrait", "a4_geology_technology_gas_landscape",
+        ):
+            # Composite Log shares the proven passport geometry with the old
+            # Masterlog preset, not its report identity. The linked header is
+            # a distinct authored document and must identify itself in PDF.
+            titles = {
+                AppLanguage.RU: "КОМПОЗИТНЫЙ КАРОТАЖ",
+                AppLanguage.KK: "КОМПОЗИТТІК КАРОТАЖ",
+                AppLanguage.EN: "COMPOSITE LOG",
+            }
+            title_id = f"geology_technology_gas_{preset.preferred_orientation}_title"
+            title = next(element for element in variant.header_elements if element.element_id == title_id)
+            title.properties.update({"text": titles[language], **{
+                f"text_{lang.value}": value for lang, value in titles.items()
+            }})
+            variant.name = titles[language]
+        return variant
     try:
         template = templates[catalog_id]
     except KeyError as exc:

@@ -157,6 +157,7 @@ def automatic_tablet_first_page_geometry(
     regular_units_per_page: float,
     regular_body_height_mm: float,
     first_body_height_mm: float,
+    graph_frame_loss_px: int = 0,
 ) -> TabletAutoFirstPageGeometry:
     """Fit the first page at the same vertical density as continuations.
 
@@ -187,10 +188,18 @@ def automatic_tablet_first_page_geometry(
             "Печатные шапки не оставляют места для графика на первой странице"
         )
     first_body_height = min(canonical_body_height, first_body_height)
+    if (
+        isinstance(graph_frame_loss_px, bool)
+        or not isinstance(graph_frame_loss_px, int)
+        or not 0 <= graph_frame_loss_px < min(first_body_height, canonical_body_height)
+    ):
+        raise ValueError("Graph frame must leave a positive plotting height")
+    # A frame, plot border and axis layout consume a constant number of
+    # logical pixels on every sheet; they do not represent depth/time.
     first_units = (
         float(regular_units_per_page)
-        * first_body_height
-        / canonical_body_height
+        * (first_body_height - graph_frame_loss_px)
+        / (canonical_body_height - graph_frame_loss_px)
     )
     return TabletAutoFirstPageGeometry(
         units_per_page=max(1e-9, min(float(regular_units_per_page), first_units)),

@@ -40,6 +40,9 @@ from geoworkbench.printing.page_settings import (
 )
 from geoworkbench.printing.pagination import PrintPaginationSettings, PrintRangeMode
 from geoworkbench.printing.print_layout import PrintScaleMode
+from geoworkbench.printing.print_variant_handoff import (
+    PrintVariantPresentation, transfer_explicit_variant_track_options,
+)
 from geoworkbench.printing.print_job import (
     PrintExportPreferences,
     PrintHeaderPlacement,
@@ -57,6 +60,7 @@ HeaderCatalogCallback = Callable[[], tuple[tuple[str, str], ...]]
 HeaderPreviewCallback = Callable[[str], QPixmap | None]
 HeaderEditCallback = Callable[[str], str | None]
 HeaderCatalogStateCallback = Callable[[], tuple[tuple[tuple[str, str], ...], dict[str, str]]]
+LinkedVariantCallback = Callable[[str, AppLanguage, PrintOrientation], PrintVariantPresentation | None]
 PrinterCatalogCallback = Callable[[], tuple[tuple[str, bool], ...]]
 PrinterValidationCallback = Callable[[PrintJobSettings], None]
 
@@ -84,6 +88,9 @@ class PrintCenterDialog(QDialog):
         header_preview_callback: HeaderPreviewCallback | None = None,
         edit_header_callback: HeaderEditCallback | None = None,
         header_catalog_state_callback: HeaderCatalogStateCallback | None = None,
+        edit_header_data_callback: HeaderEditCallback | None = None,
+        edit_well_passport_callback: Callable[[], None] | None = None,
+        linked_variant_callback: LinkedVariantCallback | None = None,
         printer_choices: tuple[tuple[str, bool], ...] | None = None,
         refresh_printers_callback: PrinterCatalogCallback | None = None,
         validate_printer_callback: PrinterValidationCallback | None = None,
@@ -115,9 +122,21 @@ class PrintCenterDialog(QDialog):
         self.header_preview_callback = header_preview_callback
         self.edit_header_callback = edit_header_callback
         self.header_catalog_state_callback = header_catalog_state_callback
+        self.edit_header_data_callback = edit_header_data_callback
+        self.edit_well_passport_callback = edit_well_passport_callback
         self.refresh_printers_callback = refresh_printers_callback
         self.validate_printer_callback = validate_printer_callback
         self.track_print_options = tuple(track_print_options)
+        self.linked_variant_callback = linked_variant_callback
+        self.linked_variant: PrintVariantPresentation | None = None
+        self._linked_variant_error = ""
+        self._base_track_options = self.track_print_options
+        self._base_track_defaults = self.track_print_options
+        self._entry_track_options = self.track_print_options
+        self._variant_composition_error = ""
+        self._base_header_pairs = dict(self.paired_header_template_ids)
+        self._variant_track_choices: dict[str, tuple[PrintTrackOption, ...]] = {}
+        self._syncing_variant = False
         ids = [item[0] for item in value_flag_options]
         if any(not ident.strip() or not label.strip() for ident, label in value_flag_options):
             raise ValueError("Print flag ID and label must be nonempty")
@@ -260,6 +279,42 @@ class PrintCenterDialog(QDialog):
         header_actions.addWidget(self.edit_header_button)
         header_actions.addWidget(self.header_preview_toggle)
         header_layout.addLayout(header_actions)
+        data_actions = QHBoxLayout()
+        self.header_data_button = QPushButton({
+            AppLanguage.RU: "Данные шапки...",
+            AppLanguage.KK: "Тақырып деректері...",
+            AppLanguage.EN: "Header data...",
+        }[language])
+        self.header_data_button.setObjectName("print-center-header-data")
+        self.header_data_button.clicked.connect(self._open_header_data_editor)
+        self.header_data_button.setEnabled(False)
+        self.well_passport_button = QPushButton({
+            AppLanguage.RU: "Паспорт скважины...",
+            AppLanguage.KK: "Ұңғыма паспорты...",
+            AppLanguage.EN: "Well passport...",
+        }[language])
+        self.well_passport_button.setObjectName("print-center-well-passport")
+        self.well_passport_button.setToolTip({
+            AppLanguage.RU: "Общие данные скважины, используются всеми шапками",
+            AppLanguage.KK: "Барлық тақырыптарда қолданылатын ұңғыманың ортақ деректері",
+            AppLanguage.EN: "Shared well data used by all headers",
+        }[language])
+        self.well_passport_button.clicked.connect(self._open_well_passport)
+        self.well_passport_button.setEnabled(edit_well_passport_callback is not None)
+        if edit_header_data_callback is None:
+            self.header_data_button.hide()
+        if edit_well_passport_callback is None:
+            self.well_passport_button.hide()
+        data_actions.addStretch(1)
+        data_actions.addWidget(self.header_data_button)
+        data_actions.addWidget(self.well_passport_button)
+        header_layout.addLayout(data_actions)
+        self.linked_form_label = QLabel()
+        self.linked_form_label.setObjectName("print-center-linked-form")
+        self.linked_form_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.linked_form_label.setWordWrap(True)
+        self.linked_form_label.setVisible(False)
+        header_layout.addWidget(self.linked_form_label)
 
         self.header_preview = QLabel()
         self.header_preview.setObjectName("print-center-header-preview")
@@ -566,6 +621,20 @@ class PrintCenterDialog(QDialog):
         self.disable_all_grids_button.clicked.connect(self._disable_all_grids)
         composition_actions.addWidget(self.include_all_tracks_button)
         composition_actions.addWidget(self.disable_all_grids_button)
+        self.accept_variant_composition_button = QPushButton({
+            AppLanguage.RU: "Принять состав",
+            AppLanguage.KK: "Құрамды қабылдау",
+            AppLanguage.EN: "Accept composition",
+        }[language])
+        self.accept_variant_composition_button.setObjectName("accept-variant-composition")
+        self.accept_variant_composition_button.setToolTip({
+            AppLanguage.RU: "Подтвердить текущие настройки дорожек выбранной печатной формы",
+            AppLanguage.KK: "Таңдалған баспа пішімінің ағымдағы жол параметрлерін растау",
+            AppLanguage.EN: "Confirm the current track settings of the selected print form",
+        }[language])
+        self.accept_variant_composition_button.setVisible(False)
+        self.accept_variant_composition_button.clicked.connect(self._accept_variant_composition)
+        composition_actions.addWidget(self.accept_variant_composition_button)
         composition_actions.addStretch(1)
         composition_layout.addLayout(composition_actions)
         depth_standard = QLabel(self._t("print_center.composition_depth_standard"))
@@ -728,6 +797,11 @@ class PrintCenterDialog(QDialog):
         self._output_changed()
         self._update_enabled()
         self._update_pagination_enabled()
+        if self.linked_variant_callback is not None:
+            self.header_combo.currentIndexChanged.connect(self._sync_linked_variant)
+            self.report_output_language.currentIndexChanged.connect(self._sync_linked_variant)
+            self.orientation_combo.currentIndexChanged.connect(self._sync_linked_variant)
+            self._sync_linked_variant()
         self._apply_adaptive_size()
 
     def _t(self, key: str, **values: object) -> str:
@@ -815,6 +889,10 @@ class PrintCenterDialog(QDialog):
         )
 
     def job_settings(self, *, allow_missing_target: bool = False) -> PrintJobSettings:
+        if self._linked_variant_error:
+            raise ValueError(self._linked_variant_error)
+        if self._variant_composition_error:
+            raise ValueError(self._variant_composition_error)
         output = self.selected_output()
         target: Path | None = None
         if output.is_file:
@@ -1163,7 +1241,139 @@ class PrintCenterDialog(QDialog):
             self.header_choices = tuple(choices)
         self._set_header_choices(self.header_choices, selected_id)
         self._sync_orientation_to_header()
+        self._sync_linked_variant()
         self._refresh_header_preview()
+        self._refresh_action_summary()
+
+    def _snapshot_track_options(self) -> tuple[PrintTrackOption, ...]:
+        options = {option.track_id: option for option in self.track_print_options}
+        snapshot = []
+        for row in range(self.track_print_tree.topLevelItemCount()):
+            item = self.track_print_tree.topLevelItem(row)
+            if item is None:
+                continue
+            option = options.get(str(item.data(0, Qt.ItemDataRole.UserRole)))
+            if option is not None:
+                snapshot.append(replace(
+                    option, include=item.checkState(1) is Qt.CheckState.Checked,
+                    grid_print=item.checkState(2) is Qt.CheckState.Checked,
+                ))
+        return tuple(snapshot)
+
+    def _sync_linked_variant(self, _index: int | None = None) -> None:
+        if self.linked_variant_callback is None or self._syncing_variant:
+            return
+        self._syncing_variant = True
+        previous = self.linked_variant
+        try:
+            snapshot = self._snapshot_track_options()
+            entry_choices = self._entry_track_options
+            if previous is None:
+                self._base_track_options = snapshot
+            elif not self._variant_composition_error:
+                self._variant_track_choices[previous.selection.form.form_id] = snapshot
+            previous_review = self._variant_composition_error
+            self._variant_composition_error = ""
+            self._linked_variant_error = ""
+            catalog_id = self._selected_header_template_id()
+            try:
+                linked = (
+                    self.linked_variant_callback(
+                        catalog_id, self._report_output_language(),
+                        PrintOrientation(str(self.orientation_combo.currentData())),
+                    ) if catalog_id else None
+                )
+            except (KeyError, RuntimeError, ValueError) as exc:
+                linked = None
+                self._linked_variant_error = str(exc)
+            self.linked_variant = linked
+            self.paired_header_template_ids = dict(
+                linked.selection.form.print_header_template_ids
+                if linked is not None else self._base_header_pairs
+            )
+            if linked is not None:
+                selection = linked.selection
+                cached = self._variant_track_choices.get(selection.form.form_id)
+                self.track_print_options = cached if cached is not None else linked.track_options
+                try:
+                    if (
+                        previous is not None
+                        and previous.selection.form.form_id == selection.form.form_id
+                        and previous_review
+                    ):
+                        self.track_print_options = snapshot
+                        self._variant_composition_error = previous_review
+                    elif (
+                        previous is not None and not previous_review
+                        and previous.selection.form.family_id == selection.form.family_id
+                        and previous.selection.form.form_id != selection.form.form_id
+                    ):
+                        self.track_print_options = transfer_explicit_variant_track_options(
+                            previous.track_definitions,
+                            previous.track_options if cached is None else entry_choices,
+                            snapshot, linked, language=self.localizer.language,
+                            target_preferences=cached,
+                        )
+                    elif previous is None and linked.source_family_id == selection.form.family_id:
+                        self.track_print_options = transfer_explicit_variant_track_options(
+                            linked.source_track_definitions,
+                            self._base_track_defaults if cached is None else entry_choices,
+                            snapshot, linked, language=self.localizer.language,
+                            target_preferences=cached,
+                        )
+                except ValueError as exc:
+                    self._variant_composition_error = str(exc)
+                for combo, value in (
+                    (self.report_output_language, selection.language),
+                    (self.orientation_combo, selection.orientation.value),
+                ):
+                    combo.blockSignals(True)
+                    try:
+                        combo.setCurrentIndex(combo.findData(value))
+                    finally:
+                        combo.blockSignals(False)
+                self.report_output_language.setEnabled(not selection.header_language_fixed)
+                self._refresh_linked_form_label()
+            else:
+                self.track_print_options = self._base_track_options
+                self.report_output_language.setEnabled(True)
+                self.linked_form_label.setText(self._linked_variant_error)
+                self.linked_form_label.setVisible(bool(self._linked_variant_error))
+            self.accept_variant_composition_button.setVisible(bool(self._variant_composition_error))
+            same_form = (
+                previous is None and linked is None
+                or previous is not None and linked is not None
+                and previous.selection.form.form_id == linked.selection.form.form_id
+            )
+            # Reopening/reloading the header catalog for the same form must
+            # not make recent manual track edits look like entry defaults.
+            if not same_form:
+                self._entry_track_options = self.track_print_options
+            self._populate_track_composition()
+            self.composition_group.setVisible(bool(self.track_print_options))
+            self._refresh_action_summary()
+        finally:
+            self._syncing_variant = False
+
+    def _refresh_linked_form_label(self) -> None:
+        if self.linked_variant is None:
+            return
+        text = {
+            AppLanguage.RU: "Печатная форма: {name}",
+            AppLanguage.KK: "Баспа пішіні: {name}",
+            AppLanguage.EN: "Print form: {name}",
+        }[self.localizer.language].format(name=self.linked_variant.selection.form.name)
+        if self._variant_composition_error:
+            text += "\n" + self._variant_composition_error
+        self.linked_form_label.setText(text)
+        self.linked_form_label.setVisible(True)
+
+    def _accept_variant_composition(self) -> None:
+        if self.linked_variant is None or not self._variant_composition_error:
+            return
+        self._variant_composition_error = ""
+        self.accept_variant_composition_button.setVisible(False)
+        self._refresh_linked_form_label()
         self._refresh_action_summary()
 
     def _refresh_header_preview(self, _index: int | None = None) -> None:
@@ -1173,6 +1383,9 @@ class PrintCenterDialog(QDialog):
         self.header_placement_combo.setEnabled(has_header)
         self.edit_header_button.setEnabled(
             has_header and self.edit_header_callback is not None
+        )
+        self.header_data_button.setEnabled(
+            has_header and self.edit_header_data_callback is not None
         )
         preview_callback = self.header_preview_callback
         preview_available = catalog_id is not None and preview_callback is not None
@@ -1243,11 +1456,26 @@ class PrintCenterDialog(QDialog):
         self.header_preview.setMaximumHeight(maximum)
 
     def _open_header_editor(self) -> None:
-        raw = self.header_combo.currentData()
-        if not isinstance(raw, str) or not raw.strip() or self.edit_header_callback is None:
+        self._edit_selected_header(self.edit_header_callback)
+
+    def _open_header_data_editor(self) -> None:
+        self._edit_selected_header(self.edit_header_data_callback)
+
+    def _open_well_passport(self) -> None:
+        if self.edit_well_passport_callback is None:
             return
         try:
-            selected = self.edit_header_callback(raw)
+            self.edit_well_passport_callback()
+            self._refresh_header_preview()
+        except (KeyError, RuntimeError, ValueError) as exc:
+            QMessageBox.warning(self, self.windowTitle(), str(exc))
+
+    def _edit_selected_header(self, callback: HeaderEditCallback | None) -> None:
+        raw = self.header_combo.currentData()
+        if not isinstance(raw, str) or not raw.strip() or callback is None:
+            return
+        try:
+            selected = callback(raw)
             if selected is not None:
                 self._header_selection_explicit = True
             self._reload_header_catalog(selected or raw)

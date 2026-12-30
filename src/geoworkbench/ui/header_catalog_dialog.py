@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
@@ -217,12 +218,16 @@ class HeaderCatalogDialog(QDialog):
         language: AppLanguage = AppLanguage.RU,
         selection_mode: bool = False,
         target_template_id: str | None = None,
+        family_choices: tuple[tuple[str, str], ...] = (),
+        include_linked: bool = True,
     ) -> None:
         super().__init__(parent)
         self.controller = controller
         self.language = language
         self.selection_mode = selection_mode
         self.target_template_id = target_template_id
+        self.family_choices = family_choices
+        self.include_linked = include_linked
         self.selected_catalog_id: str | None = None
         self._refreshing = False
         self.setWindowTitle(
@@ -246,6 +251,20 @@ class HeaderCatalogDialog(QDialog):
         self.orientation.addItem(self._t("portrait"), "portrait")
         self.orientation.addItem(self._t("landscape"), "landscape")
         self.orientation.currentIndexChanged.connect(self._orientation_changed)
+        self.header_language_combo = QComboBox()
+        self.header_language_combo.setObjectName("header-catalog-language")
+        self.header_language_combo.addItem({
+            AppLanguage.RU: "Не указан", AppLanguage.KK: "Көрсетілмеген", AppLanguage.EN: "Unspecified",
+        }[language], None)
+        self.header_language_combo.addItem({
+            AppLanguage.RU: "Все языки", AppLanguage.KK: "Барлық тілдер", AppLanguage.EN: "All languages",
+        }[language], "all")
+        for label, code in (("Русский", "ru"), ("Қазақша", "kk"), ("English", "en")):
+            self.header_language_combo.addItem(label, code)
+        self.header_language_combo.currentIndexChanged.connect(self._variant_changed)
+        self.header_family_combo = QComboBox()
+        self.header_family_combo.setObjectName("header-catalog-family")
+        self.header_family_combo.currentIndexChanged.connect(self._variant_changed)
 
         add_button = QPushButton(self._t("add"))
         add_button.clicked.connect(self._add)
@@ -282,6 +301,12 @@ class HeaderCatalogDialog(QDialog):
         right.addWidget(self.details)
         form = QFormLayout()
         form.addRow(self._t("preferred"), self.orientation)
+        form.addRow({
+            AppLanguage.RU: "Язык шапки", AppLanguage.KK: "Тақырып тілі", AppLanguage.EN: "Header language",
+        }[language], self.header_language_combo)
+        form.addRow({
+            AppLanguage.RU: "Семейство формы", AppLanguage.KK: "Пішіндер тобы", AppLanguage.EN: "Form family",
+        }[language], self.header_family_combo)
         right.addLayout(form)
         right.addWidget(self.preview_button)
         if selection_mode:
@@ -309,7 +334,7 @@ class HeaderCatalogDialog(QDialog):
         selected_id = selected_id or self._selected_id()
         self._refreshing = True
         self.list.clear()
-        for item in self.controller.header_catalog_items(self.language):
+        for item in self._available_items():
             label = item.name + (f"  [{self._t('factory_tag')}]" if item.read_only else "")
             row = QListWidgetItem(label)
             row.setData(Qt.ItemDataRole.UserRole, item.catalog_id)
@@ -328,6 +353,14 @@ class HeaderCatalogDialog(QDialog):
         value = row.data(Qt.ItemDataRole.UserRole)
         return str(value) if isinstance(value, str) else None
 
+    def _available_items(self) -> tuple[HeaderCatalogItem, ...]:
+        return tuple(
+            item for item in self.controller.header_catalog_items(
+                self.language, include_language_variants=self.include_linked,
+            )
+            if self.include_linked or not item.form_family_id
+        )
+
     def _selected_item(self) -> HeaderCatalogItem | None:
         selected = self._selected_id()
         if selected is None:
@@ -335,7 +368,7 @@ class HeaderCatalogDialog(QDialog):
         return next(
             (
                 item
-                for item in self.controller.header_catalog_items(self.language)
+                for item in self._available_items()
                 if item.catalog_id == selected
             ),
             None,
@@ -358,18 +391,48 @@ class HeaderCatalogDialog(QDialog):
         self.preview_button.setEnabled(template is not None)
         orientation_names = {key: self._t(key) for key in ("both", "portrait", "landscape")}
         self.details.setText(
-            f"<b>{item.name}</b><br>"
+            f"<b>{escape(item.name)}</b><br>"
             f"{self._t('elements')}: {item.element_count}<br>"
             f"{self._t('height')}: {item.header_height_mm:g} {self._t('mm')}<br>"
             f"{self._t('kind')}: {self._t('factory_read_only' if item.read_only else 'user')}<br>"
-            f"{self._t('orientation')}: {orientation_names.get(item.preferred_orientation, item.preferred_orientation)}"
-            + (f"<br><br>{item.description}" if item.description else "")
+            f"{self._t('orientation')}: {escape(orientation_names.get(item.preferred_orientation, item.preferred_orientation))}"
+            + (f"<br><br>{escape(item.description)}" if item.description else "")
         )
         index = self.orientation.findData(item.preferred_orientation)
         self.orientation.blockSignals(True)
         self.orientation.setCurrentIndex(max(0, index))
         self.orientation.blockSignals(False)
         self.orientation.setEnabled(not item.read_only)
+        self.header_language_combo.blockSignals(True)
+        self.header_family_combo.blockSignals(True)
+        try:
+            preferred = "all" if item.preferred_language == "both" else item.preferred_language
+            self.header_language_combo.setCurrentIndex(max(
+                0, self.header_language_combo.findData(preferred),
+            ))
+            self.header_family_combo.clear()
+            self.header_family_combo.addItem({
+                AppLanguage.RU: "Не связано", AppLanguage.KK: "Байланыстырылмаған", AppLanguage.EN: "Not linked",
+            }[self.language], None)
+            from geoworkbench.forms.print_variants import factory_print_variants
+
+            families: dict[str, str] = {}
+            for variant in factory_print_variants():
+                if variant.language is self.language:
+                    families.setdefault(variant.family_id, variant.form.name)
+            families.update(dict(self.family_choices))
+            if item.form_family_id:
+                families.setdefault(item.form_family_id, item.form_family_id)
+            for family_id, title in sorted(families.items(), key=lambda pair: pair[1].casefold()):
+                self.header_family_combo.addItem(title, family_id)
+            self.header_family_combo.setCurrentIndex(max(
+                0, self.header_family_combo.findData(item.form_family_id),
+            ))
+        finally:
+            self.header_language_combo.blockSignals(False)
+            self.header_family_combo.blockSignals(False)
+        self.header_language_combo.setEnabled(not item.read_only)
+        self.header_family_combo.setEnabled(not item.read_only)
         editable = not item.read_only
         self.rename_button.setEnabled(editable)
         self.delete_button.setEnabled(editable)
@@ -387,6 +450,18 @@ class HeaderCatalogDialog(QDialog):
             return
         self.controller.set_header_preferred_orientation(
             item.catalog_id, str(self.orientation.currentData() or "both"),
+        )
+        self._refresh_details()
+
+    def _variant_changed(self) -> None:
+        if self._refreshing:
+            return
+        item = self._selected_item()
+        if item is None or item.read_only:
+            return
+        self.controller.set_header_variant_metadata(
+            item.catalog_id, language=self.header_language_combo.currentData(),
+            family_id=self.header_family_combo.currentData(),
         )
         self._refresh_details()
 

@@ -39,6 +39,7 @@ from geoworkbench.forms.models import (
 from geoworkbench.forms.preview import FormPreviewController, PreviewCallback
 from geoworkbench.forms.repository import FormRepository
 from geoworkbench.printing.form_width_advisor import FormWidthLevel, audit_form_width
+from geoworkbench.printing.header_catalog import HeaderCatalogItem
 from geoworkbench.printing.text_rendering import draw_oriented_text
 from geoworkbench.tablet.grid_geometry import normalized_grid_lines
 from geoworkbench.tablet.models import TrackKind, minimum_width_for_track_kinds
@@ -209,9 +210,11 @@ class FormStructureEditorDialog(QDialog):
         language: str = "ru",
         dataset: Dataset | None = None,
         preview_callback: PreviewCallback | None = None,
+        header_choices: tuple[HeaderCatalogItem, ...] = (),
     ) -> None:
         super().__init__(parent)
         self.repository = repository
+        self.header_choices = tuple(header_choices)
         self.dataset = dataset
         self.language = language
         self.draft = DraftFormController.create(form)
@@ -259,6 +262,50 @@ class FormStructureEditorDialog(QDialog):
             self._text("Целевой лист", "Мақсатты парақ", "Target sheet"),
             self.page_orientation_combo,
         )
+        self.variant_language_combo = QComboBox()
+        self.variant_language_combo.setObjectName("form-editor-authored-language")
+        self.variant_language_combo.addItem(self._text(
+            "Не указан", "Көрсетілмеген", "Unspecified",
+        ), None)
+        for label, code in (("Русский", "ru"), ("Қазақша", "kk"), ("English", "en")):
+            self.variant_language_combo.addItem(label, code)
+        self.variant_language_combo.setCurrentIndex(max(
+            0, self.variant_language_combo.findData(self.editor.form.authored_language),
+        ))
+        self.variant_language_combo.setToolTip(self._text(
+            "Язык написанных названий, не автоматический перевод.",
+            "Жазылған атаулардың тілі, автоматты аударма емес.",
+            "Language of the authored names, not automatic translation.",
+        ))
+        form_properties.addRow(self._text("Язык формы", "Пішін тілі", "Form language"),
+                               self.variant_language_combo)
+        self.variant_family_combo = QComboBox()
+        self.variant_family_combo.setObjectName("form-editor-family")
+        self.variant_family_combo.addItem(self._text(
+            "Собственное семейство", "Жеке топ", "Own family",
+        ), self.editor.form.form_id)
+        families: dict[str, str] = {}
+        for member in self.repository.list_forms():
+            if not member.read_only and member.family_id != self.editor.form.form_id:
+                families.setdefault(member.family_id, member.name)
+        if self.editor.form.family_id != self.editor.form.form_id:
+            families.setdefault(self.editor.form.family_id, self.editor.form.name)
+        for family, label in sorted(families.items(), key=lambda item: item[1].casefold()):
+            self.variant_family_combo.addItem(label, family)
+        self.variant_family_combo.setCurrentIndex(max(
+            0, self.variant_family_combo.findData(self.editor.form.family_id),
+        ))
+        form_properties.addRow(self._text("Семейство формы", "Пішіндер тобы", "Form family"),
+                               self.variant_family_combo)
+        self.variant_language_combo.currentIndexChanged.connect(self._apply_variant_metadata)
+        self.variant_family_combo.currentIndexChanged.connect(self._apply_variant_metadata)
+        self.linked_header_combo = QComboBox()
+        self.linked_header_combo.setObjectName("form-editor-linked-print-header")
+        self.linked_header_combo.currentIndexChanged.connect(self._apply_linked_header)
+        form_properties.addRow(self._text(
+            "Связанная печатная шапка", "Байланысқан баспа тақырыбы", "Linked print header",
+        ), self.linked_header_combo)
+        self._refresh_linked_header_choices()
         root.addLayout(form_properties)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -753,6 +800,59 @@ class FormStructureEditorDialog(QDialog):
         self._set_width_advice_role(role)
         self.width_advice.setText(text)
 
+    def _apply_variant_metadata(self, _index: int = -1) -> None:
+        if self._updating_properties:
+            return
+        language = self.variant_language_combo.currentData()
+        family = self.variant_family_combo.currentData()
+        self.editor.form.authored_language = language if language in {"ru", "kk", "en"} else None
+        self.editor.form.family_id = family if isinstance(family, str) else self.editor.form.form_id
+        self._refresh_linked_header_choices()
+        self._form_changed()
+
+    def _compatible_header_choices(self) -> tuple[HeaderCatalogItem, ...]:
+        form = self.editor.form
+        return tuple(item for item in self.header_choices if item.supports_form(
+            form.family_id, form.authored_language, form.preferred_page_orientation.value,
+        ))
+
+    def _refresh_linked_header_choices(self) -> None:
+        if not hasattr(self, "linked_header_combo"):
+            return
+        form = self.editor.form
+        current = form.print_header_for_orientation(form.preferred_page_orientation.value)
+        self.linked_header_combo.blockSignals(True)
+        try:
+            self.linked_header_combo.clear()
+            self.linked_header_combo.addItem(self._text(
+                "Без связи", "Байланыссыз", "Not linked",
+            ), None)
+            for item in self._compatible_header_choices():
+                self.linked_header_combo.addItem(item.name, item.catalog_id)
+            if current is not None and self.linked_header_combo.findData(current) < 0:
+                self.linked_header_combo.addItem(self._text(
+                    "Несовместимая/недоступная шапка: ", "Үйлесімсіз/қолжетімсіз тақырып: ",
+                    "Incompatible/unavailable header: ",
+                ) + current, current)
+            self.linked_header_combo.setCurrentIndex(max(0, self.linked_header_combo.findData(current)))
+            self.linked_header_combo.setEnabled(bool(self.header_choices))
+        finally:
+            self.linked_header_combo.blockSignals(False)
+
+    def _apply_linked_header(self, _index: int = -1) -> None:
+        if self._updating_properties or not self.header_choices:
+            return
+        form = self.editor.form
+        target = self.linked_header_combo.currentData()
+        orientation = form.preferred_page_orientation.value
+        if isinstance(target, str):
+            form.print_header_template_ids[orientation] = target
+            form.print_header_template_id = target
+        else:
+            form.print_header_template_ids.pop(orientation, None)
+            form.print_header_template_id = None
+        self._form_changed()
+
     def _apply_page_orientation(self, _index: int = -1) -> None:
         if self._updating_properties:
             return
@@ -764,6 +864,7 @@ class FormStructureEditorDialog(QDialog):
         if self.editor.form.preferred_page_orientation is orientation:
             return
         self.editor.form.preferred_page_orientation = orientation
+        self._refresh_linked_header_choices()
         self._form_changed()
         selected = self._selected_ref()
         self.preview.set_form(self.editor.form, selected[1] if selected else None)
@@ -829,8 +930,15 @@ class FormStructureEditorDialog(QDialog):
                 restored.preferred_page_orientation.value
             )
             self.page_orientation_combo.setCurrentIndex(max(0, index))
+            self.variant_language_combo.setCurrentIndex(max(
+                0, self.variant_language_combo.findData(restored.authored_language),
+            ))
+            self.variant_family_combo.setCurrentIndex(max(
+                0, self.variant_family_combo.findData(restored.family_id),
+            ))
         finally:
             self._updating_properties = False
+        self._refresh_linked_header_choices()
         self.preview_controller.apply(restored)
         self._reload_tree()
         self._update_dirty_state()
@@ -1426,6 +1534,29 @@ class FormStructureEditorDialog(QDialog):
             QMessageBox.warning(self, self.windowTitle(), str(exc))
 
     def _save(self) -> None:
+        form = self.editor.form
+        linked = form.print_header_for_orientation(form.preferred_page_orientation.value)
+        if self.header_choices and linked is not None and not any(
+            item.catalog_id == linked for item in self._compatible_header_choices()
+        ):
+            QMessageBox.warning(self, self.windowTitle(), self._text(
+                "Свяжите шапку того же семейства, языка и ориентации или снимите связь.",
+                "Сол топтағы, тілдегі және бағыттағы тақырыпты байланыстырыңыз немесе байланысты алып тастаңыз.",
+                "Link a header with the same family, language and orientation, or remove the link.",
+            ))
+            return
+        if form.authored_language is not None and any(
+            other.form_id != form.form_id and other.family_id == form.family_id
+            and other.authored_language == form.authored_language
+            and other.preferred_page_orientation is form.preferred_page_orientation
+            for other in self.repository.list_forms()
+        ):
+            QMessageBox.warning(self, self.windowTitle(), self._text(
+                "В этом семействе уже есть форма выбранного языка и ориентации.",
+                "Бұл топта таңдалған тіл мен бағыттағы пішін бұрыннан бар.",
+                "This family already has a form for the selected language and orientation.",
+            ))
+            return
         if not form_fits_a4(
             self.editor.form,
             self.editor.form.preferred_page_orientation,

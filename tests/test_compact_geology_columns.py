@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from geoworkbench.forms.codec import form_from_dict, form_to_dict
+from geoworkbench.forms.codec import FORM_SCHEMA_VERSION, form_from_dict, form_to_dict
 from geoworkbench.forms.models import FormAxisKind, FormColumn, FormDocument, FormTrack
 from geoworkbench.forms.repository import FormRepository
 from geoworkbench.forms.templates import curated_factory_templates, factory_templates
@@ -96,8 +96,12 @@ def test_form_v7_migration_reduces_user_columns_to_stable_targets_once() -> None
     assert restored.columns[0].tracks[0].title_orientation == "vertical_bottom_to_top"
     assert restored.columns[1].width == 300
     assert restored.columns[1].tracks[0].title_orientation == "horizontal"
-    assert encoded["schema_version"] == 20
+    assert encoded["schema_version"] == FORM_SCHEMA_VERSION
+    assert encoded["authored_language"] is None
+    assert restored_again.authored_language is None
     assert restored_again.columns[0].width == 60
+    assert restored_again.columns == restored.columns
+    assert form_to_dict(restored_again) == encoded
 
 
 def test_repository_reads_legacy_user_form_with_compact_widths(tmp_path) -> None:
@@ -299,7 +303,13 @@ def test_v10_form_migration_canonicalizes_lba_caption_direction() -> None:
 
     assert restored.columns[0].title_orientation == "vertical_bottom_to_top"
     assert restored.columns[0].tracks[0].title_orientation == "vertical_bottom_to_top"
-    assert form_to_dict(restored)["schema_version"] == 20
+    encoded = form_to_dict(restored)
+    assert encoded["schema_version"] == FORM_SCHEMA_VERSION
+    assert encoded["authored_language"] is None
+    reopened = form_from_dict(encoded)
+    assert reopened.authored_language is None
+    assert reopened.columns == restored.columns
+    assert form_to_dict(reopened) == encoded
 
 
 def test_rotated_title_renderer_fits_long_single_word_captions() -> None:

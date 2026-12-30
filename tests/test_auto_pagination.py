@@ -194,3 +194,29 @@ def test_multi_page_range_still_preserves_requested_overlap() -> None:
     assert [(p.start, p.end, p.index, p.total) for p in pages] == [
         (100.0, 150.0, 1, 3), (140.0, 190.0, 2, 3), (180.0, 220.0, 3, 3),
     ]
+
+
+def test_automatic_first_page_density_excludes_fixed_non_data_frame():
+    geometry = automatic_tablet_first_page_geometry(
+        canonical_content_height_px=1175,
+        column_header_height_px=520,
+        regular_units_per_page=20.,
+        regular_body_height_mm=174.16,
+        first_body_height_mm=149.69,
+        graph_frame_loss_px=4,
+    )
+    first_body = geometry.target_content_height_px - 520
+    assert geometry.units_per_page == pytest.approx(20. * (first_body - 4) / (655 - 4))
+    assert geometry.units_per_page < 20. * first_body / 655
+
+
+def test_automatic_first_page_rejects_frame_consuming_entire_plot():
+    with pytest.raises(ValueError, match="positive plotting height"):
+        automatic_tablet_first_page_geometry(
+            canonical_content_height_px=100,
+            column_header_height_px=20,
+            regular_units_per_page=20.,
+            regular_body_height_mm=100.,
+            first_body_height_mm=100.,
+            graph_frame_loss_px=60,
+        )

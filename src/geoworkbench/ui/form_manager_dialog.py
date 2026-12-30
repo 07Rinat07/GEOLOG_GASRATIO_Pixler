@@ -35,6 +35,8 @@ from geoworkbench.forms.catalog import (
     visible_factory_forms,
 )
 from geoworkbench.forms.preview import PreviewCallback
+from geoworkbench.forms.print_variants import factory_print_variants
+from geoworkbench.printing.header_catalog import HeaderCatalogItem
 from geoworkbench.form_constructor.preview_revision import PreviewRevisionGate
 from geoworkbench.printing.page_settings import (
     PrintOrientation,
@@ -65,6 +67,7 @@ class FormManagerDialog(QDialog):
         masterlog_sync_callback: Callable[[FormDocument], FormDocument | None] | None = None,
         skf_import_callback: Callable[[Path], tuple[FormDocument, str]] | None = None,
         geosight_import_callback: Callable[[Path], tuple[FormDocument, str]] | None = None,
+        header_choices: tuple[HeaderCatalogItem, ...] = (),
     ) -> None:
         super().__init__(parent)
         self.repository = repository
@@ -78,6 +81,7 @@ class FormManagerDialog(QDialog):
         self.masterlog_sync_callback = masterlog_sync_callback
         self.skf_import_callback = skf_import_callback
         self.geosight_import_callback = geosight_import_callback
+        self.header_choices = tuple(header_choices)
         self.apply_engine = FormApplyEngine()
         self.selected_form: FormDocument | None = None
         self._family_pair_message: str | None = None
@@ -120,6 +124,21 @@ class FormManagerDialog(QDialog):
         )
         self.search_input.textChanged.connect(self._filter_tree)
         left.addWidget(self.search_input)
+        self.factory_language_combo = QComboBox()
+        self.factory_language_combo.setObjectName("form-library-factory-language")
+        self.factory_language_combo.addItem(self._text(
+            "Заводские — язык интерфейса", "Зауыттық — интерфейс тілі", "Factory — interface language",
+        ), "legacy")
+        self.factory_language_combo.addItem(self._text(
+            "Все языковые варианты", "Барлық тілдік нұсқалар", "All language variants",
+        ), "all")
+        for label, code in (("Русский", "ru"), ("Қазақша", "kk"), ("English", "en")):
+            self.factory_language_combo.addItem(label, code)
+        initial_variant = next((v for v in factory_print_variants() if v.form.form_id == self.initial_form_id), None)
+        if initial_variant is not None:
+            self.factory_language_combo.setCurrentIndex(self.factory_language_combo.findData(initial_variant.language.value))
+        left.addWidget(self.factory_language_combo)
+        self.factory_language_combo.currentIndexChanged.connect(self._factory_language_changed)
 
         self._selection_gate = PreviewRevisionGate()
         self._selection_timer = QTimer(self)
@@ -323,14 +342,37 @@ class FormManagerDialog(QDialog):
     def _text(self, ru: str, kk: str, en: str) -> str:
         return {"ru": ru, "kk": kk, "en": en}.get(self.language, ru)
 
+    def _factory_language_changed(self, _index: int = -1) -> None:
+        previous = self._current()
+        selected_id = previous.form_id if previous is not None else None
+        if previous is not None and previous.origin.value == "factory":
+            matching = [
+                item for item in self._factory_forms()
+                if item.family_id == previous.family_id
+                and item.preferred_page_orientation is previous.preferred_page_orientation
+            ]
+            if self.factory_language_combo.currentData() == "all":
+                matching = [item for item in matching if item.authored_language == previous.authored_language]
+            if len(matching) == 1:
+                selected_id = matching[0].form_id
+        self.reload(selected_id)
+
     def _factory_forms(self) -> list[FormDocument]:
         """Use the same complete factory catalog as create/save dialogs."""
 
+        selected = self.factory_language_combo.currentData()
+        if selected != "legacy":
+            return [
+                variant.form for variant in factory_print_variants()
+                if selected == "all" or variant.language.value == selected
+            ]
         return list(visible_factory_forms(self.dataset, self.language))
 
     def _available_forms(self) -> list[FormDocument]:
         """Return the authoritative catalog used by every form workflow."""
 
+        if self.factory_language_combo.currentData() != "legacy":
+            return [*self._factory_forms(), *self.repository.list_forms()]
         return list(
             complete_form_catalog(self.repository, self.dataset, self.language)
         )
@@ -800,6 +842,7 @@ class FormManagerDialog(QDialog):
                     self._available_forms(),
                     family_id=form.family_id,
                     orientation=requested.value,
+                    language=form.authored_language,
                 )
             except ValueError:
                 paired = None
@@ -841,9 +884,15 @@ class FormManagerDialog(QDialog):
             dialog.form_name,
             dialog.axis_kind,
             preferred_page_orientation=dialog.page_orientation,
+            authored_language=dialog.authored_language,
         )
         self.repository.save(form)
         self.reload(form.form_id)
+
+    def _editable_copy(self, source: FormDocument, *, name: str) -> FormDocument:
+        return source.editable_copy(name=name, header_families={
+            item.catalog_id: item.form_family_id for item in self.header_choices
+        })
 
     def _copy(self) -> None:
         source = self._current()
@@ -857,7 +906,7 @@ class FormManagerDialog(QDialog):
         )
         if not ok or not name.strip():
             return
-        copy = source.editable_copy(name=name.strip())
+        copy = self._editable_copy(source, name=name.strip())
         self.repository.save(copy)
         self.reload(copy.form_id)
 
@@ -878,7 +927,7 @@ class FormManagerDialog(QDialog):
             )
             if not ok or not name.strip():
                 return
-            form = form.editable_copy(name=name.strip())
+            form = self._editable_copy(form, name=name.strip())
             self.repository.save(form)
         dialog = FormStructureEditorDialog(
             form,
@@ -887,6 +936,7 @@ class FormManagerDialog(QDialog):
             language=self.language,
             dataset=self.dataset,
             preview_callback=self.preview_callback,
+            header_choices=self.header_choices,
         )
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.saved_form is not None:
             self.reload(dialog.saved_form.form_id)
@@ -1004,10 +1054,10 @@ class FormManagerDialog(QDialog):
             payload = json.loads(Path(filename).read_text(encoding="utf-8"))
             form = form_from_dict(payload)
             if form.read_only:
-                form = form.editable_copy(name=form.name)
+                form = self._editable_copy(form, name=form.name)
             if any(existing.form_id == form.form_id for existing in self.repository.list_forms()):
-                form = form.editable_copy(
-                    name=f"{form.name} — {self._text('импорт', 'импорт', 'import')}"
+                form = self._editable_copy(
+                    form, name=f"{form.name} — {self._text('импорт', 'импорт', 'import')}"
                 )
             self.repository.save(form)
             self.reload(form.form_id)

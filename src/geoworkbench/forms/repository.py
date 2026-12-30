@@ -51,6 +51,16 @@ class FormRepository:
     def save(self, form: FormDocument) -> Path:
         if form.read_only:
             raise PermissionError("Готовую или заводскую форму нельзя перезаписывать")
+        form.validate()
+        if form.authored_language is not None:
+            if any(
+                item.form_id != form.form_id
+                and item.family_id == form.family_id
+                and item.authored_language == form.authored_language
+                and item.preferred_page_orientation is form.preferred_page_orientation
+                for item in self.list_forms()
+            ):
+                raise ValueError("Ambiguous form family/language/orientation")
         target = self.folder_for_axis(form.axis_kind) / f"{form.form_id}.json"
         self._write_form(form, target)
         self._remove_other_copies(form.form_id, keep=target)
