@@ -27,6 +27,22 @@ def make_image_asset() -> ImageAsset:
     return ImageAsset(f"sha256:{digest}", "logo.png", "image/png", PNG)
 
 
+def test_masterlog_header_close_finishes_once_without_rejection(qapp) -> None:
+    controller = MasterlogTemplateController(ProjectSession())
+    template = controller.create("Close result")
+    dialog = MasterlogHeaderDialog(controller, template.template_id)
+    results = []
+    dialog.finished.connect(results.append)
+    dialog.show()
+    try:
+        buttons = dialog.findChild(QDialogButtonBox)
+        buttons.button(QDialogButtonBox.StandardButton.Close).click()
+        assert not dialog.isVisible()
+        assert results == [dialog.DialogCode.Accepted]
+    finally:
+        dialog.close()
+
+
 def test_masterlog_header_dialog_lists_elements(qapp) -> None:
     controller = MasterlogTemplateController(ProjectSession())
     template = controller.create("Standard")
