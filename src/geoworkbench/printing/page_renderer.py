@@ -16,6 +16,7 @@ from geoworkbench.printing.print_layout import (
 from geoworkbench.printing.tablet_print import (
     TabletPrintError,
     TabletPrintSnapshot,
+    TabletRasterBudgetError,
     TabletRasterPlacement,
     physical_depth_samples_from_placement,
     capture_tablet_print_snapshot,
@@ -273,7 +274,7 @@ def paint_widget_page(
         painter.scale(scale, scale)
         widget.render(painter, QPoint())
     except Exception as exc:
-        if isinstance(exc, PageRenderError):
+        if isinstance(exc, (PageRenderError, TabletRasterBudgetError)):
             raise
         detail = str(exc).strip()
         cause = type(exc).__name__ + (f": {detail}" if detail else "")

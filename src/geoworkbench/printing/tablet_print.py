@@ -20,6 +20,7 @@ from geoworkbench.printing.print_layout import (
     PrintScaleMode,
 )
 from geoworkbench.services.gas_curve_presentation import GAS_SCREEN_POINT_SIZE_PX
+from geoworkbench.services.localization import AppLanguage
 from geoworkbench.tablet.grid_renderer import TabletGridOverlay, TabletGridRenderer
 from geoworkbench.tablet.models import CurveLineStyle
 from geoworkbench.tablet.tablet_view import (
@@ -36,6 +37,11 @@ from geoworkbench.tablet.vertical_ruler import (
 _HEADER_GAP_FRACTION = 0.006
 _PRINT_CURVE_MIN_WIDTH = 1.55
 _PRINT_CURVE_DENSE_MIN_WIDTH = 1.35
+# The Qt JPEG writer used by PDF cannot encode dimensions above 65,500.
+# Bound the combined live ARGB column rasters to the same pixel budget as
+# a standalone raster-page export. Do not lower resolution or omit columns.
+_MAX_TABLET_RASTER_SIDE = 65_500
+_MAX_TABLET_RASTER_PIXELS = 80_000_000
 
 
 @dataclass(slots=True)
@@ -177,6 +183,24 @@ def _activate_layout_tree(widget: QWidget) -> None:
 
 class TabletPrintError(RuntimeError):
     pass
+
+
+class TabletRasterBudgetError(ValueError):
+    """The requested sheet would exceed the supported raster resource budget."""
+
+
+def _raster_budget_error(language: AppLanguage) -> TabletRasterBudgetError:
+    return TabletRasterBudgetError({
+        AppLanguage.RU: "Размер растров печати превышает безопасный предел; выберите меньший лист или меньший DPI",
+        AppLanguage.KK: "Баспа растрларының өлшемі қауіпсіз шектен асты; кішірек парақты немесе төменірек DPI таңдаңыз",
+        AppLanguage.EN: "Print raster size exceeds the safe limit; choose smaller media or lower DPI",
+    }[language])
+
+
+def _validate_raster_budget(sizes: tuple[tuple[int, int], ...], language: AppLanguage) -> None:
+    if (any(max(width, height) > _MAX_TABLET_RASTER_SIDE for width, height in sizes)
+            or sum(width * height for width, height in sizes) > _MAX_TABLET_RASTER_PIXELS):
+        raise _raster_budget_error(language)
 
 
 def _settled_print_header_height(rendered: tuple[RenderedTrack, ...]) -> int:
@@ -565,6 +589,12 @@ def capture_tablet_print_snapshot(
                 overlay.set_print_suppressed(not print_grid)
 
         for _attempt in range(6):
+            # A Fit aspect can produce extreme logical widths before the
+            # widget geometry settles. Reject an unencodable width early.
+            if any(round(width * raster_scale) > _MAX_TABLET_RASTER_SIDE
+                   for width, required in zip(layout.widths, _intersecting_columns(layout, continuation), strict=True)
+                   if required):
+                raise _raster_budget_error(tablet.print_language)
             for item, width in zip(rendered, layout.widths, strict=True):
                 item.widget.set_track_width(width)
             _activate_layout_tree(tablet)
@@ -681,8 +711,16 @@ def capture_tablet_print_snapshot(
         required_columns = _intersecting_columns(layout, continuation)
         if not any(required_columns):
             raise TabletPrintError("Requested continuation contains no selected tracks")
-        for track_index, (item, logical_width, required) in enumerate(zip(
-            rendered, layout.widths, required_columns, strict=True,
+        pixel_height = max(1, round(content_height * raster_scale))
+        pixel_widths = tuple(max(1, round(width * raster_scale)) for width in layout.widths)
+        # Validate the entire required sheet before allocating even its first
+        # column. Uncaptured continuation columns do not consume this budget.
+        _validate_raster_budget(tuple(
+            (width, pixel_height)
+            for width, required in zip(pixel_widths, required_columns, strict=True) if required
+        ), tablet.print_language)
+        for track_index, (item, pixel_width, required) in enumerate(zip(
+            rendered, pixel_widths, required_columns, strict=True,
         )):
             if not required:
                 # No QImage allocation, QWidget.render or annotation paint for
@@ -691,11 +729,7 @@ def capture_tablet_print_snapshot(
                 continue
             # Every track uses one canonical height, so the repeated-header crop
             # cannot include graph pixels from a differently sized column.
-            logical_height = content_height
-            pixel_size = QSize(
-                max(1, round(logical_width * raster_scale)),
-                max(1, round(logical_height * raster_scale)),
-            )
+            pixel_size = QSize(pixel_width, pixel_height)
             image = QImage(
                 pixel_size,
                 QImage.Format.Format_ARGB32_Premultiplied,
