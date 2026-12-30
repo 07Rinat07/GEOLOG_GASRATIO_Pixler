@@ -20,7 +20,7 @@ from geoworkbench.tablet.tablet_view import TabletTrackWidget, TabletView
 from geoworkbench.printing.form_column_layout import original_column_layout
 
 
-def _oversized_tablet():
+def _oversized_tablet(*, gas_title="Synthetic gas", gas_width=250):
     depth = np.linspace(1000.0, 1080.0, 81)
     dataset = Dataset("synthetic-legend", "Synthetic legend", DatasetKind.GTI, DepthDomain.MD, depth)
     mnemonics = [f"G{i:02d}" for i in range(1, 19)]
@@ -30,7 +30,7 @@ def _oversized_tablet():
     tablet.resize(1000, 760)
     tablet.set_layout_and_dataset(TabletLayout([
         TrackDefinition("depth", "Depth", TrackKind.DEPTH, width=65),
-        TrackDefinition("gas", "Synthetic gas", TrackKind.GAS, mnemonics, width=250),
+        TrackDefinition("gas", gas_title, TrackKind.GAS, mnemonics, width=gas_width),
         TrackDefinition("small", "Short legend", TrackKind.GAS, mnemonics[:3], width=150),
     ], visible_depth_top=1000.0, visible_depth_bottom=1040.0), dataset)
     return tablet, mnemonics
@@ -435,6 +435,143 @@ def test_fit_oversized_legend_uses_same_width_and_full_graph_band(
                 assert a == pytest.approx(b, abs=1.)
         assert all(not label.isHidden() for item in tablet.printable_tracks()
                    for label in item.widget._curve_header_labels.values())
+    finally:
+        tablet.close()
+        qapp.processEvents()
+
+
+@pytest.mark.parametrize("gas_width, repetitions", ((600, 12), (900, 16)))
+def test_fit_legend_rows_budget_fitted_wrapped_title(qapp, tmp_path, monkeypatch, gas_width, repetitions):
+    from geoworkbench.printing.form_column_layout import adaptive_column_layout
+    from geoworkbench.tablet.header_geometry import CURVE_HEADER_BOTTOM_CLEARANCE, CURVE_HEADER_PRINT_ROW_HEIGHT
+
+    title = "Reservoir gas composition and calibrated component analysis " * repetitions
+    tablet, mnemonics = _oversized_tablet(gas_title=title, gas_width=gas_width)
+    tablet.show()
+    qapp.processEvents()
+    tracks = tablet.printable_tracks()
+    gas = next(item.widget for item in tracks if item.definition.track_id == "gas")
+    before = (tablet.size(), tablet.visible_depth_range,
+              tuple((i.widget.display_width, i.widget.synchronized_header_heights) for i in tracks))
+    screen_title_height = max(i.widget.natural_title_header_height for i in tracks)
+    target = tmp_path / "wrapped-title.pdf"
+    job = PrintJobSettings(
+        output_format=PrintOutputFormat.PDF, target=target, dpi=150,
+        page=PrintPageSettings(page_format=PrintPageFormat.A4, orientation=PrintOrientation.LANDSCAPE,
+                               scale_mode=PrintScaleMode.FIT, fit_form_columns=True),
+        pagination=PrintPaginationSettings(range_mode=PrintRangeMode.CUSTOM, custom_start=1005.,
+                                           custom_end=1075., units_per_page=35., auto_units_per_page=False),
+        header_placement=PrintHeaderPlacement.FIRST_PAGE, repeat_column_header_at_bottom=True,
+        strict_unicode=False,
+    )
+    observed = []
+    original = TabletTrackWidget.render
+
+    def capture(widget, *args, **kwargs):
+        if widget.definition.track_id == "gas":
+            observed.append((widget.display_width, widget.natural_title_header_height, tuple(
+                key for key, label in widget._curve_header_labels.items() if not label.isHidden()
+            )))
+        return original(widget, *args, **kwargs)
+
+    monkeypatch.setattr(TabletTrackWidget, "render", capture)
+    context = PrintDocumentContext("Masterlog")
+    try:
+        plan = build_document_plan(tablet, job, context=context)
+        layout = adaptive_column_layout(
+            [i.definition for i in tracks], page_aspect_ratio=plan.tablet_page_aspect_ratio,
+            content_height=plan.fixed_fit_layout_body_height_px,
+        )
+        assert gas_width > layout.widths[1]
+        assert (tablet.size(), tablet.visible_depth_range,
+                tuple((i.widget.display_width, i.widget.synchronized_header_heights) for i in tracks)) == before
+        graphs = [p for p in plan.pages if p.has_vertical_range]
+        legends = [p for p in plan.pages if p.is_column_header_page]
+        head = [p for p in legends if p.index < graphs[0].index]
+        tail = [p for p in legends if p.index > graphs[-1].index]
+        assert [p.column_header_rows for p in head] == [p.column_header_rows for p in tail]
+        result = export_document_pdf(tablet, target, job, context=context, overwrite=True)
+        assert result.page_count == plan.page_count
+        assert (tablet.size(), tablet.visible_depth_range,
+                tuple((i.widget.display_width, i.widget.synchronized_header_heights) for i in tracks)) == before
+        assert gas.title.text() == title
+        assert all(not label.isHidden() for label in gas._curve_header_labels.values())
+        assert len(observed) == plan.page_count
+        measured_title_height = max(height for _, height, _ in observed)
+        assert measured_title_height > screen_title_height
+        capacity = int(layout.total_width / plan.tablet_page_aspect_ratio)
+        for page, (width, height, rows) in zip(plan.pages, observed, strict=True):
+            assert width == layout.widths[1]
+            assert height == measured_title_height
+            if page.column_header_rows is None:
+                assert rows == ()
+            else:
+                start, end = page.column_header_rows
+                assert rows == tuple(mnemonics[start:end])
+                assert height + len(rows)*CURVE_HEADER_PRINT_ROW_HEIGHT + CURVE_HEADER_BOTTOM_CLEARANCE <= capacity
+        assert [i for p in head for i in range(*p.column_header_rows)] == list(range(len(mnemonics)))
+        with fitz.open(target) as pdf:
+            assert len(pdf) == plan.page_count
+            for rendered in pdf:
+                images = rendered.get_image_info()
+                assert len(images) == 3
+                assert all(rendered.rect.contains(fitz.Rect(i["bbox"])) for i in images)
+    finally:
+        tablet.close()
+        qapp.processEvents()
+
+
+def test_actual_size_legend_geometry_uses_original_not_wider_screen_title(
+    qapp, tmp_path, monkeypatch,
+):
+    # An expanded interactive column is narrower at its authored print width.
+    title = "Reservoir gas composition and calibrated component analysis " * 5
+    tablet, mnemonics = _oversized_tablet(gas_title=title)
+    tablet.show()
+    qapp.processEvents()
+    gas = next(i.widget for i in tablet.printable_tracks() if i.definition.track_id == "gas")
+    gas.set_track_width(900)
+    old_width = gas.display_width
+    old_title_height = gas.natural_title_header_height
+    old_range = tablet.visible_depth_range
+    target = tmp_path / "actual-wrapped.pdf"
+    job = PrintJobSettings(
+        output_format=PrintOutputFormat.PDF, target=target, dpi=150,
+        page=PrintPageSettings(page_format=PrintPageFormat.A4, orientation=PrintOrientation.LANDSCAPE,
+                               scale_mode=PrintScaleMode.ACTUAL_SIZE),
+        pagination=PrintPaginationSettings(range_mode=PrintRangeMode.CUSTOM, custom_start=1005.,
+                                           custom_end=1075., units_per_page=35., auto_units_per_page=False),
+        header_placement=PrintHeaderPlacement.FIRST_PAGE, repeat_column_header_at_bottom=False,
+        strict_unicode=False,
+    )
+    real_render = TabletTrackWidget.render
+    seen = []
+
+    def capture(widget, *args, **kwargs):
+        if widget.definition.track_id == "gas":
+            seen.append((widget.display_width, widget.natural_title_header_height,
+                         tuple(key for key, label in widget._curve_header_labels.items() if not label.isHidden())))
+        return real_render(widget, *args, **kwargs)
+
+    monkeypatch.setattr(TabletTrackWidget, "render", capture)
+    context = PrintDocumentContext("Masterlog")
+    try:
+        plan = build_document_plan(tablet, job, context=context)
+        assert gas.display_width == old_width
+        assert plan.continuation_count == 1
+        result = export_document_pdf(tablet, target, job, context=context, overwrite=True)
+        assert result.page_count == plan.page_count
+        assert gas.display_width == old_width and tablet.visible_depth_range == old_range
+        assert len(seen) == plan.page_count
+        original_title_height = max(height for _, height, _ in seen)
+        assert original_title_height > old_title_height
+        for page, (width, height, rows) in zip(plan.pages, seen, strict=True):
+            assert width == 250 and height == original_title_height
+            assert rows == (tuple(mnemonics[slice(*page.column_header_rows)]) if page.is_column_header_page else ())
+        with fitz.open(target) as pdf:
+            assert len(pdf) == plan.page_count
+            for p in pdf:
+                assert all(p.rect.contains(fitz.Rect(i["bbox"])) for i in p.get_image_info())
     finally:
         tablet.close()
         qapp.processEvents()

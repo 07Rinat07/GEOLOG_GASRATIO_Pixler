@@ -285,7 +285,12 @@ def build_document_plan(
                     else original_column_layout(selected_definitions)
                 )
                 fit_body_capacity = floor(fit_layout.total_width / fit_aspect)
-                title_band = max(item.widget.natural_title_header_height for item in printable_tracks)
+                # Measure the wrapping at the same immutable Fit widths
+                # that capture uses, not at the current interactive widths.
+                title_band = max(
+                    item.widget.title_header_height_for_width(width)
+                    for item, width in zip(printable_tracks, fit_layout.widths, strict=True)
+                )
                 row_count = max(item.widget.print_curve_header_row_count for item in printable_tracks)
                 row_capacity = (fit_body_capacity - title_band - CURVE_HEADER_BOTTOM_CLEARANCE - 8) // CURVE_HEADER_PRINT_ROW_HEIGHT
                 if row_count <= 0 or row_capacity <= 0 or fit_body_capacity <= 2:
@@ -444,7 +449,11 @@ def build_document_plan(
                 # Keep complete legend rows on dedicated sheets for every
                 # horizontal strip. Every graph uses the full paper band,
                 # retaining the physical column widths and shared depth density.
-                title_band = max(item.widget.natural_title_header_height for item in printable_tracks)
+                original_layout = original_column_layout([item.definition for item in printable_tracks])
+                title_band = max(
+                    item.widget.title_header_height_for_width(width)
+                    for item, width in zip(printable_tracks, original_layout.widths, strict=True)
+                )
                 row_count = max(item.widget.print_curve_header_row_count for item in printable_tracks)
                 # Allow for settled widget frames, layout and raster rounding.
                 row_capacity = (regular_total - title_band - CURVE_HEADER_BOTTOM_CLEARANCE - 8) // CURVE_HEADER_PRINT_ROW_HEIGHT
