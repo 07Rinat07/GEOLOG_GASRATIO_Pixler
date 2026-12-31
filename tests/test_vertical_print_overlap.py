@@ -7,9 +7,11 @@ import numpy as np
 import pytest
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QPageLayout, QPainter, QPdfWriter
-from PySide6.QtPrintSupport import QPrinter
+from PySide6.QtPrintSupport import QPrinter, QPrintPreviewWidget
 from shiboken6 import delete, isValid
 
+import geoworkbench.printing.document_renderer as renderer
+from geoworkbench.services.print_jobs import PrintJobExecutor
 from geoworkbench.domain.models import Dataset, DatasetKind, DepthDomain
 from geoworkbench.printing.auto_pagination import overlapping_page_ranges
 from geoworkbench.printing.document_export import export_document_pdf, render_document_to_printer
@@ -35,7 +37,7 @@ def _ranges(plan):
 @pytest.mark.parametrize("scale", list(PrintScaleMode))
 @pytest.mark.parametrize("axis", ["MD", "TIME"])
 @pytest.mark.parametrize("language", list(AppLanguage))
-def test_real_tablet_planner_preserves_requested_vertical_overlap(qapp, tmp_path, scale, axis, language):
+def test_real_tablet_planner_preserves_requested_vertical_overlap(qapp, tmp_path, scale, axis, language, monkeypatch):
     if axis == "TIME":
         full, selected, units, overlap = (0., 86400.), (3600., 75600.), 18000., 600.
         domain = DepthDomain.TIME
@@ -127,6 +129,60 @@ def test_real_tablet_planner_preserves_requested_vertical_overlap(qapp, tmp_path
                 assert sheet.get_images()
         # QPrinter in PdfFormat exercises the printer renderer without
         # sending a physical job or asserting physical 1:N calibration.
+        # Both production paths paginate a detached tablet. The live widget
+        # probed above can have different header metrics on offscreen Qt.
+        painted = []
+        paint = renderer.paint_document_page
+
+        def record(widget, *args, **kwargs):
+            page = kwargs["page"]
+            assert widget is not view and widget.property("geoworkbench-print-clone")
+            if page.has_vertical_range:
+                assert widget.visible_depth_range == pytest.approx((page.start, page.end))
+            paint(widget, *args, **kwargs)
+            painted.append((page.vertical.index, page.start, page.end, page.has_vertical_range))
+
+        monkeypatch.setattr(renderer, "paint_document_page", record)
+        executor = PrintJobExecutor()
+        device = QPrinter(QPrinter.PrinterMode.HighResolution)
+        device.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+        device.setOutputFileName(str(tmp_path / "preview.pdf"))
+        executor.configure_printer(device, view, job)
+        preview = QPrintPreviewWidget(device)
+        errors = []
+        counts = []
+
+        def draw(requested):
+            try:
+                counts.append(executor.render_preview(
+                    view, requested, job, source_name="Overlap verification", language=language,
+                ))
+            except Exception as exc:
+                errors.append(exc)
+
+        try:
+            preview.paintRequested.connect(draw)
+            preview.updatePreview()
+            if errors:
+                raise errors[0]
+            assert counts == [preview.pageCount()] == [len(painted)]
+        finally:
+            preview.close()
+            delete(preview)
+        preview_pages = tuple(painted)
+        assert preview_pages
+        bounds = sorted({i: (a, b) for i, a, b, graph in painted if graph}.items())
+        assert bounds[0][1][0] == pytest.approx(selected[0])
+        assert bounds[-1][1][1] == pytest.approx(selected[1])
+        for (_, (a, b)), (_, (c, d)) in zip(bounds, bounds[1:]):
+            assert a < c < b < d
+            assert b - c == pytest.approx(overlap)
+        painted.clear()
+        production_pdf = tmp_path / "export-overlap.pdf"
+        result = export_document_pdf(view, production_pdf, job, context=context)
+        assert result.page_count == len(actual.pages)
+        assert tuple(painted) == preview_pages
+        painted.clear()
         printer_target = tmp_path / "printer-overlap.pdf"
         printer = QPrinter(QPrinter.PrinterMode.HighResolution)
         printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
@@ -136,12 +192,14 @@ def test_real_tablet_planner_preserves_requested_vertical_overlap(qapp, tmp_path
         printer.setPageOrientation(QPageLayout.Orientation.Portrait)
         printer.setPageMargins(job.page.qt_margins, QPageLayout.Unit.Millimeter)
         count = render_document_to_printer(view, printer, job, context=context)
-        with fitz.open(printer_target) as printed, fitz.open(target) as exported:
+        assert tuple(painted) == preview_pages
+        with fitz.open(printer_target) as printed, fitz.open(production_pdf) as exported:
             assert count == printed.page_count == exported.page_count
             for actual_sheet, pdf_sheet in zip(printed, exported, strict=True):
                 assert actual_sheet.rect.width == pytest.approx(pdf_sheet.rect.width, abs=2)
                 assert actual_sheet.rect.height == pytest.approx(pdf_sheet.rect.height, abs=2)
                 assert " ".join(actual_sheet.get_text().split()) == " ".join(pdf_sheet.get_text().split())
+                assert pdf_sheet.get_images()
                 assert actual_sheet.get_images()
         if axis == "MD":
             assert set(probes) == {page.index for page in actual.pages if page.has_vertical_range}
