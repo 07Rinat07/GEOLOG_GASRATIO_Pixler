@@ -2,13 +2,35 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+import re
 import tempfile
 
 from geoworkbench.brand import APPLICATION_DISPLAY_NAME
 from geoworkbench.forms.codec import FormFormatError, form_from_dict, form_to_dict
 from geoworkbench.forms.models import FormAxisKind, FormDocument, FormTemplateOrigin
 from geoworkbench.forms.naming import polished_ready_form_name
+
+
+class FormStorageIdentityError(FormFormatError):
+    """An opaque form identity cannot safely name a repository file."""
+
+
+class FormIdentityConflictError(FormFormatError):
+    """More than one stored document claims the same identity."""
+
+
+def _storage_filename(form_id: str) -> str:
+    # Model identities may include colons (virtual factory variants), but
+    # persisted identities must also be portable Windows file-name components.
+    if (
+        not isinstance(form_id, str)
+        or not re.fullmatch(r"[\w.-]{1,160}", form_id)
+        or form_id in {".", ".."}
+        or PureWindowsPath(f"{form_id}.json").is_reserved()
+    ):
+        raise FormStorageIdentityError("Invalid form storage identity")
+    return f"{form_id}.json"
 
 
 class FormRepository:
@@ -49,9 +71,24 @@ class FormRepository:
         return self._root / folder
 
     def save(self, form: FormDocument) -> Path:
+        filename = _storage_filename(form.form_id)
         if form.read_only:
             raise PermissionError("Готовую или заводскую форму нельзя перезаписывать")
         form.validate()
+        self._ensure_upgraded()
+        paths = self._existing_paths(form.form_id)
+        if self._ready_path(form.form_id) in paths:
+            raise PermissionError("Готовую или заводскую форму нельзя перезаписывать")
+        if len(paths) > 1:
+            raise FormIdentityConflictError("Conflicting stored form identity")
+        existing_path = paths[0] if paths else None
+        if existing_path is not None:
+            # Incoming mutable metadata cannot grant write access to an
+            # existing protected identity or the reserved ready namespace.
+            with existing_path.open("r", encoding="utf-8") as stream:
+                existing = form_from_dict(json.load(stream))
+            if existing.read_only:
+                raise PermissionError("Готовую или заводскую форму нельзя перезаписывать")
         if form.authored_language is not None:
             if any(
                 item.form_id != form.form_id
@@ -61,24 +98,34 @@ class FormRepository:
                 for item in self.list_forms()
             ):
                 raise ValueError("Ambiguous form family/language/orientation")
-        target = self.folder_for_axis(form.axis_kind) / f"{form.form_id}.json"
+        target = self.folder_for_axis(form.axis_kind) / filename
         self._write_form(form, target)
-        self._remove_other_copies(form.form_id, keep=target)
+        if existing_path is not None and existing_path != target:
+            existing_path.unlink(missing_ok=True)
         return target
 
     def load(self, form_id: str) -> FormDocument:
+        _storage_filename(form_id)
         self._ensure_upgraded()
         target = self._find_path(form_id)
         if target is None:
             raise FileNotFoundError(form_id)
         with target.open("r", encoding="utf-8") as stream:
-            return form_from_dict(json.load(stream))
+            form = form_from_dict(json.load(stream))
+        self._validate_ready_record(target, form)
+        return form
 
     def delete(self, form_id: str) -> None:
+        _storage_filename(form_id)
         self._ensure_upgraded()
-        target = self._find_path(form_id)
-        if target is None:
+        paths = self._existing_paths(form_id)
+        if self._ready_path(form_id) in paths:
+            raise PermissionError("Готовую или заводскую форму нельзя удалить")
+        if len(paths) > 1:
+            raise FormIdentityConflictError("Conflicting stored form identity")
+        if not paths:
             raise FileNotFoundError(form_id)
+        target = paths[0]
         with target.open("r", encoding="utf-8") as stream:
             form = form_from_dict(json.load(stream))
         if form.read_only:
@@ -98,6 +145,17 @@ class FormRepository:
             try:
                 with path.open("r", encoding="utf-8") as stream:
                     form = form_from_dict(json.load(stream))
+                _storage_filename(form.form_id)
+                self._validate_ready_record(path, form)
+                ready = self._ready_path(form.form_id)
+                if path != ready and ready.exists():
+                    # load() resolves the protected identity first. The
+                    # conflicting editable file is preserved but not offered
+                    # as another view of that identity.
+                    self._load_errors.append((path, "Conflicting protected form identity"))
+                    continue
+                if path != ready and len(self._existing_paths(form.form_id)) > 1:
+                    raise FormIdentityConflictError("Conflicting stored form identity")
                 if form.form_id in seen_ids:
                     continue
                 seen_ids.add(form.form_id)
@@ -130,6 +188,15 @@ class FormRepository:
                 with path.open("r", encoding="utf-8") as stream:
                     raw = json.load(stream)
                 form = form_from_dict(raw)
+                filename = _storage_filename(form.form_id)
+                self._validate_ready_record(path, form)
+                ready = self._ready_path(form.form_id)
+                if path != ready and ready.exists():
+                    raise PermissionError("Conflicting protected form identity")
+                if path != ready and any(
+                    other != path for other in self._existing_paths(form.form_id)
+                ):
+                    raise FormIdentityConflictError("Conflicting stored form identity")
                 polished_name = polished_ready_form_name(form.name)
                 promoted_now = polished_name is not None
                 changed_identity = False
@@ -153,16 +220,19 @@ class FormRepository:
                     form.validate()
 
                 target = (
-                    self._root / self.READY_FOLDER / f"{form.form_id}.json"
+                    self._root / self.READY_FOLDER / filename
                     if form.read_only and form.origin is FormTemplateOrigin.FACTORY
-                    else self.folder_for_axis(form.axis_kind) / f"{form.form_id}.json"
+                    else self.folder_for_axis(form.axis_kind) / filename
                 )
                 encoded = form_to_dict(form)
                 normalized_raw = json.dumps(raw, ensure_ascii=False, sort_keys=True)
                 normalized_encoded = json.dumps(encoded, ensure_ascii=False, sort_keys=True)
                 if target != path or normalized_raw != normalized_encoded:
+                    if target != path and target.exists():
+                        raise FormIdentityConflictError("Conflicting stored form identity")
                     self._write_payload(encoded, target)
-                    self._remove_other_copies(form.form_id, keep=target)
+                    # Only the specific source successfully moved belongs to
+                    # this transaction. Never erase another identity claimant.
                     if path != target:
                         path.unlink(missing_ok=True)
                 if promoted_now:
@@ -186,14 +256,35 @@ class FormRepository:
             key=lambda path: (len(path.relative_to(self._root).parts), str(path).casefold()),
         )
 
-    def _find_path(self, form_id: str) -> Path | None:
+    def _ready_path(self, form_id: str) -> Path:
+        return self._root / self.READY_FOLDER / _storage_filename(form_id)
+
+    def _validate_ready_record(self, path: Path, form: FormDocument) -> None:
+        if path.parent == self._root / self.READY_FOLDER and (
+            path != self._ready_path(form.form_id)
+            or not form.read_only
+            or form.origin is not FormTemplateOrigin.FACTORY
+        ):
+            raise FormFormatError("Inconsistent protected form record")
+
+    def _existing_paths(self, form_id: str) -> tuple[Path, ...]:
+        filename = _storage_filename(form_id)
         candidates = (
-            self._root / self.READY_FOLDER / f"{form_id}.json",
-            self._root / self.DEPTH_FOLDER / f"{form_id}.json",
-            self._root / self.TIME_FOLDER / f"{form_id}.json",
-            self._root / f"{form_id}.json",
+            self._ready_path(form_id),
+            self._root / self.DEPTH_FOLDER / filename,
+            self._root / self.TIME_FOLDER / filename,
+            self._root / filename,
         )
-        return next((path for path in candidates if path.exists()), None)
+        return tuple(path for path in candidates if path.exists())
+
+    def _find_path(self, form_id: str) -> Path | None:
+        paths = self._existing_paths(form_id)
+        ready = self._ready_path(form_id)
+        if ready in paths:
+            return ready
+        if len(paths) > 1:
+            raise FormIdentityConflictError("Conflicting stored form identity")
+        return paths[0] if paths else None
 
     def _write_form(self, form: FormDocument, target: Path) -> None:
         self._write_payload(form_to_dict(form), target)
@@ -214,13 +305,3 @@ class FormRepository:
         except Exception:
             Path(temp_name).unlink(missing_ok=True)
             raise
-
-    def _remove_other_copies(self, form_id: str, *, keep: Path) -> None:
-        for candidate in (
-            self._root / self.READY_FOLDER / f"{form_id}.json",
-            self._root / self.DEPTH_FOLDER / f"{form_id}.json",
-            self._root / self.TIME_FOLDER / f"{form_id}.json",
-            self._root / f"{form_id}.json",
-        ):
-            if candidate != keep:
-                candidate.unlink(missing_ok=True)
