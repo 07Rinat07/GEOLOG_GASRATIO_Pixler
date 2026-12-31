@@ -85,8 +85,7 @@ class FormRepository:
         if existing_path is not None:
             # Incoming mutable metadata cannot grant write access to an
             # existing protected identity or the reserved ready namespace.
-            with existing_path.open("r", encoding="utf-8") as stream:
-                existing = form_from_dict(json.load(stream))
+            existing = self._read_form_for_id(existing_path, form.form_id)
             if existing.read_only:
                 raise PermissionError("Готовую или заводскую форму нельзя перезаписывать")
         if form.authored_language is not None:
@@ -110,10 +109,7 @@ class FormRepository:
         target = self._find_path(form_id)
         if target is None:
             raise FileNotFoundError(form_id)
-        with target.open("r", encoding="utf-8") as stream:
-            form = form_from_dict(json.load(stream))
-        self._validate_ready_record(target, form)
-        return form
+        return self._read_form_for_id(target, form_id)
 
     def delete(self, form_id: str) -> None:
         _storage_filename(form_id)
@@ -126,8 +122,7 @@ class FormRepository:
         if not paths:
             raise FileNotFoundError(form_id)
         target = paths[0]
-        with target.open("r", encoding="utf-8") as stream:
-            form = form_from_dict(json.load(stream))
+        form = self._read_form_for_id(target, form_id)
         if form.read_only:
             raise PermissionError("Готовую или заводскую форму нельзя удалить")
         target.unlink(missing_ok=False)
@@ -139,7 +134,9 @@ class FormRepository:
             return []
         forms: list[FormDocument] = []
         seen_ids: set[str] = set()
-        for path in self._json_paths():
+        paths = self._json_paths()
+        claims = self._identity_claims(paths)
+        for path in paths:
             if not path.exists():
                 continue
             try:
@@ -154,13 +151,13 @@ class FormRepository:
                     # as another view of that identity.
                     self._load_errors.append((path, "Conflicting protected form identity"))
                     continue
-                if path != ready and len(self._existing_paths(form.form_id)) > 1:
+                if path != ready and len(self._existing_paths(form.form_id, claims=claims)) > 1:
                     raise FormIdentityConflictError("Conflicting stored form identity")
                 if form.form_id in seen_ids:
                     continue
                 seen_ids.add(form.form_id)
                 forms.append(form)
-            except (OSError, json.JSONDecodeError, FormFormatError) as exc:
+            except (OSError, UnicodeError, json.JSONDecodeError, FormFormatError) as exc:
                 self._load_errors.append((path, str(exc)))
         return forms
 
@@ -181,7 +178,11 @@ class FormRepository:
 
         promoted: list[str] = []
         errors: list[tuple[Path, str]] = []
-        for path in self._json_paths():
+        paths = self._json_paths()
+        # Take the claim snapshot before moving any legacy file. Otherwise
+        # whichever claimant is migrated first could become the apparent owner.
+        claims = self._identity_claims(paths)
+        for path in paths:
             if not path.exists():
                 continue
             try:
@@ -194,7 +195,7 @@ class FormRepository:
                 if path != ready and ready.exists():
                     raise PermissionError("Conflicting protected form identity")
                 if path != ready and any(
-                    other != path for other in self._existing_paths(form.form_id)
+                    other != path for other in self._existing_paths(form.form_id, claims=claims)
                 ):
                     raise FormIdentityConflictError("Conflicting stored form identity")
                 polished_name = polished_ready_form_name(form.name)
@@ -237,7 +238,7 @@ class FormRepository:
                         path.unlink(missing_ok=True)
                 if promoted_now:
                     promoted.append(form.name)
-            except (OSError, json.JSONDecodeError, FormFormatError, ValueError) as exc:
+            except (OSError, UnicodeError, json.JSONDecodeError, FormFormatError, ValueError) as exc:
                 errors.append((path, str(exc)))
 
         self._load_errors = errors
@@ -267,7 +268,26 @@ class FormRepository:
         ):
             raise FormFormatError("Inconsistent protected form record")
 
-    def _existing_paths(self, form_id: str) -> tuple[Path, ...]:
+    @staticmethod
+    def _identity_claims(paths: list[Path]) -> dict[str, list[Path]]:
+        # The persisted ID, not the legacy filename, identifies a claimant.
+        # Even a malformed body with a readable ID reserves that identity.
+        # Read each JSON only once for this index; list/migration reuse it
+        # across all records rather than rescanning the library per form.
+        claims: dict[str, list[Path]] = {}
+        for path in paths:
+            try:
+                with path.open("r", encoding="utf-8") as stream:
+                    raw = json.load(stream)
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                continue
+            if isinstance(raw, dict) and isinstance(form_id := raw.get("form_id"), str):
+                claims.setdefault(form_id, []).append(path)
+        return claims
+
+    def _existing_paths(
+        self, form_id: str, *, claims: dict[str, list[Path]] | None = None,
+    ) -> tuple[Path, ...]:
         filename = _storage_filename(form_id)
         candidates = (
             self._ready_path(form_id),
@@ -275,7 +295,13 @@ class FormRepository:
             self._root / self.TIME_FOLDER / filename,
             self._root / filename,
         )
-        return tuple(path for path in candidates if path.exists())
+        if claims is None:
+            claims = self._identity_claims(self._json_paths())
+        # Include canonical paths even with an invalid or different payload,
+        # so a broken record cannot silently authorize overwrite or deletion.
+        return tuple(dict.fromkeys(
+            path for path in (*candidates, *claims.get(form_id, ())) if path.exists()
+        ))
 
     def _find_path(self, form_id: str) -> Path | None:
         paths = self._existing_paths(form_id)
@@ -285,6 +311,14 @@ class FormRepository:
         if len(paths) > 1:
             raise FormIdentityConflictError("Conflicting stored form identity")
         return paths[0] if paths else None
+
+    def _read_form_for_id(self, path: Path, form_id: str) -> FormDocument:
+        with path.open("r", encoding="utf-8") as stream:
+            form = form_from_dict(json.load(stream))
+        if form.form_id != form_id:
+            raise FormIdentityConflictError("Conflicting stored form identity")
+        self._validate_ready_record(path, form)
+        return form
 
     def _write_form(self, form: FormDocument, target: Path) -> None:
         self._write_payload(form_to_dict(form), target)

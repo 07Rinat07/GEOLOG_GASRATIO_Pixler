@@ -188,3 +188,102 @@ def test_inconsistent_ready_payload_stays_protected_and_is_not_migrated(tmp_path
     with pytest.raises(PermissionError):
         repository.delete(factory.form_id)
     assert path.read_bytes() == raw
+
+
+@pytest.mark.parametrize("language", ["ru", "kk", "en"])
+@pytest.mark.parametrize("first_name, second_name", [
+    ("legacy.json", "depth/{id}.json"),
+    ("archive/legacy.json", "time/{id}.json"),
+    ("legacy.json", "archive/another.json"),
+])
+def test_noncanonical_legacy_claimants_are_never_silently_selected(
+    tmp_path, language, first_name, second_name,
+):
+    first = FormDocument.create("Legacy", FormAxisKind.DEPTH, authored_language=language)
+    second = deepcopy(first)
+    second.name = "Other claimant"
+    second.axis_kind = FormAxisKind.TIME
+    paths = [
+        tmp_path / first_name.format(id=first.form_id),
+        tmp_path / second_name.format(id=first.form_id),
+    ]
+    before = [_write_form(path, form) for path, form in zip(paths, (first, second), strict=True)]
+    repo = FormRepository(tmp_path)
+    assert repo.list_forms() == []
+    assert {path for path, _ in repo.load_errors} == set(paths)
+    for operation in (repo.load, repo.delete):
+        with pytest.raises(ValueError):
+            operation(first.form_id)
+    with pytest.raises(ValueError):
+        repo.save(first)
+    assert [path.read_bytes() for path in paths] == before
+    assert set(tmp_path.rglob("*.json")) == set(paths)
+
+
+def test_noncanonical_conflict_added_after_repository_startup(tmp_path):
+    repo = FormRepository(tmp_path)
+    first = FormDocument.create("Current", FormAxisKind.DEPTH)
+    current = repo.save(first)
+    second = deepcopy(first)
+    second.name = "Distinct legacy copy"
+    other = tmp_path / "legacy.json"
+    other_bytes = _write_form(other, second)
+    current_bytes = current.read_bytes()
+    assert repo.list_forms() == []
+    for operation in (repo.load, repo.delete):
+        with pytest.raises(ValueError):
+            operation(first.form_id)
+    with pytest.raises(ValueError):
+        repo.save(first)
+    assert other.read_bytes() == other_bytes
+    assert current.read_bytes() == current_bytes
+
+
+def test_canonical_filename_with_wrong_payload_never_grants_access(tmp_path):
+    repo = FormRepository(tmp_path)
+    original = FormDocument.create("Original", FormAxisKind.DEPTH)
+    path = repo.save(original)
+    other = FormDocument.create("Other identity", FormAxisKind.DEPTH)
+    other_bytes = _write_form(path, other)
+    for operation in (repo.load, repo.delete):
+        with pytest.raises(ValueError):
+            operation(original.form_id)
+    with pytest.raises(ValueError):
+        repo.save(original)
+    assert path.read_bytes() == other_bytes
+    assert repo.load(other.form_id) == other
+
+
+def test_ready_record_wins_over_noncanonical_legacy_claimant(tmp_path):
+    factory, path, original = _protected(tmp_path, "kk")
+    other = factory.editable_copy(name="Legacy claimant")
+    other.form_id = factory.form_id
+    legacy = tmp_path / "archive" / "legacy.json"
+    other_bytes = _write_form(legacy, other)
+    repo = FormRepository(tmp_path)
+    assert repo.list_forms() == [factory]
+    assert repo.load(factory.form_id) == factory
+    with pytest.raises(PermissionError):
+        repo.save(other)
+    with pytest.raises(PermissionError):
+        repo.delete(factory.form_id)
+    assert path.read_bytes() == original
+    assert legacy.read_bytes() == other_bytes
+    assert any(error_path == legacy for error_path, _ in repo.load_errors)
+
+
+def test_invalid_noncanonical_body_still_reserves_its_identity(tmp_path):
+    repo = FormRepository(tmp_path)
+    form = FormDocument.create("Saved", FormAxisKind.DEPTH)
+    path = repo.save(form)
+    before = path.read_bytes()
+    invalid = tmp_path / "legacy.json"
+    raw = json.dumps({"form_id": form.form_id, "schema_version": 999999}).encode()
+    invalid.write_bytes(raw)
+    assert repo.list_forms() == []
+    with pytest.raises(ValueError):
+        repo.save(form)
+    with pytest.raises(ValueError):
+        repo.delete(form.form_id)
+    assert path.read_bytes() == before
+    assert invalid.read_bytes() == raw

@@ -114,8 +114,9 @@ def test_import_refuses_invalid_storage_identity_with_localized_warning(
         "Multiple forms share one identifier. The files are preserved.",
     ),
 ])
+@pytest.mark.parametrize("legacy_name", [False, True])
 def test_conflicting_forms_are_preserved_and_reported_in_manager(
-    qapp, tmp_path, monkeypatch, language, expected, import_warning,
+    qapp, tmp_path, monkeypatch, language, expected, import_warning, legacy_name,
 ):
     from geoworkbench.ui.form_manager_dialog import FormManagerDialog
 
@@ -125,6 +126,8 @@ def test_conflicting_forms_are_preserved_and_reported_in_manager(
     data = form_to_dict(form)
     source.write_text(json.dumps(data), encoding="utf-8")
     paths = [root / axis / f"{form.form_id}.json" for axis in ("depth", "time")]
+    if legacy_name:
+        paths[1] = root / "archive" / "legacy.json"
     contents = []
     for path, axis in zip(paths, ("depth", "time"), strict=True):
         data["axis_kind"] = axis
