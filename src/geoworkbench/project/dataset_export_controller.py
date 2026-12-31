@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
@@ -30,6 +31,7 @@ from geoworkbench.services.localization import AppLanguage
 from geoworkbench.services.las_geology import dataset_with_well_geology
 from geoworkbench.services.las_geology_metadata import (
     append_las_geology_metadata,
+    geology_metadata_from_las_bytes,
     geology_export_plan_from_well,
     render_las_geology_metadata_section,
 )
@@ -37,6 +39,7 @@ from geoworkbench.services.rock_code_dictionary import (
     RockCodeDictionary,
     apply_dictionary,
     append_las_dictionary,
+    dictionary_from_las_bytes,
     dictionary_from_session,
     load_dictionary,
     save_dictionary,
@@ -57,6 +60,7 @@ def export_las(
     overwrite: bool = False,
     source_document: Any = None,
     plan: LasExportPlan | None = None,
+    finalize: Callable[[Path], None] | None = None,
 ) -> Path:
     """Lazy LAS adapter boundary kept patchable for headless controller tests."""
 
@@ -68,6 +72,7 @@ def export_las(
         overwrite=overwrite,
         source_document=source_document,
         plan=plan,
+        finalize=finalize,
     )
 
 
@@ -196,21 +201,36 @@ class DatasetExportController:
             if well is not None and (well.lithology or well.cuttings or well.stratigraphy)
             else None
         )
+        expected_geology = None
         if geology_plan is not None:
             # Reject an unreadable metadata payload before creating the LAS file.
-            render_las_geology_metadata_section(geology_plan.metadata)
-        result = export_las(
+            expected_geology = geology_metadata_from_las_bytes(
+                render_las_geology_metadata_section(geology_plan.metadata)
+            )
+            if expected_geology is None:
+                raise ValueError("Portable geology metadata cannot be read back")
+
+        def finalize(staged: Path) -> None:
+            # Work only on the adapter's temporary file, never on the user's
+            # destination. Both optional blocks must be readable before commit.
+            if dictionary.entries:
+                append_las_dictionary(staged, dictionary)
+            if geology_plan is not None:
+                append_las_geology_metadata(staged, geology_plan.metadata)
+            raw = staged.read_bytes()
+            if dictionary.entries and dictionary_from_las_bytes(raw) != dictionary:
+                raise ValueError("Portable LAS rock dictionary cannot be read back")
+            if expected_geology is not None and geology_metadata_from_las_bytes(raw) != expected_geology:
+                raise ValueError("Portable LAS geology metadata cannot be read back")
+
+        return export_las(
             export_dataset,
             target,
             overwrite=overwrite,
             source_document=self._source_document(dataset),
             plan=plan,
+            finalize=finalize if dictionary.entries or geology_plan is not None else None,
         )
-        if result.exists() and dictionary.entries:
-            append_las_dictionary(result, dictionary)
-        if result.exists() and geology_plan is not None:
-            append_las_geology_metadata(result, geology_plan.metadata)
-        return result
 
     def export_current_rock_dictionary(
         self,
