@@ -205,7 +205,7 @@ from geoworkbench.ui.stable_print_preview_dialog import StablePrintPreviewDialog
 from geoworkbench.ui.file_workspace_widget import FileWorkspaceWidget
 from geoworkbench.printing.pagination import PrintRangeMode
 from geoworkbench.printing.page_settings import PrintOrientation
-from geoworkbench.forms.print_variants import factory_print_variants, retain_compatible_headers
+from geoworkbench.forms.print_variants import factory_print_variants
 from geoworkbench.forms.models import FormPageOrientation
 from geoworkbench.printing.print_variant_handoff import (
     PrintVariantPresentation, choose_header_variant, describe_variant_print, prepare_variant_print,
@@ -316,6 +316,7 @@ from geoworkbench.ui.etp12_dialog import Etp12Dialog
 from geoworkbench.ui.wits0_capture_dialog import Wits0CaptureDialog
 from geoworkbench.ui.form_manager_dialog import FormManagerDialog
 from geoworkbench.ui.form_create_dialog import FormCreateDialog
+from geoworkbench.ui.form_header_link_confirmation import confirm_compatible_header_links
 from geoworkbench.ui.constructor_dialog import UniversalConstructorDialog
 from geoworkbench.ui.formula_dialog import FormulaExecutionDialog
 from geoworkbench.ui.directional_survey_dialog import DirectionalSurveyDialog
@@ -7454,11 +7455,15 @@ class MainWindow(QMainWindow):
                 form.print_header_template_id = existing.print_header_template_id
                 form.print_header_template_ids = dict(existing.print_header_template_ids)
                 if form.authored_language != existing.authored_language:
-                    retain_compatible_headers(form, catalog_items(
-                        self.session.project.masterlog_templates,
-                        self.language,
-                        include_language_variants=True,
-                    ))
+                    if not confirm_compatible_header_links(
+                        self, form, catalog_items(
+                            self.session.project.masterlog_templates,
+                            self.language,
+                            include_language_variants=True,
+                        ),
+                        language=self.language, title=self._t("ui.save_user_form"),
+                    ):
+                        return
                 form.revision = existing.revision + 1
                 form.validate()
             target = self.form_repository.save(form)

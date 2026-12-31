@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from copy import deepcopy
+
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
@@ -37,11 +39,11 @@ from geoworkbench.forms.models import (
     FormTrack,
 )
 from geoworkbench.forms.preview import FormPreviewController, PreviewCallback
-from geoworkbench.forms.print_variants import retain_compatible_headers
 from geoworkbench.forms.repository import FormRepository
 from geoworkbench.printing.form_width_advisor import FormWidthLevel, audit_form_width
 from geoworkbench.printing.header_catalog import HeaderCatalogItem
 from geoworkbench.printing.text_rendering import draw_oriented_text
+from geoworkbench.services.localization import AppLanguage
 from geoworkbench.tablet.grid_geometry import normalized_grid_lines
 from geoworkbench.tablet.models import TrackKind, minimum_width_for_track_kinds
 from geoworkbench.tablet.vertical_ruler import (
@@ -49,6 +51,7 @@ from geoworkbench.tablet.vertical_ruler import (
     supports_inner_vertical_ruler,
 )
 from geoworkbench.ui.adaptive_toolbar import AdaptiveActionToolBar
+from geoworkbench.ui.form_header_link_confirmation import confirm_compatible_header_links
 from geoworkbench.ui.grid_settings_widget import GridSettingsWidget
 from geoworkbench.ui.track_content_editor_dialog import TrackContentEditorDialog
 from geoworkbench.ui.vertical_ruler_settings_widget import (
@@ -1587,18 +1590,28 @@ class FormStructureEditorDialog(QDialog):
             self._form_changed()
         try:
             previous = self.draft.saved_copy()
+            candidate = form
             if self.header_choices and (
                 form.family_id != previous.family_id
                 or form.authored_language != previous.authored_language
             ):
                 # The active header was checked above. A metadata edit also
                 # invalidates any foreign inactive pair or legacy fallback.
-                retain_compatible_headers(form, self.header_choices)
-            self.editor.form.validate()
-            self.repository.save(self.editor.form)
+                # Only commit removals to the draft after the repository write.
+                candidate = deepcopy(form)
+                if not confirm_compatible_header_links(
+                    self, candidate, self.header_choices,
+                    language=AppLanguage(self.language), title=self.windowTitle(),
+                ):
+                    return
+            candidate.validate()
+            self.repository.save(candidate)
         except (OSError, PermissionError, ValueError) as exc:
             QMessageBox.warning(self, self.windowTitle(), str(exc))
             return
+        if candidate is not form:
+            form.print_header_template_id = candidate.print_header_template_id
+            form.print_header_template_ids = candidate.print_header_template_ids
         self.draft.mark_saved()
         self.saved_form = self.draft.saved_copy()
         self.preview_controller.apply(self.editor.form)

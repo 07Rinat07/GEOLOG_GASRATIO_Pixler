@@ -66,6 +66,7 @@ def test_metadata_save_never_keeps_foreign_paired_header(
     choices = catalog_items(templates, language, include_language_variants=True)
     warnings = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(QMessageBox, "information", lambda *args: None)
     editor = FormStructureEditorDialog(source, repo, language=language.value, header_choices=choices)
     try:
@@ -139,6 +140,7 @@ def test_metadata_save_rechecks_legacy_fallback_when_current_pair_stays_compatib
     choices = catalog_items(session.project.masterlog_templates, language, include_language_variants=True)
     messages = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: messages.append(args[-1]))
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
     editor = FormStructureEditorDialog(source, repo, language=language.value, header_choices=choices)
     try:
         editor.variant_language_combo.setCurrentIndex(editor.variant_language_combo.findData(new_language.value))
