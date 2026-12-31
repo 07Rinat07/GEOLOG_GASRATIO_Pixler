@@ -156,6 +156,13 @@ _FORCED_NATIVE_BATCH_FILES = frozenset(
         # Covers real PDF generation and a Qt dialog; isolate native objects
         # from unrelated report/plot tests in the Windows offscreen runner.
         "tests/test_pdf_chart_page_density.py",
+        # The linked print matrix expands to 240 real PDF/Qt printer cases.
+        # Windows run 52867061177 already spent 535s in its shared handoff
+        # shard before expansion. Run each explicit A4/A3 placement/scale
+        # function (30 variants) in a fresh native child; all assertions stay
+        # mandatory and any native failure remains visible.
+        "tests/test_linked_fit_graph_density.py",
+        "tests/test_print_header_variant_handoff.py",
         # Windows offscreen Qt can corrupt the native heap when header scenes
         # share a process with earlier dialogs (0xC0000374 during widget.hide).
         # Main 726a22f / Release Gate 42462681087 aborted with Qt heap corruption

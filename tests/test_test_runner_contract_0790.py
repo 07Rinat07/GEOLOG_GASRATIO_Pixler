@@ -284,3 +284,23 @@ def test_timeout_fails_gate_without_running_later_children(monkeypatch, capsys, 
     assert calls[0][1]["timeout"] == 900
     assert calls[0][0][-1] == ("tests/first.py" if stage == "shard" else "tests/native.py::test_first")
     assert "timeout" in capsys.readouterr().err.lower()
+
+@pytest.mark.parametrize(
+    "filename,prefix,expected_suffixes",
+    [
+        ("test_linked_fit_graph_density.py", "test_linked_fit_density_",
+         {"a4_first_page", "a4_every_page", "a3_first_page", "a3_every_page"}),
+        ("test_print_header_variant_handoff.py", "test_print_center_linked_pdf_",
+         {"a4_fit", "a4_actual_every_page", "a3_fit", "a3_actual_every_page"}),
+    ],
+)
+def test_linked_print_matrix_runs_all_media_modes_in_separate_native_children(
+    filename, prefix, expected_suffixes,
+):
+    path = Path("tests") / filename
+    nodes = run_tests._top_level_test_nodes(path)
+    matrix_nodes = [node for node in nodes if "::" + prefix in node]
+    assert {node.split("::" + prefix)[1] for node in matrix_nodes} == expected_suffixes
+    assert run_tests._test_file_shards(1, (path,)) == ()
+    batches = run_tests._heavy_test_batches((path,))
+    assert batches == tuple((path.as_posix(), (node,)) for node in nodes)
