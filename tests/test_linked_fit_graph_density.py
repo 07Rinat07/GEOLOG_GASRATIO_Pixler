@@ -18,9 +18,9 @@ from geoworkbench.printing.document_renderer import (
 )
 from geoworkbench.printing.header_catalog import resolve_catalog_header
 from geoworkbench.printing.page_renderer import PageDepthCoordinateProbe
-from geoworkbench.printing.page_settings import PrintOrientation, PrintPageSettings
+from geoworkbench.printing.page_settings import PrintOrientation, PrintPageSettings, PrintPageFormat
 from geoworkbench.printing.pagination import PrintPaginationSettings, PrintRangeMode
-from geoworkbench.printing.print_job import PrintJobSettings, PrintOutputFormat
+from geoworkbench.printing.print_job import PrintJobSettings, PrintOutputFormat, PrintHeaderPlacement
 from geoworkbench.printing.print_variant_handoff import choose_header_variant, prepare_variant_print
 from geoworkbench.project.session import ProjectSession
 from geoworkbench.services.localization import AppLanguage
@@ -28,9 +28,33 @@ from geoworkbench.tablet.tablet_view import TabletView
 from test_interpretation_report import _session
 
 
+# Each Windows child owns only 30 variants. Keep every geometry assertion
+# in the shared helper, with explicit media/placement entry points.
 @pytest.mark.parametrize("chosen", factory_print_variants(),
                          ids=lambda v: f"{v.family_id}-{v.language.value}-{v.orientation.value}")
-def test_linked_fit_measures_shared_net_plot_density_across_real_pdf_pages(qapp, tmp_path, monkeypatch, chosen):
+def test_linked_fit_density_a4_first_page(qapp, tmp_path, monkeypatch, chosen):
+    _assert_linked_fit_density(qapp, tmp_path, monkeypatch, chosen, False, PrintPageFormat.A4)
+
+
+@pytest.mark.parametrize("chosen", factory_print_variants(),
+                         ids=lambda v: f"{v.family_id}-{v.language.value}-{v.orientation.value}")
+def test_linked_fit_density_a4_every_page(qapp, tmp_path, monkeypatch, chosen):
+    _assert_linked_fit_density(qapp, tmp_path, monkeypatch, chosen, True, PrintPageFormat.A4)
+
+
+@pytest.mark.parametrize("chosen", factory_print_variants(),
+                         ids=lambda v: f"{v.family_id}-{v.language.value}-{v.orientation.value}")
+def test_linked_fit_density_a3_first_page(qapp, tmp_path, monkeypatch, chosen):
+    _assert_linked_fit_density(qapp, tmp_path, monkeypatch, chosen, False, PrintPageFormat.A3)
+
+
+@pytest.mark.parametrize("chosen", factory_print_variants(),
+                         ids=lambda v: f"{v.family_id}-{v.language.value}-{v.orientation.value}")
+def test_linked_fit_density_a3_every_page(qapp, tmp_path, monkeypatch, chosen):
+    _assert_linked_fit_density(qapp, tmp_path, monkeypatch, chosen, True, PrintPageFormat.A3)
+
+
+def _assert_linked_fit_density(qapp, tmp_path, monkeypatch, chosen, every_page, paper_format):
     variants = factory_print_variants()
     source = next(v for v in variants if (
         v.family_id == chosen.family_id if chosen.form.axis_kind is FormAxisKind.TIME
@@ -66,8 +90,11 @@ def test_linked_fit_measures_shared_net_plot_density_across_real_pdf_pages(qapp,
     job = PrintJobSettings(
         output_format=PrintOutputFormat.PDF, target=tmp_path/"density.pdf", dpi=150,
         output_language=AppLanguage.EN, header_template_id=chosen.header_catalog_id,
-        page=PrintPageSettings(orientation=PrintOrientation.PORTRAIT),
-        pagination=PrintPaginationSettings(range_mode=PrintRangeMode.CURRENT, auto_units_per_page=True),
+        page=PrintPageSettings(page_format=paper_format, orientation=PrintOrientation.PORTRAIT),
+        pagination=(PrintPaginationSettings(range_mode=PrintRangeMode.FULL, units_per_page=10.0)
+                    if every_page else
+                    PrintPaginationSettings(range_mode=PrintRangeMode.CURRENT, auto_units_per_page=True)),
+        header_placement=(PrintHeaderPlacement.EVERY_PAGE if every_page else PrintHeaderPlacement.FIRST_PAGE),
         strict_unicode=False,
     )
     prepared = None
@@ -81,7 +108,10 @@ def test_linked_fit_measures_shared_net_plot_density_across_real_pdf_pages(qapp,
                                        header_template=header, session=session)
         plan = build_document_plan(tablet, job, context=context)
         graph_pages = [p for p in plan.pages if p.has_vertical_range]
-        assert graph_pages and (graph_pages[0].start, graph_pages[-1].end) == actual_range
+        expected_range = view.printable_vertical_range() if every_page else actual_range
+        assert graph_pages and (graph_pages[0].start, graph_pages[-1].end) == expected_range
+        if every_page:
+            assert len(graph_pages) >= 2
         assert all(a.end == b.start for a, b in zip(graph_pages, graph_pages[1:]))
         ratios = []
         writer = QPdfWriter(str(job.target))

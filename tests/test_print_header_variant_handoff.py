@@ -10,6 +10,7 @@ from geoworkbench.domain.models import CanvasObject
 from geoworkbench.forms.models import FormPageOrientation
 from geoworkbench.forms.print_variants import factory_print_variants
 from geoworkbench.printing.header_catalog import resolve_catalog_header
+from geoworkbench.printing.page_settings import PrintPageFormat
 from geoworkbench.printing.print_variant_handoff import (
     PrintVariantError, choose_header_variant, prepare_variant_print,
 )
@@ -225,20 +226,45 @@ def test_variant_copy_maps_explicit_track_controls_and_annotations_or_refuses(qa
         qapp.processEvents()
 
 
+# Each test entry point runs all thirty variants in a separate Windows child.
+# The shared helper retains the complete real PDF / digital-printer comparison.
 @pytest.mark.parametrize("chosen", factory_print_variants(),
                          ids=lambda v: f"{v.family_id}-{v.language.value}-{v.orientation.value}")
-def test_print_center_selects_linked_family_and_executes_real_pdf(
-    qapp, tmp_path, chosen,
-):
+def test_print_center_linked_pdf_a4_fit(qapp, tmp_path, chosen):
+    _assert_print_center_linked_pdf(qapp, tmp_path, chosen, False, PrintPageFormat.A4)
+
+
+@pytest.mark.parametrize("chosen", factory_print_variants(),
+                         ids=lambda v: f"{v.family_id}-{v.language.value}-{v.orientation.value}")
+def test_print_center_linked_pdf_a4_actual_every_page(qapp, tmp_path, chosen):
+    _assert_print_center_linked_pdf(qapp, tmp_path, chosen, True, PrintPageFormat.A4)
+
+
+@pytest.mark.parametrize("chosen", factory_print_variants(),
+                         ids=lambda v: f"{v.family_id}-{v.language.value}-{v.orientation.value}")
+def test_print_center_linked_pdf_a3_fit(qapp, tmp_path, chosen):
+    _assert_print_center_linked_pdf(qapp, tmp_path, chosen, False, PrintPageFormat.A3)
+
+
+@pytest.mark.parametrize("chosen", factory_print_variants(),
+                         ids=lambda v: f"{v.family_id}-{v.language.value}-{v.orientation.value}")
+def test_print_center_linked_pdf_a3_actual_every_page(qapp, tmp_path, chosen):
+    _assert_print_center_linked_pdf(qapp, tmp_path, chosen, True, PrintPageFormat.A3)
+
+
+def _assert_print_center_linked_pdf(qapp, tmp_path, chosen, actual_size_every_page, paper_format):
     from types import SimpleNamespace
+    from PySide6.QtPrintSupport import QPrinter
+    from shiboken6 import delete, isValid
     from geoworkbench.forms.apply import FormApplyEngine
     from geoworkbench.forms.models import FormAxisKind
     from geoworkbench.forms.repository import FormRepository
-    from geoworkbench.printing.document_export import export_document_pdf
+    from geoworkbench.printing.document_export import export_document_pdf, render_document_to_printer
     from geoworkbench.printing.document_renderer import PrintDocumentContext
     from geoworkbench.printing.page_settings import PrintPageSettings, PrintOrientation
     from geoworkbench.printing.print_job import PrintExportPreferences, PrintOutputFormat, PrintTrackOption
     from geoworkbench.services.report_definition import ReportIntervalContext
+    from geoworkbench.services.print_jobs import PrintJobExecutor
     from geoworkbench.tablet.tablet_view import TabletView
     from geoworkbench.ui.main_window import MainWindow
     from geoworkbench.ui.print_center_dialog import PrintCenterDialog
@@ -286,8 +312,11 @@ def test_print_center_selects_linked_family_and_executes_real_pdf(
         setattr(harness, method, getattr(MainWindow, method).__get__(harness))
     harness._t = lambda key, **kwargs: key
     reports = []
+    detached_widgets = []
+    printer_target = tmp_path / "printer-route.pdf"
 
     def execute(widget, job, source_name, *, report_form, report_context):
+        detached_widgets.append(widget)
         assert widget is not view
         assert report_form.form_id == chosen.form.form_id
         assert job.header_template_id == chosen.header_catalog_id
@@ -305,17 +334,31 @@ def test_print_center_selects_linked_family_and_executes_real_pdf(
             if (curve := dataset.curve_by_mnemonic(mnemonic)) is not None
         ))
         selected_header = resolve_catalog_header({}, job.header_template_id)
-        report = export_document_pdf(widget, job.target, job, context=PrintDocumentContext(
+        context = PrintDocumentContext(
             source_name, language=job.output_language, header_template=selected_header, session=session,
-        ), overwrite=True)
+        )
+        report = export_document_pdf(widget, job.target, job, context=context, overwrite=True)
         reports.append(report)
+        # Exercise the real printer renderer against the very same detached
+        # tablet. Qt PdfFormat is a digital comparison, not a physical driver.
+        printer_job = replace(job, output_format=PrintOutputFormat.PRINTER, target=None)
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        try:
+            printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+            printer.setOutputFileName(str(printer_target))
+            PrintJobExecutor().configure_printer(printer, widget, printer_job)
+            assert render_document_to_printer(
+                widget, printer, printer_job, context=context,
+            ) == report.page_count
+        finally:
+            delete(printer)
 
     harness._execute_print_job = execute
     dialog = PrintCenterDialog(
         language=AppLanguage.EN,
         initial_preferences=PrintExportPreferences(output_format=PrintOutputFormat.PDF,
                                                    output_language=AppLanguage.EN),
-        initial_page=PrintPageSettings(orientation=PrintOrientation.PORTRAIT),
+        initial_page=PrintPageSettings(page_format=paper_format, orientation=PrintOrientation.PORTRAIT),
         header_choices=harness._print_header_choices(),
         header_orientation_by_id=harness._print_header_orientation_by_id(),
         initial_header_template_id=source_variant.header_catalog_id,
@@ -337,14 +380,58 @@ def test_print_center_selects_linked_family_and_executes_real_pdf(
         assert not dialog.report_output_language.isEnabled()
         assert dialog.linked_variant.selection.form.name in dialog.linked_form_label.text()
         dialog.path_input.setText(str(tmp_path/"linked.pdf"))
+        if actual_size_every_page:
+            from geoworkbench.printing.pagination import PrintRangeMode
+            from geoworkbench.printing.print_job import PrintHeaderPlacement
+            from geoworkbench.printing.print_layout import PrintScaleMode
+
+            dialog.scale_combo.setCurrentIndex(dialog.scale_combo.findData(PrintScaleMode.ACTUAL_SIZE.value))
+            dialog.header_placement_combo.setCurrentIndex(
+                dialog.header_placement_combo.findData(PrintHeaderPlacement.EVERY_PAGE.value))
+            dialog.range_combo.setCurrentIndex(dialog.range_combo.findData(PrintRangeMode.FULL.value))
+            dialog.auto_units_per_page_check.setChecked(False)
+            dialog.units_per_page_input.setValue(10.0)
+            dialog.dpi_combo.setCurrentIndex(dialog.dpi_combo.findData(150))
         job = dialog.job_settings()
+        if actual_size_every_page:
+            assert job.page.scale_mode is PrintScaleMode.ACTUAL_SIZE
+            assert job.header_placement is PrintHeaderPlacement.EVERY_PAGE
+            assert job.pagination.range_mode is PrintRangeMode.FULL
+            assert not job.pagination.auto_units_per_page and job.pagination.units_per_page == 10.0
+            assert job.dpi == 150
         assert job.included_track_ids == tuple(option.track_id for option in dialog.linked_variant.track_options)
         harness._execute_linked_print_job(view, job, "Original", report_form=source_variant.form,
                                          report_context=ReportIntervalContext(current_range=original_range,
                                                                               full_range=view.printable_vertical_range()),
                                          linked=dialog.linked_variant)
         assert len(reports) == 1
-        with fitz.open(job.target) as pdf:
+        with fitz.open(job.target) as pdf, fitz.open(printer_target) as printer_pdf:
+            assert len(pdf) == len(printer_pdf) == reports[0].page_count
+            for exported, printed in zip(pdf, printer_pdf, strict=True):
+                assert tuple(printed.rect) == pytest.approx(tuple(exported.rect), abs=2)
+                assert " ".join(printed.get_text().split()) == " ".join(exported.get_text().split())
+                export_rasters = exported.get_image_info(hashes=True)
+                print_rasters = printed.get_image_info(hashes=True)
+                assert len(export_rasters) == len(print_rasters)
+                for export_image, print_image in zip(export_rasters, print_rasters, strict=True):
+                    assert print_image["bbox"] == pytest.approx(export_image["bbox"], abs=2)
+                    assert (print_image["width"], print_image["height"]) == (
+                        export_image["width"], export_image["height"],
+                    )
+                    assert print_image["digest"] == export_image["digest"]
+            if actual_size_every_page:
+                assert len(pdf) >= 2
+                # Digital PDF placement check, not a physical depth-scale calibration.
+                for sheet in pdf:
+                    assert sheet.get_text().strip()
+                    rasters = sheet.get_image_info()
+                    assert rasters
+                    # Allow two points for Qt's integer device-pixel rounding.
+                    left, top, right, bottom = (m * 72 / 25.4 for m in job.page.margins_mm)
+                    printable = fitz.Rect(left - 2, top - 2,
+                                          sheet.rect.width - right + 2,
+                                          sheet.rect.height - bottom + 2)
+                    assert all(printable.contains(fitz.Rect(item["bbox"])) for item in rasters)
             assert all((p.rect.width > p.rect.height) == (orientation is FormPageOrientation.LANDSCAPE)
                        for p in pdf)
             if "composite" in chosen.family_id:
@@ -357,9 +444,23 @@ def test_print_center_selects_linked_family_and_executes_real_pdf(
         assert view.layout_model == original and view.visible_depth_range == original_range
         assert session.current_tablet_layout == original
     finally:
+        # These synthetic roots are owned by the test, not the application
+        # event loop. Closing only hides them in a long single-shard run.
+        # Production already calls close/deleteLater on the detached tablet;
+        # complete just its targeted teardown without draining unrelated Qt
+        # DeferredDelete events or changing application lifecycle semantics.
         dialog.close()
+        if isValid(dialog):
+            delete(dialog)
+        for detached in detached_widgets:
+            if isValid(detached):
+                delete(detached)
         view.close()
+        if isValid(view):
+            delete(view)
         qapp.processEvents()
+        assert not isValid(dialog) and not isValid(view)
+        assert all(not isValid(detached) for detached in detached_widgets)
 
 
 def test_user_header_and_form_link_can_be_created_edited_saved_and_reopened(qapp, tmp_path):
