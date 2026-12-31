@@ -317,3 +317,75 @@ def test_linked_print_center_reopens_origin_with_saved_header_and_pagination(
         if isValid(window):
             delete(window)
         qapp.processEvents()
+
+
+def test_universal_header_thumbnail_follows_report_language(qapp, tmp_path, monkeypatch):
+    from geoworkbench.domain.models import MasterlogHeaderElement
+    from geoworkbench.printing import masterlog_renderer
+
+    session, _ = make_session()
+    controller = MasterlogTemplateController(session)
+    header = controller.create_header_template("Shared", preferred_orientation="portrait")
+    controller.set_header_variant_metadata(
+        header.template_id, language="all", family_id="review-local-family",
+    )
+    labels = {AppLanguage.RU: "Скважина", AppLanguage.KK: "Ұңғыма", AppLanguage.EN: "Well"}
+    header.header_elements = [
+        MasterlogHeaderElement(
+            "language-probe", "text", 4., 4., 120., 10.,
+            {"text": "Fallback", **{f"text_{lang.value}": value for lang, value in labels.items()}},
+        ),
+    ]
+    forms = [
+        _form(f"Shared {lang.value}", "ROP", lang, FormPageOrientation.PORTRAIT, header.template_id)
+        for lang in labels
+    ]
+    repository = FormRepository(tmp_path / "forms")
+    for form in forms:
+        repository.save(form)
+    painted = []
+    original_text = masterlog_renderer._header_text
+
+    def record_text(element, session, template, language):
+        value = original_text(element, session, template, language)
+        if element.element_id == "language-probe":
+            painted.append(value)
+        return value
+
+    def inspect(dialog):
+        assert dialog.header_combo.currentData() == header.template_id
+        dialog.header_preview_toggle.setChecked(True)
+        for language in (AppLanguage.RU, AppLanguage.KK, AppLanguage.EN, AppLanguage.RU):
+            combo = dialog.report_output_language
+            combo.setCurrentIndex(combo.findData(language))
+            assert dialog.linked_variant.selection.language is language
+            assert dialog.job_settings(allow_missing_target=True).output_language is language
+            assert painted and painted[-1] == labels[language]
+            painted.clear()
+        return QDialog.DialogCode.Rejected
+
+    window = MainWindow(language=AppLanguage.EN)
+    try:
+        bind_session(window, session)
+        window.form_repository = repository
+        window.print_page_settings = PrintPageSettings(orientation=PrintOrientation.PORTRAIT)
+        window.tablet_view.set_layout_and_dataset(
+            FormApplyEngine().build_layout(forms[0], session.current_dataset).layout,
+            session.current_dataset,
+        )
+        monkeypatch.setattr(
+            type(window.user_profile_settings), "print_export_preferences_for_form",
+            lambda self, ident: PrintExportPreferences(
+                output_format=PrintOutputFormat.PDF, output_language=AppLanguage.RU,
+                header_selection_explicit=True, header_template_id=header.template_id,
+            ),
+        )
+        monkeypatch.setattr(masterlog_renderer, "_header_text", record_text)
+        monkeypatch.setattr(PrintCenterDialog, "exec", inspect)
+        window.open_print_center(widget=window.tablet_view, report_form=forms[0])
+    finally:
+        session.dirty = False
+        window.close()
+        if isValid(window):
+            delete(window)
+        qapp.processEvents()
