@@ -802,6 +802,7 @@ class PrintCenterDialog(QDialog):
             self.report_output_language.currentIndexChanged.connect(self._sync_linked_variant)
             self.orientation_combo.currentIndexChanged.connect(self._sync_linked_variant)
             self._sync_linked_variant()
+        self.report_output_language.currentIndexChanged.connect(self._refresh_header_preview)
         self._apply_adaptive_size()
 
     def _t(self, key: str, **values: object) -> str:
