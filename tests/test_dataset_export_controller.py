@@ -43,8 +43,9 @@ def test_export_controller_uses_current_dataset(tmp_path, monkeypatch) -> None:
     )
     captured: list[tuple[Dataset, Path, bool, object]] = []
 
-    def fake_export(selected, target, *, overwrite=False, source_document=None, plan=None):
+    def fake_export(selected, target, *, overwrite=False, source_document=None, plan=None, finalize=None):
         assert plan is None
+        assert finalize is None
         captured.append((selected, target, overwrite, source_document))
         return target
 
@@ -96,7 +97,8 @@ def test_export_controller_uses_initial_revision_after_daily_append(
     )
     captured: list[object] = []
 
-    def fake_export(selected, target, *, overwrite=False, source_document=None, plan=None):
+    def fake_export(selected, target, *, overwrite=False, source_document=None, plan=None, finalize=None):
+        assert finalize is None
         captured.append(source_document)
         return target
 

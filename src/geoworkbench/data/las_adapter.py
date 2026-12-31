@@ -6,6 +6,7 @@ import re
 import tempfile
 from time import perf_counter, perf_counter_ns
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
@@ -645,7 +646,9 @@ def export_las(
     overwrite: bool = False,
     source_document: LosslessLasDocument | None = None,
     plan: LasExportPlan | None = None,
+    finalize: Callable[[Path], None] | None = None,
 ) -> Path:
+    """Write the complete LAS, including any annotations, before publication."""
     export_plan = plan or LasExportPlan()
     destination = Path(target)
     if destination.suffix.casefold() != ".las":
@@ -702,13 +705,20 @@ def export_las(
             generated = parse_lossless_las(Path(temporary_name).read_bytes())
             composed = _compose_lossless_export(source_document, generated)
             Path(temporary_name).write_bytes(composed.to_bytes())
+        if finalize is not None:
+            finalize(Path(temporary_name))
+        if finalize is not None or (source_document is not None and export_plan.preserve_custom_sections):
+            # The composer and annotation writers may replace all bytes after
+            # the initial fsync. Flush the completed file before publishing it.
+            with Path(temporary_name).open("r+b") as stream:
+                os.fsync(stream.fileno())
         os.replace(temporary_name, destination)
     except LasExportError:
-        Path(temporary_name).unlink(missing_ok=True)
         raise
     except Exception as exc:
-        Path(temporary_name).unlink(missing_ok=True)
         raise LasExportError(f"Не удалось экспортировать LAS: {destination}") from exc
+    finally:
+        Path(temporary_name).unlink(missing_ok=True)
     return destination
 
 
