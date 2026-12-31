@@ -292,6 +292,12 @@ def test_timeout_fails_gate_without_running_later_children(monkeypatch, capsys, 
          {"a4_first_page", "a4_every_page", "a3_first_page", "a3_every_page"}),
         ("test_print_header_variant_handoff.py", "test_print_center_linked_pdf_",
          {"a4_fit", "a4_actual_every_page", "a3_fit", "a3_actual_every_page"}),
+        ("test_linked_fit_graph_density.py", "test_linked_vertical_overlap_",
+         {"a4_fit", "a4_actual_size", "a3_fit", "a3_actual_size"}),
+        ("test_linked_fit_graph_density.py", "test_linked_fit_overlap_density_",
+         {"a4_every_page"}),
+        ("test_vertical_print_overlap.py", "test_real_tablet_planner_",
+         {"preserves_requested_vertical_overlap"}),
     ],
 )
 def test_linked_print_matrix_runs_all_media_modes_in_separate_native_children(
