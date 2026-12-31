@@ -163,6 +163,8 @@ _FORCED_NATIVE_BATCH_FILES = frozenset(
         # mandatory and any native failure remains visible.
         "tests/test_linked_fit_graph_density.py",
         "tests/test_print_header_variant_handoff.py",
+        # Real overlapping QPdfWriter/QPrinter documents use a bounded native child.
+        "tests/test_vertical_print_overlap.py",
         # Windows offscreen Qt can corrupt the native heap when header scenes
         # share a process with earlier dialogs (0xC0000374 during widget.hide).
         # Main 726a22f / Release Gate 42462681087 aborted with Qt heap corruption

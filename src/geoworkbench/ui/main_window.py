@@ -205,7 +205,7 @@ from geoworkbench.ui.stable_print_preview_dialog import StablePrintPreviewDialog
 from geoworkbench.ui.file_workspace_widget import FileWorkspaceWidget
 from geoworkbench.printing.pagination import PrintRangeMode
 from geoworkbench.printing.page_settings import PrintOrientation
-from geoworkbench.forms.print_variants import factory_print_variants, retain_compatible_headers
+from geoworkbench.forms.print_variants import factory_print_variants
 from geoworkbench.forms.models import FormPageOrientation
 from geoworkbench.printing.print_variant_handoff import (
     PrintVariantPresentation, choose_header_variant, describe_variant_print, prepare_variant_print,
@@ -316,6 +316,7 @@ from geoworkbench.ui.etp12_dialog import Etp12Dialog
 from geoworkbench.ui.wits0_capture_dialog import Wits0CaptureDialog
 from geoworkbench.ui.form_manager_dialog import FormManagerDialog
 from geoworkbench.ui.form_create_dialog import FormCreateDialog
+from geoworkbench.ui.form_header_link_confirmation import confirm_compatible_header_links
 from geoworkbench.ui.constructor_dialog import UniversalConstructorDialog
 from geoworkbench.ui.formula_dialog import FormulaExecutionDialog
 from geoworkbench.ui.directional_survey_dialog import DirectionalSurveyDialog
@@ -4893,6 +4894,14 @@ class MainWindow(QMainWindow):
             current_dialog = dialog_ref() if dialog_ref is not None else None
             return current_dialog.linked_variant if current_dialog is not None else None
 
+        def preview_header(catalog_id: str) -> QPixmap | None:
+            current_dialog = dialog_ref() if dialog_ref is not None else None
+            language = (
+                current_dialog._report_output_language()
+                if current_dialog is not None else initial_preferences.output_language
+            )
+            return self._print_header_preview_pixmap(catalog_id, language)
+
         dialog = PrintCenterDialog(
             self,
             initial_page=self.print_page_settings,
@@ -4923,7 +4932,7 @@ class MainWindow(QMainWindow):
             ),
             header_orientation_by_id=self._print_header_orientation_by_id(),
             manage_headers_callback=lambda: self._manage_print_headers(include_linked=paged_tablet is not None),
-            header_preview_callback=self._print_header_preview_pixmap,
+            header_preview_callback=preview_header,
             edit_header_callback=lambda catalog_id: self._open_print_header_from_center(
                 catalog_id, include_linked=paged_tablet is not None,
             ),
@@ -5981,15 +5990,16 @@ class MainWindow(QMainWindow):
         self.show_header_catalog()
         return self._print_header_choices(include_linked=include_linked)
 
-    def _print_header_preview_pixmap(self, catalog_id: str) -> QPixmap | None:
+    def _print_header_preview_pixmap(
+        self, catalog_id: str, output_language: AppLanguage | None = None,
+    ) -> QPixmap | None:
         try:
             template = resolve_catalog_header(self.session.project.masterlog_templates, catalog_id)
         except KeyError:
             return None
-        raw_language = template.properties.get("preferred_language")
-        preview_language = AppLanguage(raw_language) if raw_language in ("ru", "kk", "en") else self.language
+        # The shared renderer gives a fixed header language precedence.
         return render_header_preview_pixmap(
-            template, self.session, QSize(1200, 320), language=preview_language, mode="header"
+            template, self.session, QSize(1200, 320), language=output_language or self.language, mode="header"
         )
 
     def _open_print_header_from_center(self, catalog_id: str, *, include_linked: bool = True) -> str | None:
@@ -7445,11 +7455,15 @@ class MainWindow(QMainWindow):
                 form.print_header_template_id = existing.print_header_template_id
                 form.print_header_template_ids = dict(existing.print_header_template_ids)
                 if form.authored_language != existing.authored_language:
-                    retain_compatible_headers(form, catalog_items(
-                        self.session.project.masterlog_templates,
-                        self.language,
-                        include_language_variants=True,
-                    ))
+                    if not confirm_compatible_header_links(
+                        self, form, catalog_items(
+                            self.session.project.masterlog_templates,
+                            self.language,
+                            include_language_variants=True,
+                        ),
+                        language=self.language, title=self._t("ui.save_user_form"),
+                    ):
+                        return
                 form.revision = existing.revision + 1
                 form.validate()
             target = self.form_repository.save(form)

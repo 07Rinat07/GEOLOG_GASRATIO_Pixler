@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 from geoworkbench.forms.codec import form_from_dict, form_to_dict
 from geoworkbench.domain.models import Dataset, IndexRole
 from geoworkbench.forms.models import FormAxisKind, FormDocument
-from geoworkbench.forms.repository import FormRepository
+from geoworkbench.forms.repository import FormIdentityConflictError, FormRepository, FormStorageIdentityError
 from geoworkbench.forms.apply import FormApplyEngine
 from geoworkbench.forms.catalog import (
     complete_form_catalog,
@@ -102,6 +102,11 @@ class FormManagerDialog(QDialog):
         heading.setObjectName("form-manager-heading")
         heading.setWordWrap(True)
         root_layout.addWidget(heading)
+        self.repository_errors_label = QLabel()
+        self.repository_errors_label.setObjectName("form-manager-repository-errors")
+        self.repository_errors_label.setWordWrap(True)
+        self.repository_errors_label.setVisible(False)
+        root_layout.addWidget(self.repository_errors_label)
 
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         splitter.setChildrenCollapsible(False)
@@ -383,6 +388,16 @@ class FormManagerDialog(QDialog):
         try:
             factory = self._factory_forms()
             repository_forms = self.repository.list_forms()
+            errors = self.repository.load_errors
+            self.repository_errors_label.setText(self._text(
+                "Некоторые файлы форм не загружены. Проверьте библиотеку форм; файлы сохранены.",
+                "Кейбір пішін файлдары жүктелмеді. Пішіндер кітапханасын тексеріңіз; файлдар сақталды.",
+                "Some form files could not be loaded. Check the form library; files are preserved.",
+            ))
+            self.repository_errors_label.setToolTip("\n".join(
+                str(path.relative_to(self.repository.root)) for path, _ in errors
+            ))
+            self.repository_errors_label.setVisible(bool(errors))
             ready_forms = [item for item in repository_forms if item.read_only]
             user_forms = [item for item in repository_forms if not item.read_only]
             categories = (
@@ -1061,6 +1076,22 @@ class FormManagerDialog(QDialog):
                 )
             self.repository.save(form)
             self.reload(form.form_id)
+        except FormIdentityConflictError:
+            QMessageBox.warning(
+                self, self.windowTitle(), self._text(
+                    "Найдено несколько форм с одним идентификатором. Файлы сохранены.",
+                    "Бір идентификаторы бар бірнеше пішін табылды. Файлдар сақталды.",
+                    "Multiple forms share one identifier. The files are preserved.",
+                ),
+            )
+        except FormStorageIdentityError:
+            QMessageBox.warning(
+                self, self.windowTitle(), self._text(
+                    "Идентификатор формы недопустим для хранения. Исходный файл не изменён.",
+                    "Пішін идентификаторы сақтауға жарамсыз. Бастапқы файл өзгертілмеді.",
+                    "The form identifier is not valid for storage. The original file is unchanged.",
+                ),
+            )
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             QMessageBox.warning(self, self.windowTitle(), str(exc))
 

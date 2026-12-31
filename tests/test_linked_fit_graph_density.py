@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 
 import fitz
 import numpy as np
@@ -21,6 +22,7 @@ from geoworkbench.printing.page_renderer import PageDepthCoordinateProbe
 from geoworkbench.printing.page_settings import PrintOrientation, PrintPageSettings, PrintPageFormat
 from geoworkbench.printing.pagination import PrintPaginationSettings, PrintRangeMode
 from geoworkbench.printing.print_job import PrintJobSettings, PrintOutputFormat, PrintHeaderPlacement
+from geoworkbench.printing.print_layout import PrintScaleMode
 from geoworkbench.printing.print_variant_handoff import choose_header_variant, prepare_variant_print
 from geoworkbench.project.session import ProjectSession
 from geoworkbench.services.localization import AppLanguage
@@ -54,7 +56,7 @@ def test_linked_fit_density_a3_every_page(qapp, tmp_path, monkeypatch, chosen):
     _assert_linked_fit_density(qapp, tmp_path, monkeypatch, chosen, True, PrintPageFormat.A3)
 
 
-def _assert_linked_fit_density(qapp, tmp_path, monkeypatch, chosen, every_page, paper_format):
+def _assert_linked_fit_density(qapp, tmp_path, monkeypatch, chosen, every_page, paper_format, overlap=0.):
     variants = factory_print_variants()
     source = next(v for v in variants if (
         v.family_id == chosen.family_id if chosen.form.axis_kind is FormAxisKind.TIME
@@ -91,7 +93,7 @@ def _assert_linked_fit_density(qapp, tmp_path, monkeypatch, chosen, every_page, 
         output_format=PrintOutputFormat.PDF, target=tmp_path/"density.pdf", dpi=150,
         output_language=AppLanguage.EN, header_template_id=chosen.header_catalog_id,
         page=PrintPageSettings(page_format=paper_format, orientation=PrintOrientation.PORTRAIT),
-        pagination=(PrintPaginationSettings(range_mode=PrintRangeMode.FULL, units_per_page=10.0)
+        pagination=(PrintPaginationSettings(range_mode=PrintRangeMode.FULL, units_per_page=10.0, overlap=overlap)
                     if every_page else
                     PrintPaginationSettings(range_mode=PrintRangeMode.CURRENT, auto_units_per_page=True)),
         header_placement=(PrintHeaderPlacement.EVERY_PAGE if every_page else PrintHeaderPlacement.FIRST_PAGE),
@@ -106,13 +108,29 @@ def _assert_linked_fit_density(qapp, tmp_path, monkeypatch, chosen, every_page, 
         tablet = prepared.widget
         context = PrintDocumentContext(chosen.form.name, language=chosen.language,
                                        header_template=header, session=session)
+        if overlap:
+            zero = build_document_plan(tablet, replace(job, pagination=replace(job.pagination, overlap=0.)),
+                                       context=context)
+            capacity = min(zero.first_page_units_per_page, zero.resolved_units_per_page)
+            if overlap >= capacity:
+                # The very short first sheet cannot contain the requested
+                # overlap and advance. Require explicit refusal, then model
+                # the user choosing a feasible smaller overlap.
+                with pytest.raises(ValueError, match=_overlap_error(chosen.language)):
+                    build_document_plan(tablet, job, context=context)
+                overlap = capacity / 2
+                job = replace(job, pagination=replace(job.pagination, overlap=overlap))
         plan = build_document_plan(tablet, job, context=context)
         graph_pages = [p for p in plan.pages if p.has_vertical_range]
         expected_range = view.printable_vertical_range() if every_page else actual_range
         assert graph_pages and (graph_pages[0].start, graph_pages[-1].end) == expected_range
         if every_page:
             assert len(graph_pages) >= 2
-        assert all(a.end == b.start for a, b in zip(graph_pages, graph_pages[1:]))
+        if overlap:
+            assert all(a.end - b.start == pytest.approx(overlap)
+                       for a, b in zip(graph_pages, graph_pages[1:]))
+        else:
+            assert all(a.end == b.start for a, b in zip(graph_pages, graph_pages[1:]))
         ratios = []
         writer = QPdfWriter(str(job.target))
         writer.setResolution(job.dpi)
@@ -223,3 +241,127 @@ def _assert_linked_fit_density(qapp, tmp_path, monkeypatch, chosen, every_page, 
         if isValid(view):
             delete(view)
         qapp.processEvents()
+
+
+@pytest.mark.parametrize("chosen", factory_print_variants(),
+                         ids=lambda v: f"{v.family_id}-{v.language.value}-{v.orientation.value}")
+def test_linked_vertical_overlap_a4_fit(qapp, tmp_path, chosen):
+    _assert_linked_vertical_overlap(qapp, tmp_path, chosen, PrintPageFormat.A4, PrintScaleMode.FIT)
+
+
+@pytest.mark.parametrize("chosen", factory_print_variants(),
+                         ids=lambda v: f"{v.family_id}-{v.language.value}-{v.orientation.value}")
+def test_linked_vertical_overlap_a4_actual_size(qapp, tmp_path, chosen):
+    _assert_linked_vertical_overlap(qapp, tmp_path, chosen, PrintPageFormat.A4, PrintScaleMode.ACTUAL_SIZE)
+
+
+@pytest.mark.parametrize("chosen", factory_print_variants(),
+                         ids=lambda v: f"{v.family_id}-{v.language.value}-{v.orientation.value}")
+def test_linked_vertical_overlap_a3_fit(qapp, tmp_path, chosen):
+    _assert_linked_vertical_overlap(qapp, tmp_path, chosen, PrintPageFormat.A3, PrintScaleMode.FIT)
+
+
+@pytest.mark.parametrize("chosen", factory_print_variants(),
+                         ids=lambda v: f"{v.family_id}-{v.language.value}-{v.orientation.value}")
+def test_linked_vertical_overlap_a3_actual_size(qapp, tmp_path, chosen):
+    _assert_linked_vertical_overlap(qapp, tmp_path, chosen, PrintPageFormat.A3, PrintScaleMode.ACTUAL_SIZE)
+
+def _assert_linked_vertical_overlap(qapp, tmp_path, chosen, media, scale):
+    variants = factory_print_variants()
+    source = next(v for v in variants if (
+        v.family_id == chosen.family_id if chosen.form.axis_kind is FormAxisKind.TIME
+        else "masterlog" in v.family_id
+    ) and v.language is AppLanguage.EN and v.orientation is FormPageOrientation.PORTRAIT)
+    session = _session()
+    dataset = session.current_dataset
+    assert dataset is not None
+    if chosen.form.axis_kind is FormAxisKind.TIME:
+        dataset = Dataset("overlap-time", "Synthetic time", DatasetKind.GTI, DepthDomain.TIME,
+                          np.linspace(0., 20., 21))
+        dataset.active_index.unit = "s"
+        session = ProjectSession()
+        session.add_dataset(dataset, "Synthetic time well")
+    for col in chosen.form.columns:
+        for track in col.tracks:
+            for binding in track.bindings:
+                mnemonic = binding.source_mnemonic or binding.canonical_parameter_id
+                if dataset.curve_by_mnemonic(mnemonic) is None:
+                    dataset.upsert_curve(mnemonic, np.linspace(1., 2., len(dataset.depth)), unit=binding.unit)
+    view = TabletView(language=AppLanguage.EN)
+    view.resize(1000, 760)
+    view.set_layout_and_dataset(FormApplyEngine().build_layout(source.form, dataset).layout, dataset)
+    view.show()
+    qapp.processEvents()
+    original = deepcopy(view.layout_model)
+    natural_range = view.printable_vertical_range()
+    assert natural_range is not None
+    header = resolve_catalog_header({}, chosen.header_catalog_id)
+    selected = choose_header_variant([v.form for v in variants], header=header,
+                                     header_id=chosen.header_catalog_id, active_family_id=source.family_id,
+                                     language=AppLanguage.EN, orientation=FormPageOrientation.PORTRAIT)
+    job = PrintJobSettings(
+        output_format=PrintOutputFormat.PDF, target=tmp_path/"overlap-matrix.pdf", dpi=96,
+        output_language=AppLanguage.EN, header_template_id=chosen.header_catalog_id,
+        page=PrintPageSettings(page_format=media, scale_mode=scale, orientation=PrintOrientation.PORTRAIT),
+        pagination=PrintPaginationSettings(range_mode=PrintRangeMode.FULL,
+                                           units_per_page=10., overlap=1.),
+        header_placement=PrintHeaderPlacement.EVERY_PAGE,
+    )
+    prepared = None
+    try:
+        prepared = prepare_variant_print(view, dataset=dataset, selection=selected, job=job)
+        job = prepared.job
+        tablet = prepared.widget
+        context = PrintDocumentContext(chosen.form.name, language=chosen.language,
+                                       header_template=header, session=session)
+        zero = build_document_plan(tablet, replace(job, pagination=replace(job.pagination, overlap=0.)),
+                                   context=context)
+        capacity = min(zero.first_page_units_per_page, zero.resolved_units_per_page)
+        overlap = 1.
+        if overlap >= capacity:
+            with pytest.raises(ValueError, match=_overlap_error(chosen.language)):
+                build_document_plan(tablet, job, context=context)
+            overlap = capacity / 2
+        for overlap in (overlap, 0.):
+            plan = build_document_plan(tablet, replace(job, pagination=replace(job.pagination, overlap=overlap)),
+                                       context=context)
+            groups = {}
+            for page in plan.pages:
+                if page.has_vertical_range:
+                    groups.setdefault(page.vertical.index, []).append(page)
+            slices = [group[0].vertical for group in groups.values()]
+            assert len(slices) >= 2
+            assert (slices[0].start, slices[-1].end) == pytest.approx(natural_range)
+            assert all(before.end - after.start == pytest.approx(overlap)
+                       for before, after in zip(slices, slices[1:]))
+            assert all(before.end < after.end for before, after in zip(slices, slices[1:]))
+            for group in groups.values():
+                assert all(page.vertical == group[0].vertical for page in group)
+                assert [page.continuation.index for page in group] == list(range(1, len(group)+1))
+            horizontal = tuple(page.continuation for page in next(iter(groups.values())))
+            if overlap:
+                expected_horizontal = horizontal
+            else:
+                assert horizontal == expected_horizontal
+        assert view.layout_model == original
+    finally:
+        if prepared is not None:
+            prepared.close()
+            if isValid(prepared.widget):
+                delete(prepared.widget)
+        view.close()
+        if isValid(view):
+            delete(view)
+        qapp.processEvents()
+
+@pytest.mark.parametrize("chosen", factory_print_variants(),
+                         ids=lambda v: f"{v.family_id}-{v.language.value}-{v.orientation.value}")
+def test_linked_fit_overlap_density_a4_every_page(qapp, tmp_path, monkeypatch, chosen):
+    _assert_linked_fit_density(qapp, tmp_path, monkeypatch, chosen, True, PrintPageFormat.A4, overlap=1.)
+
+def _overlap_error(language):
+    return {
+        AppLanguage.RU: "Заданное вертикальное перекрытие",
+        AppLanguage.KK: "Берілген тік қабаттасу",
+        AppLanguage.EN: "The requested vertical overlap",
+    }[language]

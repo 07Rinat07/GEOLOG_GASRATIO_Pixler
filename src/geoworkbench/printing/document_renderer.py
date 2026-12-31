@@ -17,10 +17,12 @@ from geoworkbench.printing.auto_pagination import (
     PRINT_FOOTER_MM,
     PRINT_SIMPLE_HEADER_MM,
     PRINT_VERTICAL_GAP_MM,
+    VerticalPageOverlapError,
     automatic_tablet_first_page_geometry,
     automatic_tablet_page_geometry,
     balanced_automatic_page_ranges,
     bounded_automatic_page_capacities,
+    overlapping_page_ranges,
     printable_tablet_body_height_mm,
     reserved_ending_page_ranges,
 )
@@ -38,6 +40,7 @@ from geoworkbench.printing.physical_depth_scale import (
     validate_physical_depth_plan,
 )
 from geoworkbench.printing.pagination import (
+    MAX_PRINT_PAGE_COUNT,
     PrintPageSlice,
     PrintPaginationSettings,
     PrintRangeMode,
@@ -275,6 +278,7 @@ def build_document_plan(
     first_page_target_content_height_px: int | None = None
     first_page_units_per_page: float | None = None
     pagination = job.pagination
+    requested_vertical_overlap = pagination.overlap
     preferred_breaks: tuple[float, ...] = ()
     separate_passport_page = False
     separate_legend_rows: tuple[tuple[int, int], ...] = ()
@@ -646,14 +650,21 @@ def build_document_plan(
             first_page_units_per_page is not None
             and resolved_units_per_page is not None
         ):
-            vertical_pages = _build_automatic_page_slices(
-                pagination=pagination,
-                current_range=widget.visible_depth_range,
-                full_range=full_range,
-                first_units_per_page=first_page_units_per_page,
-                regular_units_per_page=resolved_units_per_page,
-                preserve_capacity=use_auto_density and fixed_fit_layout_body_height_px is not None,
-            )
+            try:
+                vertical_pages = _build_automatic_page_slices(
+                    pagination=pagination,
+                    current_range=widget.visible_depth_range,
+                    full_range=full_range,
+                    first_units_per_page=first_page_units_per_page,
+                    regular_units_per_page=resolved_units_per_page,
+                    preserve_capacity=use_auto_density and fixed_fit_layout_body_height_px is not None,
+                    requested_overlap=requested_vertical_overlap,
+                )
+            except VerticalPageOverlapError as exc:
+                language = job.output_language or (
+                    context.language if context is not None else AppLanguage.RU
+                )
+                raise ValueError(_vertical_overlap_error_message(language, exc.page_count)) from exc
         else:
             vertical_pages = build_page_slices(
                 pagination=pagination,
@@ -749,6 +760,9 @@ def build_document_plan(
             height_mm=media.content_height_mm, language=language,
         )
         total += len(appendix.pages)
+    if requested_vertical_overlap > 0.0 and total > MAX_PRINT_PAGE_COUNT:
+        language = job.output_language or (context.language if context else AppLanguage.RU)
+        raise ValueError(_vertical_overlap_error_message(language, total))
     validate_print_page_count(total)
     pages: list[PrintDocumentPage] = []
     index = 1
@@ -826,6 +840,38 @@ def build_document_plan(
     )
 
 
+def _vertical_overlap_error_message(language: AppLanguage, page_count: int | None) -> str:
+    if page_count is not None:
+        return {
+            AppLanguage.RU: (
+                f"Перекрытие требует {page_count} листов, безопасный предел — {MAX_PRINT_PAGE_COUNT}. "
+                "Уменьшите перекрытие или увеличьте интервал страницы."
+            ),
+            AppLanguage.KK: (
+                f"Қабаттасу {page_count} парақты қажет етеді, қауіпсіз шегі — {MAX_PRINT_PAGE_COUNT}. "
+                "Қабаттасуды азайтыңыз немесе бет аралығын ұлғайтыңыз."
+            ),
+            AppLanguage.EN: (
+                f"The overlap requires {page_count} sheets, exceeding the safe limit of {MAX_PRINT_PAGE_COUNT}. "
+                "Reduce the overlap or increase the page interval."
+            ),
+        }[language]
+    return {
+        AppLanguage.RU: (
+            "Заданное вертикальное перекрытие не оставляет места для нового интервала "
+            "на листе. Уменьшите перекрытие или увеличьте интервал страницы."
+        ),
+        AppLanguage.KK: (
+            "Берілген тік қабаттасу парақта жаңа аралыққа орын қалдырмайды. "
+            "Қабаттасуды азайтыңыз немесе бет аралығын ұлғайтыңыз."
+        ),
+        AppLanguage.EN: (
+            "The requested vertical overlap leaves no room for new data on a sheet. "
+            "Reduce the overlap or increase the page interval."
+        ),
+    }[language]
+
+
 def _planned_full_header_band_height_mm(
     context: PrintDocumentContext | None,
     *,
@@ -851,6 +897,7 @@ def _build_automatic_page_slices(
     last_units_per_page: float | None = None,
     single_units_per_page: float | None = None,
     preserve_capacity: bool = False,
+    requested_overlap: float | None = None,
 ) -> tuple[PrintPageSlice, ...]:
     if full_range is None:
         return (PrintPageSlice(None, None, 1, 1),)
@@ -879,7 +926,17 @@ def _build_automatic_page_slices(
     if end <= start:
         return (PrintPageSlice(start, end, 1, 1),)
 
-    if last_units_per_page is not None and single_units_per_page is not None:
+    overlap = pagination.overlap if requested_overlap is None else requested_overlap
+    if overlap > 0.0 and pagination.range_mode is not PrintRangeMode.CURRENT:
+        raw = list(overlapping_page_ranges(
+            start, end,
+            first_units_per_page=max(first_units_per_page, 1e-9),
+            regular_units_per_page=max(regular_units_per_page, 1e-9),
+            overlap=overlap,
+            last_units_per_page=last_units_per_page,
+            single_units_per_page=single_units_per_page,
+        ))
+    elif last_units_per_page is not None and single_units_per_page is not None:
         raw = list(
             reserved_ending_page_ranges(
                 start,

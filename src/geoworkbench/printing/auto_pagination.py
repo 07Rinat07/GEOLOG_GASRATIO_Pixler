@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import ceil
+from decimal import Decimal, ROUND_CEILING
+from math import ceil, isfinite, isclose, ulp
 
 from geoworkbench.printing.pagination import validate_print_page_count
 
@@ -349,6 +350,107 @@ def reserved_ending_page_ranges(
         page_end = upper if index == page_count - 1 else page_start + page_span
         ranges.append((page_start, page_end))
         page_start = page_end
+    return tuple(ranges)
+
+
+class VerticalPageOverlapError(ValueError):
+    """The requested overlap cannot be represented with the sheet capacities."""
+
+    def __init__(self, message: str, *, page_count: int | None = None) -> None:
+        super().__init__(message)
+        self.page_count = page_count
+
+
+def overlapping_page_ranges(
+    start: float,
+    end: float,
+    *,
+    first_units_per_page: float,
+    regular_units_per_page: float,
+    overlap: float,
+    last_units_per_page: float | None = None,
+    single_units_per_page: float | None = None,
+) -> tuple[tuple[float, float], ...]:
+    """Keep manual overlap in axis units, including a reduced first sheet.
+
+    Subsequent sheets spend part of their capacity on previously printed
+    data. Count only new coverage, and never enlarge the sheet capacity to
+    absorb a short final range. The zero-overlap algorithms remain unchanged.
+    """
+    values = (start, end, first_units_per_page, regular_units_per_page, overlap)
+    if not all(isfinite(value) for value in values):
+        raise VerticalPageOverlapError("Nonfinite vertical overlap geometry")
+    lower, upper, first, regular, shared = (Decimal(str(value)) for value in values)
+    if first <= 0 or regular <= 0 or shared <= 0:
+        raise VerticalPageOverlapError("Vertical overlap and page capacities must be positive")
+    if upper <= lower:
+        return ((start, end),)
+    domain = upper - lower
+    reserved = last_units_per_page is not None and single_units_per_page is not None
+    last = Decimal(str(last_units_per_page)) if reserved else regular
+    single = Decimal(str(single_units_per_page)) if reserved else first
+    if not last.is_finite() or not single.is_finite() or last <= 0 or single < 0:
+        raise VerticalPageOverlapError("Invalid final-sheet capacity")
+    if domain <= single:
+        return ((start, end),)
+    # A shared interval must leave strictly positive new data on every page.
+    if shared >= min(first, last, domain):
+        raise VerticalPageOverlapError("Overlap leaves no positive page advance")
+    advance = regular - shared
+    if reserved:
+        remaining = max(Decimal(0), domain - (first + last - shared))
+        if not remaining:
+            page_count = 2
+        else:
+            if advance <= 0:
+                raise VerticalPageOverlapError("Overlap leaves no positive page advance")
+            page_count = 2 + int((remaining / advance).to_integral_value(rounding=ROUND_CEILING))
+    else:
+        remaining = domain - first
+        page_count = 1 + int((remaining / advance).to_integral_value(rounding=ROUND_CEILING))
+    try:
+        validate_print_page_count(page_count)
+    except ValueError as exc:
+        raise VerticalPageOverlapError("Overlapping page count exceeds the print limit",
+                                       page_count=page_count) from exc
+
+    capacities = [first] + [regular] * (page_count - 2) + [last]
+    total_span = domain + shared * (page_count - 1)
+    # Normal pages retain the requested density. A small tail (or a reserved
+    # ending header) is balanced without exceeding any physical capacity.
+    spans = capacities[:-1] + [total_span - sum(capacities[:-1])]
+    if reserved or spans[-1] < regular * Decimal(str(_MAX_SHORT_FINAL_PAGE_FRACTION)):
+        spans = [Decimal(0)] * page_count
+        active = list(range(page_count))
+        remaining = total_span
+        while active:
+            level = remaining / len(active)
+            limited = [index for index in active if capacities[index] < level]
+            if not limited:
+                for index in active:
+                    spans[index] = level
+                break
+            for index in limited:
+                spans[index] = capacities[index]
+                remaining -= capacities[index]
+                active.remove(index)
+
+    ranges: list[tuple[float, float]] = []
+    page_start = lower
+    for index, span in enumerate(spans):
+        page_end = upper if index == page_count - 1 else page_start + span
+        actual = (float(page_start), float(page_end))
+        if ranges:
+            previous = ranges[-1]
+            # Refuse if precision at this axis magnitude would erase the
+            # requested overlap or advancement when converting to renderer floats.
+            if not previous[0] < actual[0] < previous[1] < actual[1] or not isclose(
+                previous[1] - actual[0], overlap, rel_tol=1e-9,
+                abs_tol=2 * max(ulp(previous[1]), ulp(actual[0])),
+            ):
+                raise VerticalPageOverlapError("Unrepresentable vertical overlap")
+        ranges.append(actual)
+        page_start = page_end - shared
     return tuple(ranges)
 
 
