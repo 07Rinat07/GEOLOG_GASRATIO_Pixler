@@ -49,6 +49,22 @@ class PressureMetrics:
 
 
 @dataclass(frozen=True, slots=True)
+class PressureResponse:
+    start: str
+    end: str
+    monitor_delta_kpa: float
+    control_delta_kpa: float
+    direction: str
+
+
+@dataclass(frozen=True, slots=True)
+class ResponseScreen:
+    monitor_limit_kpa: float
+    control_limit_kpa: float
+    intervals: tuple[PressureResponse, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class PressureSeriesReport:
     reference_well: str
     monitor_well: str
@@ -63,6 +79,7 @@ class PressureSeriesReport:
     baseline: PressureMetrics
     holdout_from: str | None = None
     excluded_dates: tuple[str, ...] = ()
+    response: ResponseScreen | None = None
 
     @property
     def missing_dates(self) -> tuple[str, ...]:
@@ -141,8 +158,39 @@ def _read_series(
     return wells, reservoir, depth, series
 
 
+def _screen_response(
+    series: dict[str, dict[str, _Reading]],
+    days: list[str],
+    limits: tuple[float, float],
+) -> ResponseScreen:
+    if not isinstance(limits, tuple) or len(limits) != 2:
+        raise PressureObservationError("Укажите два предела погрешности приборов")
+    b, c = (_nonnegative(value, "response_limits_kpa") for value in limits)
+    if not b or not c:
+        raise PressureObservationError("Пределы погрешности должны быть положительными")
+    # Both endpoints can err in opposite directions. A bound touching zero
+    # leaves the sign unresolved, even if the nominal changes agree.
+    thresholds = (2 * Decimal(str(b)), 2 * Decimal(str(c)))
+    monitor, control = series["monitor"], series["control"]
+    intervals = []
+    for start, end in zip(days, days[1:]):
+        if start not in monitor or end not in monitor:
+            continue
+        db = monitor[end].pressure - monitor[start].pressure
+        dc = control[end].pressure - control[start].pressure
+        if abs(db) <= thresholds[0] or abs(dc) <= thresholds[1]:
+            direction = "unresolved"
+        elif (db > 0) == (dc > 0):
+            direction = "same"
+        else:
+            direction = "opposite"
+        intervals.append(PressureResponse(start, end, float(db), float(dc), direction))
+    return ResponseScreen(b, c, tuple(intervals))
+
+
 def evaluate_pressure_series(
-    path: Path, *, tolerance_kpa: float, holdout_from: str | None = None
+    path: Path, *, tolerance_kpa: float, holdout_from: str | None = None,
+    response_limits_kpa: tuple[float, float] | None = None,
 ) -> PressureSeriesReport:
     """Compare a held-out well with a fixed anchor, with and without monitor changes.
 
@@ -171,7 +219,9 @@ def evaluate_pressure_series(
     unmatched: list[tuple[str, float]] = []
     excluded: list[str] = []
     baseline: list[float] = []
-    for day, control in sorted(series["control"].items()):
+    control_days = sorted(series["control"])
+    for day in control_days:
+        control = series["control"][day]
         if day <= start:
             raise PressureObservationError("Контрольные даты должны быть позже опоры")
         if day in monitor and monitor[day].state != control.state:
@@ -204,4 +254,6 @@ def evaluate_pressure_series(
         reservoir, depth, limit, tuple(rows), tuple(unmatched),
         _metrics([row.error_kpa for row in rows], limit), _metrics(baseline, limit),
         holdout_from, tuple(excluded),
+        _screen_response(series, control_days[len(excluded):], response_limits_kpa)
+        if response_limits_kpa is not None else None,
     )

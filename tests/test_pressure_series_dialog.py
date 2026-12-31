@@ -21,6 +21,28 @@ def _check(dialog, value="25,00"):
     dialog.evaluate_button.click()
 
 
+@pytest.mark.parametrize("language", list(AppLanguage))
+def test_response_limits_and_missing_monitor_breaks(qapp, tmp_path, language):
+    dialog = PressureSeriesDialog(language=language)
+    dialog.monitor_limit.setText("0,1")
+    _check(dialog)
+    assert dialog.error_label.text() and dialog.responses.rowCount() == 0
+    dialog.control_limit.setText("10")
+    _check(dialog)
+    assert dialog.response_label.text() == dialog.localizer.text("pressure_series.no_intervals")
+    path = tmp_path / "paired.csv"
+    path.write_text(_SAMPLE.read_text(encoding="utf-8").rstrip()
+                    + "\nmonitor,B,2024-03-01,Demo,active,1000,10500.2,B-03", encoding="utf-8")
+    dialog.filename.setText(str(path))
+    dialog.evaluate_button.click()
+    assert dialog.responses.rowCount() == 2
+    assert dialog.responses.item(0, 4).text() == dialog.localizer.text("pressure_series.unresolved")
+    assert dialog.responses.item(1, 4).text() == dialog.localizer.text("pressure_series.same")
+    dialog.monitor_limit.clear()
+    assert dialog.responses.rowCount() == 0 and not dialog.response_label.text()
+    dialog.close()
+
+
 def _assert_empty(dialog):
     assert dialog.metrics.rowCount() == 0
     assert dialog.table.rowCount() == 0

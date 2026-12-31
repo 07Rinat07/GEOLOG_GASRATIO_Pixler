@@ -88,6 +88,19 @@ class PressureSeriesDialog(QDialog):
         period.addStretch()
         layout.addLayout(period)
 
+        limits = QHBoxLayout()
+        self.monitor_limit = QLineEdit()
+        self.control_limit = QLineEdit()
+        for field, key in ((self.monitor_limit, "monitor_limit"), (self.control_limit, "control_limit")):
+            field.setAccessibleName(self._t(key))
+            field.setPlaceholderText("± kPa")
+            field.setMaximumWidth(110)
+            limits.addWidget(_plain_label(self._t(key)))
+            limits.addWidget(field)
+            field.textChanged.connect(self._clear)
+        layout.addLayout(limits)
+        layout.addWidget(_plain_label(self._t("limits_note")))
+
         self.source = _plain_label()
         self.summary = _plain_label()
         font = self.summary.font()
@@ -100,6 +113,11 @@ class PressureSeriesDialog(QDialog):
         self.table.setMinimumHeight(154)
         layout.addWidget(self.metrics)
         layout.addWidget(self.table, 1)
+        self.response_label = _plain_label()
+        self.responses = self._table("start", "end", "monitor_delta", "control_delta", "direction")
+        self.responses.setMinimumHeight(110)
+        layout.addWidget(self.response_label)
+        layout.addWidget(self.responses)
         layout.addWidget(_plain_label(self._t("note")))
 
         footer = QHBoxLayout()
@@ -157,6 +175,25 @@ class PressureSeriesDialog(QDialog):
         self.metrics.setRowCount(0)
         self.metrics.hide()
         self.table.setRowCount(0)
+        self.responses.setRowCount(0)
+        self.responses.hide()
+        self.response_label.clear()
+        self.response_label.hide()
+
+    def _response_limits(self) -> tuple[float, float] | None:
+        fields = self.monitor_limit, self.control_limit
+        if not any(field.text().strip() for field in fields):
+            return None
+        values = []
+        for field in fields:
+            value, ok = QLocale.c().toDouble(field.text().strip().replace(",", "."))
+            if not ok or not isfinite(value) or value <= 0:
+                field.setFocus()
+                raise PressureObservationError(
+                    self.localizer.text("interwell.positive", field=field.accessibleName())
+                )
+            values.append(value)
+        return values[0], values[1]
 
     def _evaluate(self) -> None:
         self._clear()
@@ -175,6 +212,7 @@ class PressureSeriesDialog(QDialog):
                 report = evaluate_pressure_series(
                     Path(path), tolerance_kpa=limit,
                     holdout_from=self.holdout_from.text().strip() or None,
+                    response_limits_kpa=self._response_limits(),
                 )
             except HoldoutPeriodError:
                 self.holdout_from.setFocus()
@@ -237,6 +275,18 @@ class PressureSeriesDialog(QDialog):
             + self.metrics.horizontalScrollBar().sizeHint().height() + 2 * self.metrics.frameWidth()
         )
         self.metrics.show()
+
+        if report.response is not None:
+            intervals = report.response.intervals
+            self.response_label.setText(self._t("intervals" if intervals else "no_intervals"))
+            self.response_label.show()
+            self.responses.setRowCount(len(intervals))
+            for i, interval in enumerate(intervals):
+                self._set_row(
+                    self.responses, i, interval.start, interval.end, interval.monitor_delta_kpa,
+                    interval.control_delta_kpa, self._t(interval.direction),
+                )
+            self.responses.setVisible(bool(intervals))
 
         # Missing dates stay in chronological order without fabricating readings or errors.
         matched = {row.date: row for row in report.rows}

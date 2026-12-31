@@ -218,3 +218,30 @@ def test_holdout_cli_includes_boundary_and_accounts_for_earlier_unmatched_dates(
     default = json.loads(capsys.readouterr().out)
     assert "holdout_from" not in default and "excluded_dates" not in default
     assert default["corrected"]["count"] == 2
+    assert "response" not in default
+
+
+def test_response_uses_consecutive_controls_only_and_respects_holdout(tmp_path, capsys):
+    sample = _SAMPLE.read_text(encoding="utf-8")
+    path = _file(tmp_path, sample.rstrip() + "\nmonitor,B,2024-03-01,Demo,active,1000,10550,B-03")
+    original = evaluate_pressure_series(path, tolerance_kpa=25)
+    result = evaluate_pressure_series(path, tolerance_kpa=25, response_limits_kpa=(5, 10))
+    assert result.corrected == original.corrected and result.baseline == original.baseline
+    assert [x.direction for x in result.response.intervals] == ["opposite", "same"]
+    first, second = result.response.intervals
+    assert (first.monitor_delta_kpa, first.control_delta_kpa) == (50, -190)
+    assert (second.monitor_delta_kpa, second.control_delta_kpa) == (-350, -160)
+    main([str(path), "--tolerance-kpa", "25", "--holdout-from", "2024-03-01",
+          "--response-limits-kpa", "5", "80"])
+    response = json.loads(capsys.readouterr().out)["response"]
+    assert response["intervals"] == [dict(start="2024-03-01", end="2024-04-01",
+        monitor_delta_kpa=-350, control_delta_kpa=-160, direction="unresolved")]
+    assert evaluate_pressure_series(
+        _SAMPLE, tolerance_kpa=25, response_limits_kpa=(5, 10)
+    ).response.intervals == ()
+
+
+@pytest.mark.parametrize("limits", [(0, 1), (1, -1), (True, 1), (1,), (1, float("nan"))])
+def test_invalid_response_bounds_fail(limits):
+    with pytest.raises(PressureObservationError):
+        evaluate_pressure_series(_SAMPLE, tolerance_kpa=25, response_limits_kpa=limits)
