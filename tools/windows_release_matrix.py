@@ -428,6 +428,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(str(exc))
 
     configure_qt_environment(args.scale_factor, args.platform)
+    # Direct script execution starts with tools/ rather than the checkout
+    # root on sys.path. Resolve our sibling acceptance fixture from the
+    # same checkout even without PYTHONPATH or a particular working directory.
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
     if str(SRC) not in sys.path:
         sys.path.insert(0, str(SRC))
 

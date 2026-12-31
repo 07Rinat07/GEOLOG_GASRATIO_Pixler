@@ -1,4 +1,8 @@
+import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 
 import fitz
 import pytest
@@ -52,3 +56,24 @@ def test_horizontal_continuation_is_not_filtered_out_of_windows_gate():
     assert "matrix.AUTOMATED_CASES =" not in workflow
     assert "if case.case_id !=" not in workflow
     assert "tools/windows_release_matrix.py `" in workflow
+
+def test_direct_matrix_entry_runs_complete_fixture_without_pythonpath(tmp_path: Path):
+    script = Path(__file__).resolve().parents[1] / "tools" / "windows_release_matrix.py"
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    env["PYTHONIOENCODING"] = "utf-8"
+    output = tmp_path / "cli-output"
+    proc = subprocess.run(
+        [sys.executable, str(script), "--platform", "offscreen", "--scale-factor", "1.0",
+         "--output-dir", str(output)],
+        cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8",
+        errors="replace", timeout=120, check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    checklist = json.loads((output / "windows-release-checklist.json").read_text(encoding="utf-8"))
+    assert checklist["automated"]["status"] == "passed"
+    assert [result["case_id"] for result in checklist["automated"]["cases"]] == [
+        case.case_id for case in AUTOMATED_CASES
+    ]
+    assert all(result["status"] == "passed" for result in checklist["automated"]["cases"])
+    assert checklist["overall_status"] == "pending_physical_printer"
