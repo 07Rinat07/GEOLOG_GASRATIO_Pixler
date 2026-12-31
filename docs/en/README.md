@@ -401,6 +401,13 @@ and the root mean square error (RMSE) fell from 183.44 to 25.50 kPa.
 The example tolerance does not apply to [field data](../GEOMECHANICS_PRESSURE_VALIDATION.md).
 Field acceptance requires separate justification.
 
+In **Check series…**, optionally enter absolute error limits per reading in kPa for
+the monitor and control. In the CLI use, for example, `--response-limits-kpa 5 10`.
+Leave both blank if unknown. Missing readings break the sequence. If either change
+is no larger in magnitude than twice its limit, direction is unresolved.
+The [worked example](../GEOMECHANICS.md#направление-изменения-давления) shows opposite
+directions followed by matching directions. This does not prove connectivity.
+
 ### Gas depletion and gauge errors
 
 Open **Calculations → Interwell pressure comparison… → Gas depletion…**. This P/Z

@@ -18,14 +18,21 @@ def main(argv: list[str] | None = None) -> None:
         "--holdout-from", metavar="YYYY-MM-DD",
         help="Score controls from this date inclusive, keeping the original reference.",
     )
+    parser.add_argument(
+        "--response-limits-kpa", nargs=2, metavar=("MONITOR", "CONTROL"), type=float,
+        help="Compare consecutive changes using absolute gauge limits per reading (kPa).",
+    )
     args = parser.parse_args(argv)
     try:
         report = evaluate_pressure_series(
-            args.csv, tolerance_kpa=args.tolerance_kpa, holdout_from=args.holdout_from
+            args.csv, tolerance_kpa=args.tolerance_kpa, holdout_from=args.holdout_from,
+            response_limits_kpa=tuple(args.response_limits_kpa) if args.response_limits_kpa else None,
         )
     except ValueError as exc:
         parser.error(str(exc))
     payload = asdict(report)
+    if report.response is None:
+        del payload["response"]
     if report.holdout_from is None:
         # Keep the original JSON schema for callers scoring the full series.
         del payload["holdout_from"], payload["excluded_dates"]
