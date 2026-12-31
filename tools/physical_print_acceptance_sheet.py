@@ -8,7 +8,7 @@ code.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 PRODUCTION_IMAGE_RENDERER = (
     "geoworkbench.tablet.annotation_graphics.TabletAnnotationItem"
@@ -24,7 +24,7 @@ def build_physical_acceptance_widget(case: Any):
     from PySide6.QtWidgets import (
         QHBoxLayout,
         QLabel,
-        QTextBrowser,
+        QSizePolicy,
         QVBoxLayout,
         QWidget,
     )
@@ -63,11 +63,14 @@ def build_physical_acceptance_widget(case: Any):
     )
     layout.addWidget(interval)
 
-    rich_text = QTextBrowser()
+    # A print fixture is a document, not a scrollable on-screen viewport.
+    rich_text = QLabel()
     rich_text.setObjectName("physicalAcceptanceRichText")
-    rich_text.setOpenExternalLinks(False)
+    rich_text.setTextFormat(Qt.TextFormat.RichText)
+    rich_text.setWordWrap(True)
+    rich_text.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.MinimumExpanding)
     rich_text.setFont(QFont("Segoe UI", 11))
-    rich_text.setHtml(
+    rich_text.setText(
         "<p><b>1703.28–1753.28 m.</b> Доломиты светло-серые с желтоватым оттенком, "
         "<i>скрытокристаллические</i>, массивные и микротрещиноватые. "
         "Тонкие прослои и признаки нефтенасыщенности должны переноситься без обрезания.</p>"
@@ -79,13 +82,13 @@ def build_physical_acceptance_widget(case: Any):
         "<li>no text is clipped by driver margins.</li></ul>"
     )
     rich_text.setStyleSheet(
-        "QTextBrowser { border: 2px solid #202020; background: white; color: black; padding: 8px; }"
+        "QLabel { border: 2px solid #202020; background: white; color: black; padding: 8px; }"
     )
     layout.addWidget(rich_text, 3)
 
     media_row = QHBoxLayout()
     media_row.setSpacing(12)
-    photo = ProductionAnnotationImageWidget()
+    photo = cast(QWidget, ProductionAnnotationImageWidget())
     photo.setObjectName("physicalAcceptanceProductionCuttingsImage")
     media_row.addWidget(photo, 3)
 
@@ -131,6 +134,18 @@ def build_physical_acceptance_widget(case: Any):
         "QLabel { padding: 6px; border: 1px solid #475569; background: white; color: black; }"
     )
     layout.addWidget(footer)
+    # Preserve logical print geometry independently of the monitor viewport.
+    # The wrapped text must be entirely visible, even for a small screen.
+    widget.ensurePolished()
+    rich_text.ensurePolished()
+    content_width = max(1, int(case.widget_width) - 56)
+    rich_text.setMinimumHeight(max(1, rich_text.heightForWidth(content_width)))
+    layout.activate()
+    widget.setFixedSize(
+        max(int(case.widget_width), layout.minimumSize().width()),
+        max(int(case.widget_height), layout.minimumSize().height()),
+    )
+    layout.activate()
     return widget
 
 
