@@ -4894,6 +4894,14 @@ class MainWindow(QMainWindow):
             current_dialog = dialog_ref() if dialog_ref is not None else None
             return current_dialog.linked_variant if current_dialog is not None else None
 
+        def preview_header(catalog_id: str) -> QPixmap | None:
+            current_dialog = dialog_ref() if dialog_ref is not None else None
+            language = (
+                current_dialog._report_output_language()
+                if current_dialog is not None else initial_preferences.output_language
+            )
+            return self._print_header_preview_pixmap(catalog_id, language)
+
         dialog = PrintCenterDialog(
             self,
             initial_page=self.print_page_settings,
@@ -4924,7 +4932,7 @@ class MainWindow(QMainWindow):
             ),
             header_orientation_by_id=self._print_header_orientation_by_id(),
             manage_headers_callback=lambda: self._manage_print_headers(include_linked=paged_tablet is not None),
-            header_preview_callback=self._print_header_preview_pixmap,
+            header_preview_callback=preview_header,
             edit_header_callback=lambda catalog_id: self._open_print_header_from_center(
                 catalog_id, include_linked=paged_tablet is not None,
             ),
@@ -5982,15 +5990,16 @@ class MainWindow(QMainWindow):
         self.show_header_catalog()
         return self._print_header_choices(include_linked=include_linked)
 
-    def _print_header_preview_pixmap(self, catalog_id: str) -> QPixmap | None:
+    def _print_header_preview_pixmap(
+        self, catalog_id: str, output_language: AppLanguage | None = None,
+    ) -> QPixmap | None:
         try:
             template = resolve_catalog_header(self.session.project.masterlog_templates, catalog_id)
         except KeyError:
             return None
-        raw_language = template.properties.get("preferred_language")
-        preview_language = AppLanguage(raw_language) if raw_language in ("ru", "kk", "en") else self.language
+        # The shared renderer gives a fixed header language precedence.
         return render_header_preview_pixmap(
-            template, self.session, QSize(1200, 320), language=preview_language, mode="header"
+            template, self.session, QSize(1200, 320), language=output_language or self.language, mode="header"
         )
 
     def _open_print_header_from_center(self, catalog_id: str, *, include_linked: bool = True) -> str | None:
