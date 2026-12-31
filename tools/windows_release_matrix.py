@@ -20,6 +20,7 @@ from pathlib import Path
 import platform
 import sys
 import time
+import unicodedata
 from typing import Any, Iterable
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -561,11 +562,15 @@ def _run_case(app, case: MatrixCase, output_dir: Path) -> CaseResult:
         dialog.close()
         app.processEvents()
 
-        widget.show()
-        app.processEvents()
         if case.widget_kind == "tablet":
+            widget.show()
+            app.processEvents()
             widget.set_visible_depth(100.0, 150.0)
             app.processEvents()
+        else:
+            widget.ensurePolished()
+            if widget.layout() is not None:
+                widget.layout().activate()
         job = PrintJobSettings(
             output_format=PrintOutputFormat.PDF,
             target=pdf_path,
@@ -608,6 +613,7 @@ def _run_case(app, case: MatrixCase, output_dir: Path) -> CaseResult:
         )
         if not page_sizes or any(width <= 0 or height <= 0 for width, height in page_sizes):
             raise RuntimeError("PDF contains an invalid page size")
+        _validate_fixture_pdf_text(pdf_path, case)
         return CaseResult(
             case_id=case.case_id,
             status="passed",
@@ -648,8 +654,11 @@ def _build_acceptance_widget(case: MatrixCase):
 
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QFont
-    from PySide6.QtWidgets import QLabel
+    from PySide6.QtWidgets import QLabel, QWidget
 
+    canvas = QWidget()
+    canvas.setFixedSize(case.widget_width, case.widget_height)
+    canvas.setStyleSheet("background: white; color: black;")
     label = QLabel(
         "STRATOVEY STUDIO — Windows release acceptance\n"
         f"Case: {case.case_id}\n"
@@ -657,16 +666,90 @@ def _build_acceptance_widget(case: MatrixCase):
         "Қазақша: тереңдік, ұңғыма, Ә Ғ Қ Ң Ө Ұ Ү Һ І\n"
         "English: depth, well, gas ratio and Pixler\n"
         "Engineering: ΔP ± 0.5 · µg/L · Ω · φ · ρ · 10² · 10³\n"
-        "Continuation markers: 1 → 2 → 3 → 4 → 5"
+        "Continuation markers: 1 → 2 → 3 → 4 → 5",
+        canvas,
     )
-    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
     label.setWordWrap(True)
     label.setFont(QFont("Segoe UI", 18))
     label.setStyleSheet(
         "QLabel { padding: 32px; border: 3px solid #202020; background: white; color: black; }"
     )
-    label.resize(case.widget_width, case.widget_height)
-    return label
+    # Keep the text inside the first physical page, while the independent
+    # markers below demonstrate the complete horizontal continuation range.
+    label.setGeometry(0, 0, min(850, case.widget_width), min(450, case.widget_height))
+    if case.scale_mode == "actual_size":
+        for number, center in enumerate(_fixture_slice_centers(case), 1):
+            marker = QLabel(f"TEST SLICE {number:02d}", canvas)
+            marker.setFont(QFont("Segoe UI", 12))
+            marker.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            marker.setGeometry(round(center) - 95, case.widget_height - 90, 190, 45)
+    return canvas
+
+
+def _fixture_slice_centers(case: MatrixCase) -> tuple[float, ...]:
+    """Independent logical-pixel anchors for the known A4 and roll fixtures."""
+    if case.page_format == "a4" and case.orientation == "landscape":
+        width_mm = 297.0
+    elif case.page_format == "roll":
+        width_mm = case.custom_width_mm
+    else:
+        raise ValueError("Unsupported actual-size label fixture")
+    capacity = (width_mm - 20.0) * 96.0 / 25.4
+    stride = capacity - 5.0 * 96.0 / 25.4
+    centers = []
+    left = 0.0
+    while left < case.widget_width:
+        right = min(float(case.widget_width), left + capacity)
+        centers.append((left + right) / 2.0)
+        if right >= case.widget_width:
+            break
+        left += stride
+    return tuple(centers)
+
+
+def _validate_fixture_pdf_text(pdf_path: Path, case: MatrixCase) -> None:
+    """A readable signature and page count do not establish complete content."""
+    if case.widget_kind == "tablet":
+        return
+    import fitz
+
+    def normalized(value: str) -> str:
+        return " ".join(unicodedata.normalize("NFKC", value).split())
+
+    with fitz.open(pdf_path) as pdf:
+        pages = [normalized(page.get_text()) for page in pdf]
+    complete_text = " ".join(pages)
+    required: tuple[str, ...]
+    if case.widget_kind == "physical_acceptance":
+        required = (
+            "Доломиты светло-серые",
+            "ұзын сипаттама жолдарға дұрыс бөлініп",
+            "long rich text, emphasis and continuation must remain readable on every printed page",
+            "bold / italic formatting survives",
+            "interval boundaries remain visible",
+            "no text is clipped by driver margins",
+            "Cuttings photo",
+            "Operator check",
+        )
+    else:
+        required = (
+            "Русский: глубина, скважина, газовый каротаж",
+            "Қазақша: тереңдік, ұңғыма, Ә Ғ Қ Ң Ө Ұ Ү Һ І",
+            "English: depth, well, gas ratio and Pixler",
+            "Engineering: ΔP ± 0.5 · µg/L · Ω · φ · ρ · 10² · 10³",
+            "Continuation markers: 1 → 2 → 3 → 4 → 5",
+        )
+    missing = [marker for marker in required if normalized(marker) not in complete_text]
+    if missing:
+        raise RuntimeError(f"PDF lost acceptance fixture text: {missing}")
+    if case.widget_kind == "label" and case.scale_mode == "actual_size":
+        expected = len(_fixture_slice_centers(case))
+        if len(pages) != expected or any(
+            f"TEST SLICE {number:02d}" not in page
+            for number, page in enumerate(pages, 1)
+        ):
+            raise RuntimeError("PDF lost expected horizontal continuation markers")
 
 
 def _build_acceptance_tablet(case: MatrixCase):
