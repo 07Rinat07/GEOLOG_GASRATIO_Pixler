@@ -517,6 +517,7 @@
   "export.continue_question": "Экспорттауды жалғастыру керек пе?",
   "export.las12_compatibility": "LAS 1.2 (үйлесімділік)",
   "export.overwrite_question": "Файл бұрыннан бар:\n{name}\n\nОны ауыстыру керек пе?",
+  "export.destination_exists": "Файл бұрыннан бар және ауыстырылған жоқ: {name}. Басқа атауды таңдаңыз немесе ауыстыруды растаңыз.",
   "export.plan_title": "LAS экспорттау параметрлері",
   "export.precision": "Ондық таңбалар саны",
   "export.preserve_custom": "Пайдаланушы бөлімдері мен түсініктемелерін сақтау",

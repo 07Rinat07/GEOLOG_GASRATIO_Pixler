@@ -517,6 +517,7 @@
   "export.continue_question": "Continue exporting?",
   "export.las12_compatibility": "LAS 1.2 (compatibility)",
   "export.overwrite_question": "The file already exists:\n{name}\n\nReplace it?",
+  "export.destination_exists": "The file already exists and was not replaced: {name}. Choose another name or confirm replacement.",
   "export.plan_title": "LAS export settings",
   "export.precision": "Decimal places",
   "export.preserve_custom": "Preserve custom sections and comments",

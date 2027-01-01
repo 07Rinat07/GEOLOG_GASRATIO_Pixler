@@ -2063,3 +2063,37 @@ def test_las_presentation_failure_logs_metrics_and_keeps_recovery_path(
         ]
     finally:
         window.close()
+
+
+@pytest.mark.parametrize('language', list(AppLanguage))
+def test_window_json_export_preserves_file_created_during_staging(qapp, tmp_path, monkeypatch, language):
+    import tempfile
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    window = MainWindow(language=language)
+    session, _ = make_session()
+    bind_session(window, session)
+    target = tmp_path / 'raced.json'
+    mkstemp = tempfile.mkstemp
+
+    def competing_file(*args, **kwargs):
+        descriptor, name = mkstemp(*args, **kwargs)
+        if kwargs.get('prefix') == f'.{target.name}.':
+            with target.open('xb') as stream:
+                stream.write(b'original')
+        return descriptor, name
+
+    monkeypatch.setattr(tempfile, 'mkstemp', competing_file)
+    monkeypatch.setattr(QFileDialog, 'getSaveFileName', lambda *a, **k: (str(target), 'JSON (*.json)'))
+    monkeypatch.setattr(QMessageBox, 'question', lambda *a, **k: pytest.fail('no file initially existed'))
+    errors = []
+    monkeypatch.setattr(QMessageBox, 'critical', lambda *a, **k: errors.append(a[2]))
+    try:
+        window.export_current_json()
+        assert target.read_bytes() == b'original'
+        assert errors == [window._t('export.destination_exists', name=target.name)]
+        assert set(tmp_path.iterdir()) == {target}
+    finally:
+        window.close()
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)

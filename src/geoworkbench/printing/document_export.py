@@ -16,6 +16,7 @@ from PySide6.QtSvg import QSvgGenerator
 from PySide6.QtWidgets import QWidget
 
 from geoworkbench.services.localization import AppLanguage
+from geoworkbench.storage.atomic_file_publish import publish_staged_file
 from geoworkbench.brand import APPLICATION_DISPLAY_NAME
 from geoworkbench.printing.document_renderer import (
     PrintDocumentContext,
@@ -191,20 +192,21 @@ def export_document_pdf(
             if not isinstance(rendered, int):
                 raise DocumentExportError("Unexpected PDF render result")
             page_count = rendered
-        _replace_pdf_file(temporary, destination)
+        _replace_pdf_file(temporary, destination, overwrite=overwrite)
         return PrintDocumentResult((destination,), page_count, verified_depth)
     except Exception as exc:
-        try:
-            temporary.unlink(missing_ok=True)
-        except OSError:
-            # Preserve the original export failure. A still-open Windows handle
-            # must not replace it with a cleanup exception.
-            pass
-        if isinstance(exc, (DocumentExportError, UnicodePrintError, ValueError)):
+        if isinstance(exc, (DocumentExportError, UnicodePrintError, ValueError, FileExistsError)):
             raise
         raise DocumentExportError(
             f"Не удалось экспортировать PDF: {destination}: {exc}"
         ) from exc
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            # Preserve the original result. A still-open Windows handle
+            # must not replace it with a cleanup exception.
+            pass
 
 
 def _render_document_pdf_file(
@@ -265,13 +267,13 @@ def _render_document_pdf_file(
         del writer
 
 
-def _replace_pdf_file(temporary: Path, destination: Path) -> None:
+def _replace_pdf_file(temporary: Path, destination: Path, *, overwrite: bool = True) -> None:
     """Publish a PDF after a transient Windows sharing lock clears."""
 
     deadline = time.monotonic() + _PDF_REPLACE_RETRY_TIMEOUT_SECONDS
     while True:
         try:
-            os.replace(temporary, destination)
+            publish_staged_file(temporary, destination, overwrite=overwrite)
             return
         except OSError as exc:
             if getattr(exc, "winerror", None) not in {5, 32}:

@@ -4583,7 +4583,12 @@ class MainWindow(QMainWindow):
                 overwrite=overwrite,
                 plan=plan,
             )
-        except (FileExistsError, LasExportError, OSError, RuntimeError) as exc:
+        except FileExistsError:
+            message = self._t("export.destination_exists", name=target.name)
+            QMessageBox.critical(self, self._t("export.title"), message)
+            self._log(message)
+            return
+        except (LasExportError, OSError, RuntimeError) as exc:
             QMessageBox.critical(self, self._t("export.title"), str(exc))
             self._log(f"LAS не экспортирован: {exc}")
             return
@@ -6200,7 +6205,12 @@ class MainWindow(QMainWindow):
             exported = self.dataset_export_controller.export_current_json(
                 target, overwrite=overwrite
             )
-        except (DatasetJsonExportError, FileExistsError, OSError, RuntimeError) as exc:
+        except FileExistsError:
+            message = self._t("export.destination_exists", name=target.name)
+            QMessageBox.critical(self, self._t("json_export.title"), message)
+            self._log(message)
+            return
+        except (DatasetJsonExportError, OSError, RuntimeError) as exc:
             QMessageBox.critical(self, self._t("json_export.title"), str(exc))
             self._log(self._t("json_export.failed", error=str(exc)))
             return
@@ -6233,7 +6243,12 @@ class MainWindow(QMainWindow):
             exported = self.dataset_export_controller.export_current_parquet(
                 target, overwrite=overwrite
             )
-        except (DatasetParquetExportError, FileExistsError, OSError, RuntimeError) as exc:
+        except FileExistsError:
+            message = self._t("export.destination_exists", name=target.name)
+            QMessageBox.critical(self, self._t("parquet_export.title"), message)
+            self._log(message)
+            return
+        except (DatasetParquetExportError, OSError, RuntimeError) as exc:
             QMessageBox.critical(self, self._t("parquet_export.title"), str(exc))
             self._log(self._t("parquet_export.failed", error=str(exc)))
             return

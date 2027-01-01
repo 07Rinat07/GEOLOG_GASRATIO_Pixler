@@ -106,14 +106,15 @@ def test_las_publication_failure_preserves_previous_bytes(tmp_path, monkeypatch,
         target.write_bytes(old_bytes)
     before = set(tmp_path.iterdir())
 
-    def fail_replace(staged, destination):
+    def fail_publish(staged, destination, *, overwrite):
+        assert overwrite == existing
         assert Path(destination) == target
         raw = Path(staged).read_bytes()
         assert dictionary_from_las_bytes(raw) is not None
         assert geology_metadata_from_las_bytes(raw) is not None
         raise OSError("synthetic final replacement failure")
 
-    monkeypatch.setattr("geoworkbench.data.las_adapter.os.replace", fail_replace)
+    monkeypatch.setattr("geoworkbench.data.las_adapter.publish_staged_file", fail_publish)
     with pytest.raises(LasExportError):
         DatasetExportController(session).export_current_las(target, overwrite=existing)
     assert (target.read_bytes() if target.exists() else None) == (old_bytes if existing else None)

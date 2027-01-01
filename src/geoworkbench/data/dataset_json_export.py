@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 
+from geoworkbench.storage.atomic_file_publish import publish_staged_file
 from geoworkbench.domain.models import Dataset, IndexType
 from geoworkbench.services.semantic_channels import SemanticChannelBinding
 from geoworkbench.services.coverage import analyze_curve_coverage
@@ -114,10 +115,13 @@ def export_dataset_json(dataset: Dataset, target: str | Path, *, overwrite: bool
             )
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, destination)
+        publish_staged_file(temporary, destination, overwrite=overwrite)
+    except FileExistsError:
+        raise
     except Exception as exc:
-        temporary.unlink(missing_ok=True)
         raise DatasetJsonExportError(f"Не удалось экспортировать JSON: {destination}") from exc
+    finally:
+        temporary.unlink(missing_ok=True)
     return destination
 
 

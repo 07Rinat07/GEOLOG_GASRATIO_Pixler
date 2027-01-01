@@ -517,6 +517,7 @@
   "export.continue_question": "Продолжить экспорт?",
   "export.las12_compatibility": "LAS 1.2 (совместимость)",
   "export.overwrite_question": "Файл уже существует:\n{name}\n\nЗаменить его?",
+  "export.destination_exists": "Файл уже существует и не был заменён: {name}. Выберите другое имя или подтвердите замену.",
   "export.plan_title": "Параметры экспорта LAS",
   "export.precision": "Знаков после запятой",
   "export.preserve_custom": "Переносить пользовательские секции и комментарии",

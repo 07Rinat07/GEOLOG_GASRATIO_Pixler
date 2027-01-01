@@ -17,6 +17,7 @@ from geoworkbench.printing.report_document_control import ReportDocumentControl
 from geoworkbench.printing.report_visual_system import modern_oilfield_report_profile
 from geoworkbench.data.number_format import format_decimal_number
 from geoworkbench.data.spreadsheet_safety import protect_spreadsheet_row
+from geoworkbench.storage.atomic_file_publish import publish_staged_file
 from geoworkbench.domain.models import CurveData, Dataset, DatasetIndex, IndexRole, IndexType
 from geoworkbench.services.coverage import (
     ChannelAvailability,
@@ -177,10 +178,13 @@ def export_selection_text(
                     + [_number(curve.values[index]) for curve in curves]
                     + [UNAVAILABLE_CELL for _mnemonic in unavailable_mnemonics]
                 )
-        os.replace(temporary, destination)
+        publish_staged_file(temporary, destination, overwrite=overwrite)
+    except FileExistsError:
+        raise
     except Exception as exc:
-        temporary.unlink(missing_ok=True)
         raise SelectionExportError(f"Не удалось экспортировать интервал: {destination}") from exc
+    finally:
+        temporary.unlink(missing_ok=True)
     return destination
 
 
@@ -272,10 +276,13 @@ def export_selection_excel(
     temporary = _temporary_path(destination)
     try:
         _write_xlsx(temporary, rows, metadata, parameter_rows, document_control=document_control, language=export_language)
-        os.replace(temporary, destination)
+        publish_staged_file(temporary, destination, overwrite=overwrite)
+    except FileExistsError:
+        raise
     except Exception as exc:
-        temporary.unlink(missing_ok=True)
         raise SelectionExportError(f"Не удалось экспортировать Excel: {destination}") from exc
+    finally:
+        temporary.unlink(missing_ok=True)
     return destination
 
 
