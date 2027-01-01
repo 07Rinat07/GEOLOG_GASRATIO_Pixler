@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from geoworkbench.brand import APPLICATION_DISPLAY_NAME
 from geoworkbench.domain.models import ProjectLithotype
+from geoworkbench.services.las_annotation_headers import annotation_header, readable_annotation_headers
 
 if TYPE_CHECKING:
     from geoworkbench.project.session import ProjectSession
@@ -32,8 +33,9 @@ _MAX_DICTIONARY_BYTES = 4 * 1024 * 1024
 _MAX_ENTRIES = 100_000
 _MAX_TEXT = 500
 _EMBEDDED_MARKER = b"# GEOWORKBENCH_ROCK_DICTIONARY schema=1"
-_DICTIONARY_HEADER = f"~Other {APPLICATION_DISPLAY_NAME} Rock Dictionary".encode("ascii")
-_DICTIONARY_HEADERS = {_DICTIONARY_HEADER, b"~Other GeoWorkbench Rock Dictionary", b"~Other information"}
+_ANNOTATION_TITLE = "Rock Dictionary"
+_DICTIONARY_HEADER = annotation_header(_ANNOTATION_TITLE)
+_DICTIONARY_HEADERS = readable_annotation_headers(_ANNOTATION_TITLE)
 _DICTIONARY_MARKER_LINE = re.compile(rb"\r?\n" + re.escape(_EMBEDDED_MARKER) + rb"\r?\n")
 
 

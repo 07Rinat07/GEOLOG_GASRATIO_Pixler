@@ -12,6 +12,7 @@ from typing import Any
 
 from geoworkbench.brand import APPLICATION_DISPLAY_NAME
 from geoworkbench.domain.models import Well
+from geoworkbench.services.las_annotation_headers import annotation_header, readable_annotation_headers
 from geoworkbench.services.lba_standard import (
     LBA_STANDARD_GROUPS,
     lba_color_code,
@@ -22,9 +23,10 @@ GEOLOGY_METADATA_SCHEMA = 1
 _MARKER = b"GEOWORKBENCH_GEOLOGY_METADATA"
 _PAYLOAD_PREFIX = b"# GEOLOGY_ZLIB_BASE64="
 _PAYLOAD_CONT_PREFIX = b"# GEOLOGY_ZLIB_BASE64_CONT="
-_SECTION_HEADER = f"~Other {APPLICATION_DISPLAY_NAME} Geology Metadata".encode("ascii")
+_ANNOTATION_TITLE = "Geology Metadata"
+_SECTION_HEADER = annotation_header(_ANNOTATION_TITLE)
 _SECTION_MARKER = b"# " + _MARKER + b" schema=1"
-_METADATA_HEADERS = {_SECTION_HEADER, b"~Other GeoWorkbench Geology Metadata", b"~Other information"}
+_METADATA_HEADERS = readable_annotation_headers(_ANNOTATION_TITLE)
 _SECTION_START = re.compile(rb"[ \t]*~")
 _METADATA_BODY = re.compile(
     rb"\r?\n" + re.escape(_SECTION_MARKER) + rb"\r?\n"
@@ -680,7 +682,7 @@ def append_las_geology_metadata(
     path: str | Path,
     metadata: LasGeologyMetadata,
 ) -> Path:
-    """Replace prior GeoWorkbench geology metadata and insert the current block."""
+    """Replace prior portable geology metadata and insert the current block."""
 
     target = Path(path)
     raw = target.read_bytes()

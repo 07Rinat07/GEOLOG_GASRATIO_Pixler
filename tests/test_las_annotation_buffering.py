@@ -19,6 +19,12 @@ from geoworkbench.services.rock_code_dictionary import (
 )
 
 
+_LEGACY_LAS = Path(__file__).parent / "fixtures" / "las_geology" / "legacy_annotations.las"
+_LEGACY_GEOLOGY, _LEGACY_DICTIONARY = (
+    line for line in _LEGACY_LAS.read_bytes().splitlines() if line.startswith(b"~Other ")
+)
+
+
 def _dictionary() -> RockCodeDictionary:
     return RockCodeDictionary("Synthetic", "Synthetic", (
         RockCodeEntry(5, "las-code-5", "5", "Песчаник", "Құмтас",
@@ -31,6 +37,24 @@ def _metadata(text: str) -> LasGeologyMetadata:
         "Synthetic", {1: LasGeologyDescription(1, 100.0, 102.0, text)},
         (), {}, {},
     )
+
+
+def test_historical_las_is_readable_but_new_annotations_use_current_headers(tmp_path):
+    legacy = _LEGACY_LAS.read_bytes()
+    metadata = geology_metadata_from_las_bytes(legacy)
+    assert metadata is not None and metadata.description(1) == "Old"
+    assert dictionary_from_las_bytes(legacy) == _dictionary()
+
+    path = tmp_path / "current.las"
+    path.write_bytes(b"~Version\n VERS. 2.0\n~ASCII\n100 5\n")
+    append_las_dictionary(path, _dictionary())
+    append_las_geology_metadata(path, _metadata("New"))
+    raw = path.read_bytes()
+    assert _LEGACY_GEOLOGY not in raw and _LEGACY_DICTIONARY not in raw
+    assert [line for line in raw.splitlines() if line.startswith(b"~Other ")] == [
+        b"~Other STRATOVEY STUDIO Rock Dictionary",
+        b"~Other STRATOVEY STUDIO Geology Metadata",
+    ]
 
 
 @pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
@@ -66,7 +90,7 @@ def test_annotation_buffering_preserves_legacy_bytes(
 
 @pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
 @pytest.mark.parametrize("final_newline", [False, True])
-@pytest.mark.parametrize("old_header", [None, b"~Other GeoWorkbench Geology Metadata",
+@pytest.mark.parametrize("old_header", [None, _LEGACY_GEOLOGY,
                                        b"~Other STRATOVEY STUDIO Geology Metadata", b"~Other information"])
 def test_geology_replacement_preserves_vendor_sections(
     tmp_path: Path, newline: bytes, final_newline: bool, old_header: bytes | None,
@@ -117,7 +141,7 @@ def test_geology_replacement_keeps_user_lines_in_shared_section(tmp_path: Path, 
 
 @pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
 @pytest.mark.parametrize("after_ascii", [False, True])
-@pytest.mark.parametrize("header", [b"~Other GeoWorkbench Geology Metadata",
+@pytest.mark.parametrize("header", [_LEGACY_GEOLOGY,
                                     b"~Other STRATOVEY STUDIO Geology Metadata", b"~Other information"])
 def test_vendor_archive_never_overrides_geology(tmp_path, newline, after_ascii, header):
     old = render_las_geology_metadata_section(_metadata("Archived"), newline=newline)
@@ -139,7 +163,7 @@ def test_vendor_archive_never_overrides_geology(tmp_path, newline, after_ascii, 
 
 @pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
 @pytest.mark.parametrize("after_ascii", [False, True])
-@pytest.mark.parametrize("header", [b"~Other GeoWorkbench Rock Dictionary",
+@pytest.mark.parametrize("header", [_LEGACY_DICTIONARY,
                                     b"~Other STRATOVEY STUDIO Rock Dictionary", b"~Other information"])
 def test_vendor_archive_never_overrides_dictionary(tmp_path, newline, after_ascii, header):
     from dataclasses import replace
