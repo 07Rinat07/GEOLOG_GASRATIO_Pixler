@@ -171,8 +171,8 @@ def _normalize_separators(value: str) -> str:
     def finish(frame: tuple[str, list[int], list[int]]) -> None:
         name, commas, semicolons = frame
         # Leading decimal comma cannot be a separator when an operand is
-        # expected. Trailing decimal marks are retained outside function calls
-        # (or when semicolon already specifies the argument boundaries).
+        # expected. A trailing comma inside a call could hide an empty
+        # argument, even if other arguments are separated by semicolons.
         forced: list[int] = []
         for index in commas:
             if (
@@ -180,11 +180,11 @@ def _normalize_separators(value: str) -> str:
                 and _DECIMAL_TAIL_RE.fullmatch(tokens[index + 1]) is not None
                 and neighboring_token(index, -1) in {"", "(", ";", "+", "-", "−", "*", "/", "%"}
             ) or (
-                (not name or semicolons)
+                not name
                 and index > 0
                 and tokens[index - 1].isascii()
                 and tokens[index - 1].isdigit()
-                and neighboring_token(index, 1) in {"", ")", ";", "+", "-", "−", "*", "/", "%"}
+                and neighboring_token(index, 1) in {"", ")", "+", "-", "−", "*", "/", "%"}
             ):
                 forced.append(index)
         compact = [index for index in commas if index not in forced and decimal_comma(index)]
@@ -195,6 +195,10 @@ def _normalize_separators(value: str) -> str:
             for index in compact:
                 tokens[index] = "."
             return
+        # Python permits a trailing argument separator. Here a missing
+        # operand could otherwise change the arity and meaning of round().
+        if any(neighboring_token(i, 1) == ")" for i in (*explicit, *semicolons)):
+            raise EngineeringAmbiguityError()
         if semicolons:
             if explicit:
                 raise EngineeringAmbiguityError()

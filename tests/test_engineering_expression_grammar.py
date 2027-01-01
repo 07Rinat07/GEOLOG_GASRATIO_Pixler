@@ -11,7 +11,7 @@ from geoworkbench.ui.file_workspace_widget import FileWorkspaceWidget
     ("round(2.9)", 3), ("round(2;9)", 2), ("round(2, 9)", 2),
     ("round(2.75, 1)", 2.8), ("round(2,75;1)", 2.8),
     ("max(2,9)", 9), ("pow(2,3)", 8), ("max(1,5;2,75)", 2.75),
-    ("max(,5;2,)", 2), ("round(2,75, 1)", 2.8),
+    ("max(,5;2,0)", 2), ("round(2,75, 1)", 2.8),
     ("max(sin(0,5);round(2,75;1))", 2.8),
     ("10 - 1 / 2", 9.5), ("10 - 1/2", 9.5),
     ("-0 1/2", -0.5), ("-0½", -0.5),
@@ -112,7 +112,7 @@ def test_fraction_subtraction_uses_complete_operands(expression, expected):
     assert EngineeringCalculator().evaluate(expression) == pytest.approx(expected)
 
 
-@pytest.mark.parametrize("value", ['7"1/2', '7″1/2', '7"2', '7″2', '7""', '7″"', '"7',
+@pytest.mark.parametrize("value", ['1"e2', '1″e2', '7"1/2', '7″1/2', '7"2', '7″2', '7""', '7″"', '"7',
                                    '7 1/2″″', '7″-1/2', '7" 1/2'])
 def test_inch_mark_cannot_join_or_split_digits(value):
     with pytest.raises(ValueError):
@@ -183,6 +183,69 @@ def test_live_and_explicit_errors_recover_in_both_fields(qapp, monkeypatch, lang
         assert " mm" not in widget.pipe_result.text()
         widget.pipe_od_in.setText('7-1/2"')
         assert "190.500 mm" in widget.pipe_result.text()
+    finally:
+        widget.close()
+        widget.deleteLater()
+
+
+@pytest.mark.parametrize("expression", [
+    "max(10, -2; 3)", "max(10,-2;3)", "max(10, +2; 3)", "max(10,−2;3)",
+    "round(2,9,)", "round(2,9;)", "pow(2;3;)", "pow(2,3, )", "min(1, 2,)",
+    "round(2;9,)", "max(1;2,)", "max(,5;2,)", "max(10,; 3)", "round(2,75;1,)",
+    "round(max(1;2;);1)", "max(1;;2)", "round(2,75; 1; )",
+])
+def test_mixed_delimiters_and_empty_arguments_are_not_evaluated(expression):
+    with pytest.raises(EngineeringExpressionError):
+        EngineeringCalculator().evaluate(expression)
+
+
+@pytest.mark.parametrize(("expression", "expected"), [
+    ("max(10, -2, 3)", 10), ("max(10; -2; 3)", 10), ("max(10 -2; 3)", 8),
+    ("round(2,9;0)", 3), ("pow(2;3)", 8), ("max(10, -2)", 10),
+    ("max(1,2;3,4)", 3.4), ("1, -2", -1),
+])
+def test_complete_argument_lists_preserve_decimal_and_operator_semantics(expression, expected):
+    assert EngineeringCalculator().evaluate(expression) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("language", ["ru", "kk", "en"])
+def test_converter_buttons_reparse_compact_fraction_after_swapping(qapp, monkeypatch, language):
+    from PySide6.QtWidgets import QMessageBox
+
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda parent, title, text: warnings.append(text))
+    widget = FileWorkspaceWidget(language=language)
+    try:
+        layout = widget.converter_category.parentWidget().layout()
+        convert = layout.itemAtPosition(1, 4).widget()
+        swap = layout.itemAtPosition(2, 0).widget()
+        widget.converter_category.setCurrentIndex(widget.converter_category.findData("length"))
+        widget.converter_source.setCurrentIndex(widget.converter_source.findData("in"))
+        widget.converter_target.setCurrentIndex(widget.converter_target.findData("mm"))
+        widget.converter_value.setText("7-1/2")
+        qapp.processEvents()
+        assert widget.converter_result.text() == "190.5"
+        convert.click()
+        assert widget.converter_result.text() == "190.5" and not warnings
+        swap.click()
+        qapp.processEvents()
+        assert widget.converter_source.currentData() == "mm"
+        assert widget.converter_target.currentData() == "in"
+        assert not widget.converter_result.text() and not widget._converter_equation.text()
+        assert not warnings
+        convert.click()
+        assert warnings == [widget._converter_error.text()]
+        assert "7 - 1/2" in warnings[0]
+        assert not widget.converter_result.text() and not widget._converter_equation.text()
+        swap.click()
+        qapp.processEvents()
+        assert widget.converter_source.currentData() == "in"
+        assert widget.converter_target.currentData() == "mm"
+        assert widget.converter_value.text() == "7-1/2"
+        assert widget.converter_result.text() == "190.5"
+        assert widget._converter_equation.text() and not widget._converter_error.text()
+        convert.click()
+        assert widget.converter_result.text() == "190.5" and len(warnings) == 1
     finally:
         widget.close()
         widget.deleteLater()

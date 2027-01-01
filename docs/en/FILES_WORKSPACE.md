@@ -44,6 +44,8 @@ The general calculator accepts ordinary numbers, decimal dots or commas, mixed f
 
 The minus sign `−` between numbers always means subtraction. For example, `1/2-1/4` gives `0.25` and `7−1/2` gives `6.5`. Inch fields allow one optional trailing inch mark, as in `7-1/2″` (190.5 mm). The entry `7″1/2` is rejected.
 
+Inside a function call, follow a decimal comma with a digit. Empty arguments are rejected. Use `max(,5;2,0)` or `max(0.5;2)`.
+
 Additional calculators cover:
 
 - pipe geometry and mass;
