@@ -359,5 +359,6 @@ class UnitConverter:
 def format_engineering_value(value: float) -> str:
     absolute = abs(value)
     if absolute != 0.0 and (absolute >= 1e9 or absolute < 1e-6):
-        return f"{value:.12e}".rstrip("0").rstrip(".")
+        mantissa, exponent = f"{value:.12e}".split("e", 1)
+        return f"{mantissa.rstrip('0').rstrip('.')}e{exponent}"
     return f"{value:.12f}".rstrip("0").rstrip(".")
