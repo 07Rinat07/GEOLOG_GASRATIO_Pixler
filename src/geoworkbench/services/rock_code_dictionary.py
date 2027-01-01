@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from geoworkbench.brand import APPLICATION_DISPLAY_NAME
 from geoworkbench.domain.models import ProjectLithotype
+from geoworkbench.services.las_annotation_headers import annotation_header, readable_annotation_headers
 
 if TYPE_CHECKING:
     from geoworkbench.project.session import ProjectSession
@@ -31,7 +32,11 @@ _ID_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,79}$")
 _MAX_DICTIONARY_BYTES = 4 * 1024 * 1024
 _MAX_ENTRIES = 100_000
 _MAX_TEXT = 500
-_EMBEDDED_MARKER = b"GEOWORKBENCH_ROCK_DICTIONARY"
+_EMBEDDED_MARKER = b"# GEOWORKBENCH_ROCK_DICTIONARY schema=1"
+_ANNOTATION_TITLE = "Rock Dictionary"
+_DICTIONARY_HEADER = annotation_header(_ANNOTATION_TITLE)
+_DICTIONARY_HEADERS = readable_annotation_headers(_ANNOTATION_TITLE)
+_DICTIONARY_MARKER_LINE = re.compile(rb"\r?\n" + re.escape(_EMBEDDED_MARKER) + rb"\r?\n")
 
 
 class RockCodeDictionaryError(ValueError):
@@ -272,8 +277,6 @@ def append_las_dictionary(path: str | Path, dictionary: RockCodeDictionary) -> P
     raw = target.read_bytes()
     newline = b"\r\n" if b"\r\n" in raw else b"\n"
     section = render_las_dictionary_section(dictionary, newline=newline)
-    if raw and not raw.endswith((b"\n", b"\r")):
-        raw += newline
     data_section = re.search(rb"(?im)^~A(?:SCII)?\b[^\r\n]*", raw)
     if data_section is None:
         raise RockCodeDictionaryError("В LAS отсутствует секция ASCII")
@@ -284,6 +287,8 @@ def append_las_dictionary(path: str | Path, dictionary: RockCodeDictionary) -> P
         stream.write(view[:offset])
         stream.write(section)
         stream.write(view[offset:])
+        if not raw.endswith((b"\n", b"\r")):
+            stream.write(newline)
     return target
 
 
@@ -298,11 +303,14 @@ def dictionary_from_las_bytes(raw: bytes) -> RockCodeDictionary | None:
         return None
     section_matches = list(re.finditer(rb"(?m)^[ \t]*~[^\r\n]*", raw))
     for index in range(len(section_matches) - 1, -1, -1):
-        start = section_matches[index].start()
-        end = section_matches[index + 1].start() if index + 1 < len(section_matches) else len(raw)
-        if raw.find(_EMBEDDED_MARKER, start, end) < 0:
+        header = section_matches[index]
+        if header.group().strip() not in _DICTIONARY_HEADERS:
             continue
-        section = raw[start:end]
+        end = section_matches[index + 1].start() if index + 1 < len(section_matches) else len(raw)
+        marker = _DICTIONARY_MARKER_LINE.match(raw, header.end(), end)
+        if marker is None:
+            continue
+        section = raw[marker.end():end]
         chunks: list[str] = []
         for line in section.splitlines():
             if line.startswith(b"# JSON_BASE64="):
@@ -329,8 +337,8 @@ def render_las_dictionary_section(
     compact = json.dumps(dictionary.to_dict(), ensure_ascii=True, separators=(",", ":"))
     encoded = base64.b64encode(compact.encode("ascii")).decode("ascii")
     lines = [
-        f"~Other {APPLICATION_DISPLAY_NAME} Rock Dictionary".encode("ascii"),
-        b"# GEOWORKBENCH_ROCK_DICTIONARY schema=1",
+        _DICTIONARY_HEADER,
+        _EMBEDDED_MARKER,
         b"# The JSON_BASE64 payload is the portable code/colour/pattern contract.",
     ]
     for offset in range(0, len(encoded), 72):

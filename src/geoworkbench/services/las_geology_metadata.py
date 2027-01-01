@@ -12,6 +12,7 @@ from typing import Any
 
 from geoworkbench.brand import APPLICATION_DISPLAY_NAME
 from geoworkbench.domain.models import Well
+from geoworkbench.services.las_annotation_headers import annotation_header, readable_annotation_headers
 from geoworkbench.services.lba_standard import (
     LBA_STANDARD_GROUPS,
     lba_color_code,
@@ -22,6 +23,17 @@ GEOLOGY_METADATA_SCHEMA = 1
 _MARKER = b"GEOWORKBENCH_GEOLOGY_METADATA"
 _PAYLOAD_PREFIX = b"# GEOLOGY_ZLIB_BASE64="
 _PAYLOAD_CONT_PREFIX = b"# GEOLOGY_ZLIB_BASE64_CONT="
+_ANNOTATION_TITLE = "Geology Metadata"
+_SECTION_HEADER = annotation_header(_ANNOTATION_TITLE)
+_SECTION_MARKER = b"# " + _MARKER + b" schema=1"
+_METADATA_HEADERS = readable_annotation_headers(_ANNOTATION_TITLE)
+_SECTION_START = re.compile(rb"[ \t]*~")
+_METADATA_BODY = re.compile(
+    rb"\r?\n" + re.escape(_SECTION_MARKER) + rb"\r?\n"
+    + re.escape(_PAYLOAD_PREFIX) + rb"[A-Za-z0-9+/=]+"
+    + rb"(?:\r?\n" + re.escape(_PAYLOAD_CONT_PREFIX) + rb"[A-Za-z0-9+/=]+)*"
+    + rb"(?:\r?\n|$)"
+)
 _MAX_COMPRESSED_BYTES = 2 * 1024 * 1024
 _MAX_ENCODED_BYTES = ((_MAX_COMPRESSED_BYTES + 2) // 3) * 4
 _MAX_DECOMPRESSED_BYTES = 8 * 1024 * 1024
@@ -96,6 +108,17 @@ class LasGeologyMetadata:
         return self.lba_color_codes.get(code) if code is not None else None
 
 
+def _metadata_body(raw: bytes, header: re.Match[bytes]) -> re.Match[bytes] | None:
+    """Use the same ownership boundary for readback and replacement."""
+    if header.group().strip() not in _METADATA_HEADERS:
+        return None
+    body = _METADATA_BODY.match(raw, header.end())
+    if body is not None and raw.startswith(_PAYLOAD_CONT_PREFIX, body.end()):
+        # Never accept or remove just the valid prefix of a malformed block.
+        return None
+    return body
+
+
 def geology_metadata_from_las_bytes(raw: bytes) -> LasGeologyMetadata | None:
     """Read optional portable geology metadata without making LAS import fragile.
 
@@ -108,16 +131,11 @@ def geology_metadata_from_las_bytes(raw: bytes) -> LasGeologyMetadata | None:
         return None
     if _MARKER in raw:
         section_matches = list(re.finditer(rb"(?m)^[ \t]*~[^\r\n]*", raw))
-        for index in range(len(section_matches) - 1, -1, -1):
-            start = section_matches[index].start()
-            end = (
-                section_matches[index + 1].start()
-                if index + 1 < len(section_matches)
-                else len(raw)
-            )
-            if raw.find(_MARKER, start, end) < 0:
+        for header in reversed(section_matches):
+            body = _metadata_body(raw, header)
+            if body is None:
                 continue
-            section = raw[start:end]
+            section = raw[header.end():body.end()]
             try:
                 encoded = _payload_from_section(section)
                 if encoded is None:
@@ -647,8 +665,8 @@ def render_las_geology_metadata_section(
         raise ValueError("Portable geology metadata exceeds the safe encoded size limit")
 
     lines = [
-        f"~Other {APPLICATION_DISPLAY_NAME} Geology Metadata".encode("ascii"),
-        b"# GEOWORKBENCH_GEOLOGY_METADATA schema=1",
+        _SECTION_HEADER,
+        _SECTION_MARKER,
     ]
     for offset in range(0, len(encoded), 72):
         prefix = (
@@ -664,40 +682,43 @@ def append_las_geology_metadata(
     path: str | Path,
     metadata: LasGeologyMetadata,
 ) -> Path:
-    """Replace prior GeoWorkbench geology metadata and insert the current block."""
+    """Replace prior portable geology metadata and insert the current block."""
 
     target = Path(path)
     raw = target.read_bytes()
     newline = b"\r\n" if b"\r\n" in raw else b"\n"
 
-    section_matches = list(re.finditer(rb"(?m)^[ \t]*~[^\r\n]*", raw))
-    parts: list[bytes] = []
-    cursor = 0
-    for index, match in enumerate(section_matches):
-        start = match.start()
-        end = (
-            section_matches[index + 1].start()
-            if index + 1 < len(section_matches)
-            else len(raw)
-        )
-        if raw.find(_MARKER, start, end) >= 0:
-            parts.append(raw[cursor:start])
-            cursor = end
-    if cursor:
-        parts.append(raw[cursor:])
-        raw = b"".join(parts)
-
     data_section = re.search(rb"(?im)^~A(?:SCII)?\b[^\r\n]*", raw)
     if data_section is None:
         raise ValueError("LAS ASCII section is missing")
     section = render_las_geology_metadata_section(metadata, newline=newline)
-    offset = data_section.start()
-    # Avoid materializing multiple full-size copies of a potentially large LAS.
+
+    # Plan all edits against the original offsets before opening for writing.
+    # Views keep even the ASCII interval between two old blocks zero-copy.
+    view = memoryview(raw)
+    parts: list[memoryview | bytes] = []
+    cursor = 0
+    for match in re.finditer(rb"(?m)^[ \t]*~[^\r\n]*", raw):
+        start = match.start()
+        if start == data_section.start():
+            parts.extend((view[cursor:start], section))
+            cursor = start
+            continue
+        # A vendor comment may quote the marker. Only replace a complete
+        # envelope under a known header, never an arbitrary matching section.
+        body = _metadata_body(raw, match)
+        if body is None:
+            continue
+        # Payload lines cannot cross a section boundary. Keep the header
+        # when the next line belongs to the user rather than a new section.
+        end = body.end()
+        shared = end < len(raw) and not _SECTION_START.match(raw, end)
+        keep_until = raw.index(b"\n", match.end(), end) + 1 if shared else start
+        parts.append(view[cursor:keep_until])
+        cursor = end
+    parts.append(view[cursor:])
     with target.open("wb") as stream:
-        view = memoryview(raw)
-        stream.write(view[:offset])
-        stream.write(section)
-        stream.write(view[offset:])
+        stream.writelines(parts)
     return target
 
 

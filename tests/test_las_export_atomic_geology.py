@@ -138,3 +138,53 @@ def test_interrupted_las_finalization_cleans_only_temporary_file(tmp_path, monke
     assert target.read_bytes() == old
     assert source.read_bytes() == old
     assert set(tmp_path.iterdir()) == before
+
+
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+def test_controller_verifies_current_geology_despite_trailing_vendor_archive(tmp_path, monkeypatch, newline):
+    from geoworkbench.project import dataset_export_controller as controller
+    from geoworkbench.services.las_geology_metadata import (
+        LasGeologyDescription, LasGeologyMetadata, render_las_geology_metadata_section,
+    )
+    from geoworkbench.services.rock_code_dictionary import (
+        RockCodeDictionary, RockCodeEntry, render_las_dictionary_section,
+    )
+
+    session, source = _session(tmp_path)
+    source_bytes = source.read_bytes()
+    archived = LasGeologyMetadata("Archive", {1: LasGeologyDescription(1, 100., 102., "Old")}, (), {}, {})
+    archived_dictionary = RockCodeDictionary("Vendor Archive", "Synthetic", (
+        RockCodeEntry(42, "las-code-42", "42", "Глина", "Саз", "Clay", "clastic", "#885533", "sand_dots"),
+    ))
+    vendor = newline.join((
+        b"~Other Vendor Geology",
+        render_las_geology_metadata_section(archived, newline=newline).partition(newline)[2].rstrip(b"\r\n"),
+        b"~Other Vendor Dictionary",
+        render_las_dictionary_section(archived_dictionary, newline=newline).partition(newline)[2],
+    ))
+    ascii_sections = []
+    append_dictionary = controller.append_las_dictionary
+
+    def with_vendor_archive(path, dictionary):
+        result = append_dictionary(path, dictionary)
+        staged = Path(path).read_bytes()
+        ascii_sections.append(staged[staged.upper().index(b"~A"):])
+        # Simulate a supplier section already present when geology is finalized.
+        with Path(path).open("ab") as stream:
+            stream.write(vendor)
+        return result
+
+    monkeypatch.setattr(controller, "append_las_dictionary", with_vendor_archive)
+    target = tmp_path / "output.las"
+    assert DatasetExportController(session).export_current_las(target) == target
+    raw = target.read_bytes()
+    assert len(ascii_sections) == 1 and raw.endswith(ascii_sections[0] + vendor)
+    reopened = import_las_with_report(target)
+    np.testing.assert_array_equal(reopened.dataset.active_index.values, [100., 101., 102.])
+    np.testing.assert_array_equal(reopened.dataset.curve_by_mnemonic("C1").values, [1., 2., 3.])
+    dictionary = dictionary_from_las_bytes(raw)
+    assert dictionary is not None and [entry.source_code for entry in dictionary.entries] == [5]
+    metadata = geology_metadata_from_las_bytes(raw)
+    assert metadata is not None and any(item.text_ru == "Синтетический песчаник"
+                                       for item in metadata.descriptions.values())
+    assert source.read_bytes() == source_bytes
