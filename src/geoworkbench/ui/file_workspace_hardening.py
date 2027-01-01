@@ -355,6 +355,10 @@ class FileWorkspaceWidget(_DepthWorkspace):
             self._fix_help_cards()
             self._fix_document_panels()
             self._refresh_localized_document_labels()
+            self._update_pipe_calculator()
+            self._update_drilling_calculator()
+            self._update_mud_calculator()
+            self._update_geology_calculator()
             return
 
         index = tabs.indexOf(self)
