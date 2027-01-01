@@ -360,8 +360,8 @@ class FileWorkspaceWidget(_ProductionFileWorkspaceWidget):
         decimals: int = 3,
     ) -> QDoubleSpinBox:
         control = QDoubleSpinBox()
-        control.setRange(minimum, maximum)
         control.setDecimals(decimals)
+        control.setRange(minimum, maximum)
         control.setValue(value)
         control.setSuffix(suffix)
         control.setToolTip(tooltip)
@@ -503,7 +503,7 @@ class FileWorkspaceWidget(_ProductionFileWorkspaceWidget):
             10_000.0,
             " л/с",
             "Фактическая подача насосов.",
-            2,
+            3,
         )
         self.drill_result = self._result_label(page)
         fields = (
@@ -580,7 +580,7 @@ class FileWorkspaceWidget(_ProductionFileWorkspaceWidget):
             20_000.0,
             " м",
             "TVD точки, для которой рассчитывается ECD.",
-            1,
+            3,
         )
         self.mix_v1 = self._spin(
             10.0, 0.0, 1_000_000.0, " м³", "Объём первого раствора.", 2
