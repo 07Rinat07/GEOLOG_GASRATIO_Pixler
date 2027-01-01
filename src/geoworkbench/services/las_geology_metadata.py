@@ -22,6 +22,15 @@ GEOLOGY_METADATA_SCHEMA = 1
 _MARKER = b"GEOWORKBENCH_GEOLOGY_METADATA"
 _PAYLOAD_PREFIX = b"# GEOLOGY_ZLIB_BASE64="
 _PAYLOAD_CONT_PREFIX = b"# GEOLOGY_ZLIB_BASE64_CONT="
+_SECTION_HEADER = f"~Other {APPLICATION_DISPLAY_NAME} Geology Metadata".encode("ascii")
+_SECTION_MARKER = b"# " + _MARKER + b" schema=1"
+_METADATA_HEADERS = {_SECTION_HEADER, b"~Other GeoWorkbench Geology Metadata", b"~Other information"}
+_METADATA_BODY = re.compile(
+    rb"\r?\n" + re.escape(_SECTION_MARKER) + rb"\r?\n"
+    + re.escape(_PAYLOAD_PREFIX) + rb"[A-Za-z0-9+/=]+"
+    + rb"(?:\r?\n" + re.escape(_PAYLOAD_CONT_PREFIX) + rb"[A-Za-z0-9+/=]+)*"
+    + rb"(?:\r?\n|$)"
+)
 _MAX_COMPRESSED_BYTES = 2 * 1024 * 1024
 _MAX_ENCODED_BYTES = ((_MAX_COMPRESSED_BYTES + 2) // 3) * 4
 _MAX_DECOMPRESSED_BYTES = 8 * 1024 * 1024
@@ -647,8 +656,8 @@ def render_las_geology_metadata_section(
         raise ValueError("Portable geology metadata exceeds the safe encoded size limit")
 
     lines = [
-        f"~Other {APPLICATION_DISPLAY_NAME} Geology Metadata".encode("ascii"),
-        b"# GEOWORKBENCH_GEOLOGY_METADATA schema=1",
+        _SECTION_HEADER,
+        _SECTION_MARKER,
     ]
     for offset in range(0, len(encoded), 72):
         prefix = (
@@ -680,9 +689,17 @@ def append_las_geology_metadata(
             if index + 1 < len(section_matches)
             else len(raw)
         )
-        if raw.find(_MARKER, start, end) >= 0:
-            parts.append(raw[cursor:start])
-            cursor = end
+        # A vendor comment may quote the marker. Only replace a complete
+        # envelope under a known header, never an arbitrary matching section.
+        if match.group().strip() not in _METADATA_HEADERS:
+            continue
+        body = _METADATA_BODY.match(raw, match.end(), end)
+        if body is None:
+            continue
+        # Keep the section header if user lines follow the encoded payload.
+        keep_until = start if body.end() == end else raw.index(b"\n", match.end(), end) + 1
+        parts.append(raw[cursor:keep_until])
+        cursor = body.end()
     if cursor:
         parts.append(raw[cursor:])
         raw = b"".join(parts)

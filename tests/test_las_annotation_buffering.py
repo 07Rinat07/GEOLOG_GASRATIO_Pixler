@@ -64,6 +64,57 @@ def test_annotation_buffering_preserves_legacy_bytes(
     )
 
 
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+@pytest.mark.parametrize("final_newline", [False, True])
+@pytest.mark.parametrize("old_header", [None, b"~Other GeoWorkbench Geology Metadata",
+                                       b"~Other STRATOVEY STUDIO Geology Metadata", b"~Other information"])
+def test_geology_replacement_preserves_vendor_sections(
+    tmp_path: Path, newline: bytes, final_newline: bool, old_header: bytes | None,
+) -> None:
+    header = b"~Version" + newline + b" VERS. 2.0" + newline
+    vendor = newline.join((
+        b"~Other Vendor Block",
+        b"# Reference GEOWORKBENCH_GEOLOGY_METADATA",
+        b"VENDOR_CODE. 42",
+        "Описание".encode("cp1251"),
+        b"~Other Vendor Notes",
+        b"# GEOWORKBENCH_GEOLOGY_METADATA schema=1",
+        b"VENDOR_CODE. 43",
+        b"",
+    ))
+    data = newline.join((b"~ASCII", b"100.0  1.23", b"101.0 -999.25"))
+    if final_newline:
+        data += newline
+    old = b""
+    if old_header is not None:
+        section = render_las_geology_metadata_section(_metadata("Old"), newline=newline)
+        old = old_header + newline + section.partition(newline)[2]
+    current = _metadata("New")
+    expected = render_las_geology_metadata_section(current, newline=newline)
+    path = tmp_path / "vendor.las"
+    path.write_bytes(header + old + vendor + data)
+    for _ in range(2):
+        append_las_geology_metadata(path, current)
+        actual = path.read_bytes()
+        assert actual == header + vendor + expected + data
+        assert geology_metadata_from_las_bytes(actual) == geology_metadata_from_las_bytes(expected)
+
+
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+def test_geology_replacement_keeps_user_lines_in_shared_section(tmp_path: Path, newline: bytes) -> None:
+    old = render_las_geology_metadata_section(_metadata("Old"), newline=newline)
+    header, _, payload = old.partition(newline)
+    vendor = b"~Other Vendor Archive" + newline + payload
+    notes = b"VENDOR_CODE. 42  " + newline + b"# Keep this note" + newline
+    data = b"~ASCII" + newline + b"# Reference GEOWORKBENCH_GEOLOGY_METADATA" + newline + b"100 1"
+    current = _metadata("New")
+    expected = render_las_geology_metadata_section(current, newline=newline)
+    path = tmp_path / "shared.las"
+    path.write_bytes(vendor + old + notes + data)
+    append_las_geology_metadata(path, current)
+    assert path.read_bytes() == vendor + header + newline + notes + expected + data
+
+
 @pytest.mark.parametrize("operation", ["dictionary", "geology", "readback"])
 def test_large_ascii_annotation_allocations_do_not_triple_input(
     tmp_path: Path, operation: str,
