@@ -272,8 +272,6 @@ def append_las_dictionary(path: str | Path, dictionary: RockCodeDictionary) -> P
     raw = target.read_bytes()
     newline = b"\r\n" if b"\r\n" in raw else b"\n"
     section = render_las_dictionary_section(dictionary, newline=newline)
-    if raw and not raw.endswith((b"\n", b"\r")):
-        raw += newline
     data_section = re.search(rb"(?im)^~A(?:SCII)?\b[^\r\n]*", raw)
     if data_section is None:
         raise RockCodeDictionaryError("В LAS отсутствует секция ASCII")
@@ -284,6 +282,8 @@ def append_las_dictionary(path: str | Path, dictionary: RockCodeDictionary) -> P
         stream.write(view[:offset])
         stream.write(section)
         stream.write(view[offset:])
+        if not raw.endswith((b"\n", b"\r")):
+            stream.write(newline)
     return target
 
 

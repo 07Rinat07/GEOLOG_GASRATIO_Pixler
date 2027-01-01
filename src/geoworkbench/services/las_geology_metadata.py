@@ -25,6 +25,7 @@ _PAYLOAD_CONT_PREFIX = b"# GEOLOGY_ZLIB_BASE64_CONT="
 _SECTION_HEADER = f"~Other {APPLICATION_DISPLAY_NAME} Geology Metadata".encode("ascii")
 _SECTION_MARKER = b"# " + _MARKER + b" schema=1"
 _METADATA_HEADERS = {_SECTION_HEADER, b"~Other GeoWorkbench Geology Metadata", b"~Other information"}
+_SECTION_START = re.compile(rb"[ \t]*~")
 _METADATA_BODY = re.compile(
     rb"\r?\n" + re.escape(_SECTION_MARKER) + rb"\r?\n"
     + re.escape(_PAYLOAD_PREFIX) + rb"[A-Za-z0-9+/=]+"
@@ -679,42 +680,39 @@ def append_las_geology_metadata(
     raw = target.read_bytes()
     newline = b"\r\n" if b"\r\n" in raw else b"\n"
 
-    section_matches = list(re.finditer(rb"(?m)^[ \t]*~[^\r\n]*", raw))
-    parts: list[bytes] = []
-    cursor = 0
-    for index, match in enumerate(section_matches):
-        start = match.start()
-        end = (
-            section_matches[index + 1].start()
-            if index + 1 < len(section_matches)
-            else len(raw)
-        )
-        # A vendor comment may quote the marker. Only replace a complete
-        # envelope under a known header, never an arbitrary matching section.
-        if match.group().strip() not in _METADATA_HEADERS:
-            continue
-        body = _METADATA_BODY.match(raw, match.end(), end)
-        if body is None:
-            continue
-        # Keep the section header if user lines follow the encoded payload.
-        keep_until = start if body.end() == end else raw.index(b"\n", match.end(), end) + 1
-        parts.append(raw[cursor:keep_until])
-        cursor = body.end()
-    if cursor:
-        parts.append(raw[cursor:])
-        raw = b"".join(parts)
-
     data_section = re.search(rb"(?im)^~A(?:SCII)?\b[^\r\n]*", raw)
     if data_section is None:
         raise ValueError("LAS ASCII section is missing")
     section = render_las_geology_metadata_section(metadata, newline=newline)
-    offset = data_section.start()
-    # Avoid materializing multiple full-size copies of a potentially large LAS.
+
+    # Plan all edits against the original offsets before opening for writing.
+    # Views keep even the ASCII interval between two old blocks zero-copy.
+    view = memoryview(raw)
+    parts: list[memoryview | bytes] = []
+    cursor = 0
+    for match in re.finditer(rb"(?m)^[ \t]*~[^\r\n]*", raw):
+        start = match.start()
+        if start == data_section.start():
+            parts.extend((view[cursor:start], section))
+            cursor = start
+            continue
+        # A vendor comment may quote the marker. Only replace a complete
+        # envelope under a known header, never an arbitrary matching section.
+        if match.group().strip() not in _METADATA_HEADERS:
+            continue
+        body = _METADATA_BODY.match(raw, match.end())
+        if body is None:
+            continue
+        # Payload lines cannot cross a section boundary. Keep the header
+        # when the next line belongs to the user rather than a new section.
+        end = body.end()
+        shared = end < len(raw) and not _SECTION_START.match(raw, end)
+        keep_until = raw.index(b"\n", match.end(), end) + 1 if shared else start
+        parts.append(view[cursor:keep_until])
+        cursor = end
+    parts.append(view[cursor:])
     with target.open("wb") as stream:
-        view = memoryview(raw)
-        stream.write(view[:offset])
-        stream.write(section)
-        stream.write(view[offset:])
+        stream.writelines(parts)
     return target
 
 

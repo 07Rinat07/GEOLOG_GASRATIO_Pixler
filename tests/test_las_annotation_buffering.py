@@ -115,7 +115,9 @@ def test_geology_replacement_keeps_user_lines_in_shared_section(tmp_path: Path, 
     assert path.read_bytes() == vendor + header + newline + notes + expected + data
 
 
-@pytest.mark.parametrize("operation", ["dictionary", "geology", "readback"])
+@pytest.mark.parametrize("operation", [
+    "dictionary", "dictionary-no-newline", "geology", "geology-replace", "readback",
+])
 def test_large_ascii_annotation_allocations_do_not_triple_input(
     tmp_path: Path, operation: str,
 ) -> None:
@@ -126,13 +128,17 @@ def test_large_ascii_annotation_allocations_do_not_triple_input(
     data = b"~ASCII\n" + b"100.00 1.23456789\n" * 200_000
     dictionary_section = render_las_dictionary_section(dictionary)
     metadata_section = render_las_geology_metadata_section(metadata)
-    if operation == "dictionary":
-        path.write_bytes(header + data)
+    if operation in ("dictionary", "dictionary-no-newline"):
+        rows = data if operation == "dictionary" else data.rstrip(b"\n")
+        path.write_bytes(header + rows)
 
         def run() -> None:
             append_las_dictionary(path, dictionary)
-    elif operation == "geology":
-        path.write_bytes(header + dictionary_section + data)
+    elif operation in ("geology", "geology-replace"):
+        previous = b""
+        if operation == "geology-replace":
+            previous = render_las_geology_metadata_section(_metadata("Previous"))
+        path.write_bytes(header + previous + dictionary_section + data + previous)
 
         def run() -> None:
             append_las_geology_metadata(path, metadata)
@@ -156,3 +162,7 @@ def test_large_ascii_annotation_allocations_do_not_triple_input(
     assert peak < 1.7 * path.stat().st_size
     result = path.read_bytes()
     assert result.endswith(data)
+    if operation.startswith("dictionary"):
+        assert result == header + dictionary_section + data
+    else:
+        assert result == header + dictionary_section + metadata_section + data
