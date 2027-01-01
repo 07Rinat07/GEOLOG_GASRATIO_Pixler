@@ -15,6 +15,7 @@ from geoworkbench.files.engineering import (
     EngineeringCalculator,
     EngineeringExpressionError,
     UnitConverter,
+    format_engineering_value,
 )
 from geoworkbench.files.logo_service import LogoDesign, LogoService
 from geoworkbench.files.pdf_tools import PdfTools
@@ -47,6 +48,28 @@ def test_unit_converter_handles_mixed_fraction() -> None:
     converter = UnitConverter()
     millimetres = converter.convert("1 1/2", "length", "in", "mm")
     assert millimetres == pytest.approx(38.1)
+
+
+@pytest.mark.parametrize("exponent", [-20, -11, -10, -9, 9, 10, 11, 20])
+@pytest.mark.parametrize("mantissa", [-1.25, 1.0, 1.25])
+def test_engineering_scientific_format_preserves_magnitude(
+    exponent: int, mantissa: float
+) -> None:
+    value = mantissa * 10.0**exponent
+    expected = f"{mantissa:g}e{exponent:+03d}"
+    rendered = format_engineering_value(value)
+    assert rendered == expected
+    assert EngineeringCalculator().evaluate(rendered) == pytest.approx(
+        value, rel=1e-12, abs=0.0
+    )
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(0.0, "0"), (0.000001, "0.000001"), (7.5, "7.5"), (999999999.0, "999999999")],
+)
+def test_engineering_fixed_format_is_unchanged(value: float, expected: str) -> None:
+    assert format_engineering_value(value) == expected
 
 
 def test_datum_chain_resolves_common_rig_references() -> None:

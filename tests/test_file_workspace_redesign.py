@@ -4,6 +4,7 @@ from pathlib import Path
 from weakref import ref
 
 import fitz
+import pytest
 from PySide6.QtWidgets import QApplication, QFrame, QTabWidget
 from shiboken6 import isValid
 
@@ -99,6 +100,45 @@ def test_calculator_and_converter_update_live_without_stale_result() -> None:
     assert widget.converter_result.text() == "7500"
 
     widget.deleteLater()
+
+
+@pytest.mark.parametrize("language", ["ru", "kk", "en"])
+def test_engineering_scientific_results_and_reverse_conversion(language: str, qapp) -> None:
+    widget = FileWorkspaceWidget(language=language)
+    cases = (
+        ("area", "ha", "mm2", "1", "1e+10", 1.0),
+        ("mass", "t", "mg", "10", "1e+10", 10.0),
+        ("length", "mm", "km", "0.0001", "1e-10", 0.0001),
+    )
+    try:
+        for category, source, target, entered, expected, original in cases:
+            _select_data(widget.converter_category, category)
+            _select_data(widget.converter_source, source)
+            _select_data(widget.converter_target, target)
+            widget.converter_value.setText(entered)
+            qapp.processEvents()
+            widget._convert_units_live()
+            assert widget.converter_result.text() == expected
+            equation = widget._converter_equation.text()
+            assert equation.endswith(f"= {expected} {widget.converter_target.currentText()}")
+            assert not widget._converter_error.text()
+
+            widget.expression_input.setText(expected)
+            qapp.processEvents()
+            assert widget.expression_result.text() == expected
+            assert not widget._calculator_error.text()
+
+            _select_data(widget.converter_source, target)
+            _select_data(widget.converter_target, source)
+            widget.converter_value.setText(widget.expression_result.text())
+            qapp.processEvents()
+            widget._convert_units_live()
+            assert float(widget.converter_result.text()) == pytest.approx(
+                original, rel=1e-12, abs=0.0
+            )
+            assert not widget._converter_error.text()
+    finally:
+        widget.deleteLater()
 
 
 def test_pdf_page_sidebar_and_context_tools_follow_document_type(tmp_path: Path) -> None:
