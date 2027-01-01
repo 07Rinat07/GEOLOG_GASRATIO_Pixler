@@ -278,7 +278,12 @@ def append_las_dictionary(path: str | Path, dictionary: RockCodeDictionary) -> P
     if data_section is None:
         raise RockCodeDictionaryError("В LAS отсутствует секция ASCII")
     offset = data_section.start()
-    target.write_bytes(raw[:offset] + section + raw[offset:])
+    # Avoid materializing multiple full-size copies of a potentially large LAS.
+    with target.open("wb") as stream:
+        view = memoryview(raw)
+        stream.write(view[:offset])
+        stream.write(section)
+        stream.write(view[offset:])
     return target
 
 
@@ -295,9 +300,9 @@ def dictionary_from_las_bytes(raw: bytes) -> RockCodeDictionary | None:
     for index in range(len(section_matches) - 1, -1, -1):
         start = section_matches[index].start()
         end = section_matches[index + 1].start() if index + 1 < len(section_matches) else len(raw)
-        section = raw[start:end]
-        if _EMBEDDED_MARKER not in section:
+        if raw.find(_EMBEDDED_MARKER, start, end) < 0:
             continue
+        section = raw[start:end]
         chunks: list[str] = []
         for line in section.splitlines():
             if line.startswith(b"# JSON_BASE64="):
