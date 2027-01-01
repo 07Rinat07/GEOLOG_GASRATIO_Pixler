@@ -26,8 +26,10 @@ from PySide6.QtWidgets import (
 from geoworkbench.files.document_service import DocumentError, DocumentKind
 from geoworkbench.files.engineering import (
     EngineeringExpressionError,
+    EngineeringNumericDomainError,
     format_engineering_value,
 )
+from geoworkbench.ui.file_workspace_i18n import text as workspace_text
 from geoworkbench.ui.file_workspace_full_widget import (
     FileWorkspaceWidget as _LegacyFileWorkspaceWidget,
 )
@@ -965,6 +967,11 @@ class FileWorkspaceWidget(_LegacyFileWorkspaceWidget):
             max(10, min(800, round(scale * 100)))
         )
 
+    def _engineering_error_text(self, error: Exception) -> str:
+        if isinstance(error, EngineeringNumericDomainError):
+            return workspace_text(self.language, "engineering_numeric_domain_error")
+        return str(error)
+
     def _calculate_expression_live(self, *_args: object) -> None:
         expression = self.expression_input.text().strip()
         if not expression:
@@ -975,7 +982,7 @@ class FileWorkspaceWidget(_LegacyFileWorkspaceWidget):
             result = self.calculator.evaluate(expression)
         except EngineeringExpressionError as error:
             self.expression_result.clear()
-            self._calculator_error.setText(str(error))
+            self._calculator_error.setText(self._engineering_error_text(error))
             return
         self.expression_result.setText(
             format_engineering_value(result)
@@ -1010,12 +1017,13 @@ class FileWorkspaceWidget(_LegacyFileWorkspaceWidget):
             )
         except (
             EngineeringExpressionError,
+    EngineeringNumericDomainError,
             KeyError,
             ValueError,
         ) as error:
             self.converter_result.clear()
             self._converter_equation.clear()
-            self._converter_error.setText(str(error))
+            self._converter_error.setText(self._engineering_error_text(error))
             return
 
         formatted = format_engineering_value(result)
