@@ -106,6 +106,17 @@ class LasGeologyMetadata:
         return self.lba_color_codes.get(code) if code is not None else None
 
 
+def _metadata_body(raw: bytes, header: re.Match[bytes]) -> re.Match[bytes] | None:
+    """Use the same ownership boundary for readback and replacement."""
+    if header.group().strip() not in _METADATA_HEADERS:
+        return None
+    body = _METADATA_BODY.match(raw, header.end())
+    if body is not None and raw.startswith(_PAYLOAD_CONT_PREFIX, body.end()):
+        # Never accept or remove just the valid prefix of a malformed block.
+        return None
+    return body
+
+
 def geology_metadata_from_las_bytes(raw: bytes) -> LasGeologyMetadata | None:
     """Read optional portable geology metadata without making LAS import fragile.
 
@@ -118,16 +129,11 @@ def geology_metadata_from_las_bytes(raw: bytes) -> LasGeologyMetadata | None:
         return None
     if _MARKER in raw:
         section_matches = list(re.finditer(rb"(?m)^[ \t]*~[^\r\n]*", raw))
-        for index in range(len(section_matches) - 1, -1, -1):
-            start = section_matches[index].start()
-            end = (
-                section_matches[index + 1].start()
-                if index + 1 < len(section_matches)
-                else len(raw)
-            )
-            if raw.find(_MARKER, start, end) < 0:
+        for header in reversed(section_matches):
+            body = _metadata_body(raw, header)
+            if body is None:
                 continue
-            section = raw[start:end]
+            section = raw[header.end():body.end()]
             try:
                 encoded = _payload_from_section(section)
                 if encoded is None:
@@ -698,9 +704,7 @@ def append_las_geology_metadata(
             continue
         # A vendor comment may quote the marker. Only replace a complete
         # envelope under a known header, never an arbitrary matching section.
-        if match.group().strip() not in _METADATA_HEADERS:
-            continue
-        body = _METADATA_BODY.match(raw, match.end())
+        body = _metadata_body(raw, match)
         if body is None:
             continue
         # Payload lines cannot cross a section boundary. Keep the header

@@ -115,6 +115,66 @@ def test_geology_replacement_keeps_user_lines_in_shared_section(tmp_path: Path, 
     assert path.read_bytes() == vendor + header + newline + notes + expected + data
 
 
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+@pytest.mark.parametrize("after_ascii", [False, True])
+@pytest.mark.parametrize("header", [b"~Other GeoWorkbench Geology Metadata",
+                                    b"~Other STRATOVEY STUDIO Geology Metadata", b"~Other information"])
+def test_vendor_archive_never_overrides_geology(tmp_path, newline, after_ascii, header):
+    old = render_las_geology_metadata_section(_metadata("Archived"), newline=newline)
+    new = render_las_geology_metadata_section(_metadata("New"), newline=newline)
+    vendor = b"~Other Vendor Archive" + newline + old.partition(newline)[2]
+    current = header + newline + new.partition(newline)[2]
+    data = b"~ASCII" + newline + b"100 1" + newline
+    prefix = b"~Version" + newline + b" VERS. 2.0" + newline
+    raw = prefix + current + (data + vendor if after_ascii else vendor + data)
+    path = tmp_path / "archive.las"
+    path.write_bytes(raw)
+    append_las_geology_metadata(path, _metadata("New"))
+    actual = path.read_bytes()
+    assert actual == prefix + (new + data + vendor if after_ascii else vendor + new + data)
+    assert geology_metadata_from_las_bytes(actual) == geology_metadata_from_las_bytes(new)
+    assert geology_metadata_from_las_bytes(raw) == geology_metadata_from_las_bytes(new)
+    assert geology_metadata_from_las_bytes(vendor) is None
+
+
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+@pytest.mark.parametrize("after_ascii", [False, True])
+@pytest.mark.parametrize("header", [b"~Other GeoWorkbench Rock Dictionary",
+                                    b"~Other STRATOVEY STUDIO Rock Dictionary", b"~Other information"])
+def test_vendor_archive_never_overrides_dictionary(tmp_path, newline, after_ascii, header):
+    from dataclasses import replace
+
+    current = _dictionary()
+    archived = replace(current, name="Vendor Archive", entries=(replace(current.entries[0], source_code=42),))
+    old = render_las_dictionary_section(archived, newline=newline)
+    new = render_las_dictionary_section(current, newline=newline)
+    vendor = b"~Other Vendor Archive" + newline + old.partition(newline)[2]
+    data = b"~ASCII" + newline + b"100 1" + newline
+    prefix = b"~Version" + newline + b" VERS. 2.0" + newline
+    raw = prefix + (data + vendor if after_ascii else vendor + data)
+    path = tmp_path / "archive.las"
+    path.write_bytes(raw)
+    append_las_dictionary(path, current)
+    actual = path.read_bytes()
+    assert actual == prefix + (new + data + vendor if after_ascii else vendor + new + data)
+    assert dictionary_from_las_bytes(actual) == current
+    assert dictionary_from_las_bytes(header + newline + new.partition(newline)[2]) == current
+    assert dictionary_from_las_bytes(vendor) is None
+
+
+def test_malformed_continuation_never_leaves_a_valid_prefix(tmp_path):
+    malformed = render_las_geology_metadata_section(_metadata("Old")) + b"# GEOLOGY_ZLIB_BASE64_CONT=!\n"
+    assert geology_metadata_from_las_bytes(malformed) is None
+    data = b"~ASCII\n100 1"
+    path = tmp_path / "partial.las"
+    path.write_bytes(malformed + data)
+    current = _metadata("New")
+    append_las_geology_metadata(path, current)
+    expected = render_las_geology_metadata_section(current)
+    assert path.read_bytes() == malformed + expected + data
+    assert geology_metadata_from_las_bytes(path.read_bytes()) == geology_metadata_from_las_bytes(expected)
+
+
 @pytest.mark.parametrize("operation", [
     "dictionary", "dictionary-no-newline", "geology", "geology-replace", "readback",
 ])

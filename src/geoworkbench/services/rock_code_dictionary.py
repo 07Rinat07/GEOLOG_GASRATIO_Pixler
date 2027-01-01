@@ -31,7 +31,10 @@ _ID_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,79}$")
 _MAX_DICTIONARY_BYTES = 4 * 1024 * 1024
 _MAX_ENTRIES = 100_000
 _MAX_TEXT = 500
-_EMBEDDED_MARKER = b"GEOWORKBENCH_ROCK_DICTIONARY"
+_EMBEDDED_MARKER = b"# GEOWORKBENCH_ROCK_DICTIONARY schema=1"
+_DICTIONARY_HEADER = f"~Other {APPLICATION_DISPLAY_NAME} Rock Dictionary".encode("ascii")
+_DICTIONARY_HEADERS = {_DICTIONARY_HEADER, b"~Other GeoWorkbench Rock Dictionary", b"~Other information"}
+_DICTIONARY_MARKER_LINE = re.compile(rb"\r?\n" + re.escape(_EMBEDDED_MARKER) + rb"\r?\n")
 
 
 class RockCodeDictionaryError(ValueError):
@@ -298,11 +301,14 @@ def dictionary_from_las_bytes(raw: bytes) -> RockCodeDictionary | None:
         return None
     section_matches = list(re.finditer(rb"(?m)^[ \t]*~[^\r\n]*", raw))
     for index in range(len(section_matches) - 1, -1, -1):
-        start = section_matches[index].start()
-        end = section_matches[index + 1].start() if index + 1 < len(section_matches) else len(raw)
-        if raw.find(_EMBEDDED_MARKER, start, end) < 0:
+        header = section_matches[index]
+        if header.group().strip() not in _DICTIONARY_HEADERS:
             continue
-        section = raw[start:end]
+        end = section_matches[index + 1].start() if index + 1 < len(section_matches) else len(raw)
+        marker = _DICTIONARY_MARKER_LINE.match(raw, header.end(), end)
+        if marker is None:
+            continue
+        section = raw[marker.end():end]
         chunks: list[str] = []
         for line in section.splitlines():
             if line.startswith(b"# JSON_BASE64="):
@@ -329,8 +335,8 @@ def render_las_dictionary_section(
     compact = json.dumps(dictionary.to_dict(), ensure_ascii=True, separators=(",", ":"))
     encoded = base64.b64encode(compact.encode("ascii")).decode("ascii")
     lines = [
-        f"~Other {APPLICATION_DISPLAY_NAME} Rock Dictionary".encode("ascii"),
-        b"# GEOWORKBENCH_ROCK_DICTIONARY schema=1",
+        _DICTIONARY_HEADER,
+        _EMBEDDED_MARKER,
         b"# The JSON_BASE64 payload is the portable code/colour/pattern contract.",
     ]
     for offset in range(0, len(encoded), 72):
