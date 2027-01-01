@@ -12,6 +12,23 @@ class EngineeringExpressionError(ValueError):
     """Raised when an engineering expression is invalid or unsafe."""
 
 
+class EngineeringNumericDomainError(EngineeringExpressionError):
+    """A value is outside the finite, real floating-point domain."""
+
+    def __init__(self) -> None:
+        super().__init__("Допустимы только конечные действительные числа.")
+
+
+def _finite_real(value: float | int) -> float:
+    try:
+        numeric = float(value)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise EngineeringNumericDomainError() from exc
+    if not math.isfinite(numeric):
+        raise EngineeringNumericDomainError()
+    return numeric
+
+
 _ALLOWED_FUNCTIONS: dict[str, Callable[..., float]] = {
     "abs": abs,
     "acos": math.acos,
@@ -110,7 +127,10 @@ class EngineeringCalculator:
     """Small AST-based calculator that never executes arbitrary Python code."""
 
     def evaluate(self, expression: str) -> float:
-        normalized = normalize_number_expression(expression)
+        try:
+            normalized = normalize_number_expression(expression)
+        except OverflowError as exc:
+            raise EngineeringNumericDomainError() from exc
         if not normalized:
             raise EngineeringExpressionError("Введите выражение")
         if len(normalized) > 500:
@@ -119,16 +139,13 @@ class EngineeringCalculator:
             root = ast.parse(normalized, mode="eval")
         except SyntaxError as exc:
             raise EngineeringExpressionError("Некорректное выражение") from exc
-        value = self._evaluate_node(root.body, depth=0)
-        if not math.isfinite(value):
-            raise EngineeringExpressionError("Результат не является конечным числом")
-        return value
+        return _finite_real(self._evaluate_node(root.body, depth=0))
 
     def _evaluate_node(self, node: ast.AST, *, depth: int) -> float:
         if depth > 30:
             raise EngineeringExpressionError("Выражение слишком сложное")
         if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
-            return float(node.value)
+            return _finite_real(node.value)
         if isinstance(node, ast.Name):
             try:
                 return float(_ALLOWED_CONSTANTS[node.id])
@@ -143,14 +160,17 @@ class EngineeringCalculator:
             if isinstance(node.op, ast.Pow) and abs(right) > 1000:
                 raise EngineeringExpressionError("Слишком большая степень")
             try:
-                return float(binary_operation(left, right))
-            except (ArithmeticError, OverflowError, ValueError) as exc:
+                result = binary_operation(left, right)
+            except OverflowError as exc:
+                raise EngineeringNumericDomainError() from exc
+            except (ArithmeticError, ValueError) as exc:
                 raise EngineeringExpressionError(str(exc)) from exc
+            return _finite_real(result)
         if isinstance(node, ast.UnaryOp):
             unary_operation = _ALLOWED_UNARYOPS.get(type(node.op))
             if unary_operation is None:
                 raise EngineeringExpressionError("Унарная операция не поддерживается")
-            return float(unary_operation(self._evaluate_node(node.operand, depth=depth + 1)))
+            return _finite_real(unary_operation(self._evaluate_node(node.operand, depth=depth + 1)))
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             function = _ALLOWED_FUNCTIONS.get(node.func.id)
             if function is None:
@@ -161,9 +181,12 @@ class EngineeringCalculator:
             if len(arguments) > 16:
                 raise EngineeringExpressionError("Слишком много аргументов")
             try:
-                return float(function(*arguments))
-            except (ArithmeticError, OverflowError, TypeError, ValueError) as exc:
+                result = function(*arguments)
+            except OverflowError as exc:
+                raise EngineeringNumericDomainError() from exc
+            except (ArithmeticError, TypeError, ValueError) as exc:
                 raise EngineeringExpressionError(str(exc)) from exc
+            return _finite_real(result)
         raise EngineeringExpressionError("В выражении присутствует запрещённая конструкция")
 
 
@@ -342,18 +365,15 @@ class UnitConverter:
         return EngineeringCalculator().evaluate(value)
 
     def convert(self, value: str | float, category: str, source: str, target: str) -> float:
-        numeric = self.parse_value(value) if isinstance(value, str) else float(value)
+        numeric = self.parse_value(value) if isinstance(value, str) else _finite_real(value)
         definitions = {item.key: item for item in self._categories[category][1]}
         try:
             source_definition = definitions[source]
             target_definition = definitions[target]
         except KeyError as exc:
             raise KeyError("Единица не относится к выбранной категории") from exc
-        base_value = source_definition.to_base(numeric)
-        result = target_definition.from_base(base_value)
-        if not math.isfinite(result):
-            raise ValueError("Результат преобразования не является конечным числом")
-        return result
+        base_value = _finite_real(source_definition.to_base(numeric))
+        return _finite_real(target_definition.from_base(base_value))
 
 
 def format_engineering_value(value: float) -> str:

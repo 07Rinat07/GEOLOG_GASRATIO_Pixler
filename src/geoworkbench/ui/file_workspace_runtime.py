@@ -18,7 +18,9 @@ from PySide6.QtWidgets import (
 from geoworkbench.files.archive_service import ArchiveError, ArchiveFormat
 from geoworkbench.files.datum import calculate_datum_elevations
 from geoworkbench.files.document_service import DocumentError, DocumentKind
-from geoworkbench.files.engineering import EngineeringExpressionError, format_engineering_value
+from geoworkbench.files.engineering import (
+    EngineeringExpressionError, EngineeringNumericDomainError, format_engineering_value,
+)
 from geoworkbench.files.logo_service import LogoDesignError
 from geoworkbench.files.pdf_tools import PdfTools, PdfToolsError
 from geoworkbench.ui.file_workspace_release import FileWorkspaceWidget as _ReleaseWorkspace
@@ -293,6 +295,8 @@ class FileWorkspaceWidget(_ReleaseWorkspace):
         return _RUNTIME[language][key].format(**values)
 
     def _localized_error(self, error: Exception | str) -> str:
+        if isinstance(error, EngineeringNumericDomainError):
+            return self._engineering_error_text(error)
         message = str(error)
         if self.language == "ru":
             return message
