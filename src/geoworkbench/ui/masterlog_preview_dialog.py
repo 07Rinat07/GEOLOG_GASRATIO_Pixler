@@ -429,23 +429,26 @@ class MasterlogPreviewDialog(QDialog):
         dialog = SampleAnalysisDialog(
             top, bottom, language=self.language, sample=sample, parent=self
         )
-        if sample is None:
-            dialog.top_input.load_stored_value(top)
-            dialog.bottom_input.load_stored_value(bottom)
-        opened_interval = (dialog.top_depth, dialog.bottom_depth)
-        sample_id = sample.sample_id if sample is not None else None
-        while dialog.exec() == QDialog.DialogCode.Accepted:
-            try:
-                controller.save_selected_analysis(
-                    opened_interval,
-                    (dialog.top_depth, dialog.bottom_depth),
-                    sample_id=sample_id,
-                    **dialog.values(),
-                )
-            except ValueError as exc:
-                _warn_interval_fill_error(self, self.language, exc)
-                continue
-            break
+        try:
+            if sample is None:
+                dialog.top_input.load_stored_value(top)
+                dialog.bottom_input.load_stored_value(bottom)
+            opened_interval = (dialog.top_depth, dialog.bottom_depth)
+            sample_id = sample.sample_id if sample is not None else None
+            while dialog.exec() == QDialog.DialogCode.Accepted:
+                try:
+                    controller.save_selected_analysis(
+                        opened_interval,
+                        (dialog.top_depth, dialog.bottom_depth),
+                        sample_id=sample_id,
+                        **dialog.values(),
+                    )
+                except ValueError as exc:
+                    _warn_interval_fill_error(self, self.language, exc)
+                    continue
+                break
+        finally:
+            dialog.deleteLater()
 
     def _fill_stratigraphy(self, top: float, bottom: float) -> None:
         dialog = StratigraphyIntervalDialog(

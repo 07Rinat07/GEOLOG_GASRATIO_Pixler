@@ -12,10 +12,11 @@ from geoworkbench.services.localization import AppLanguage
 from geoworkbench.storage.package_project_repository import PackageProjectRepository
 from geoworkbench.storage.project_codec import ProjectDocument
 from geoworkbench.ui.sample_analysis_dialog import SampleAnalysisDialog
+from sample_analysis_lifetime_support import own_analysis_widget as _owned_widget_fixture  # noqa: F401
 
 
-def test_sample_analysis_dialog_keeps_absent_values_unset(qapp) -> None:
-    dialog = SampleAnalysisDialog(500.0, 510.0, language=AppLanguage.EN)
+def test_sample_analysis_dialog_keeps_absent_values_unset(own_analysis_widget) -> None:
+    dialog = own_analysis_widget(SampleAnalysisDialog(500.0, 510.0, language=AppLanguage.EN))
 
     values = dialog.values()
 
@@ -29,7 +30,7 @@ def test_sample_analysis_dialog_keeps_absent_values_unset(qapp) -> None:
     dialog.close()
 
 
-def test_sample_analysis_dialog_loads_existing_interval(qapp) -> None:
+def test_sample_analysis_dialog_loads_existing_interval(own_analysis_widget) -> None:
     sample = CuttingsSample(
         "sample",
         500.0,
@@ -52,12 +53,12 @@ def test_sample_analysis_dialog_loads_existing_interval(qapp) -> None:
         analysis_interpretation="Manual geologist conclusion",
     )
 
-    dialog = SampleAnalysisDialog(
+    dialog = own_analysis_widget(SampleAnalysisDialog(
         500.0,
         510.0,
         language=AppLanguage.RU,
         sample=sample,
-    )
+    ))
 
     assert dialog.values() == {
         "calcite_percent": 65.5,
@@ -84,8 +85,8 @@ def test_sample_analysis_dialog_loads_existing_interval(qapp) -> None:
     dialog.close()
 
 
-def test_sample_analysis_dialog_edits_all_author_text_languages(qapp) -> None:
-    dialog = SampleAnalysisDialog(500.0, 510.0, language=AppLanguage.EN)
+def test_sample_analysis_dialog_edits_all_author_text_languages(own_analysis_widget) -> None:
+    dialog = own_analysis_widget(SampleAnalysisDialog(500.0, 510.0, language=AppLanguage.EN))
 
     assert dialog.findChild(QTabWidget, "lba-description-language-tabs").count() == 3
     assert dialog.findChild(QTabWidget, "analysis-interpretation-language-tabs").count() == 3
@@ -106,7 +107,7 @@ def test_sample_analysis_dialog_edits_all_author_text_languages(qapp) -> None:
     dialog.close()
 
 
-def test_sample_analysis_dialog_does_not_promote_legacy_fallback(qapp) -> None:
+def test_sample_analysis_dialog_does_not_promote_legacy_fallback(own_analysis_widget) -> None:
     sample = CuttingsSample(
         "sample",
         500.0,
@@ -114,12 +115,12 @@ def test_sample_analysis_dialog_does_not_promote_legacy_fallback(qapp) -> None:
         lba_description="Legacy LBA",
         analysis_interpretation="Legacy conclusion",
     )
-    dialog = SampleAnalysisDialog(
+    dialog = own_analysis_widget(SampleAnalysisDialog(
         500.0,
         510.0,
         language=AppLanguage.RU,
         sample=sample,
-    )
+    ))
 
     values = dialog.values()
     assert values["lba_description_i18n"] == {}
@@ -152,15 +153,15 @@ def _tracked_analysis(
 
 @pytest.mark.parametrize("use_set_analysis", [True, False], ids=["set-analysis", "update-analysis"])
 def test_untouched_calcimetry_keeps_precision_and_review(
-    qapp, tmp_path: Path, use_set_analysis: bool
+    own_analysis_widget, tmp_path: Path, use_set_analysis: bool
 ) -> None:
     calcite, dolomite = 34.1264, 20.5689
     controller, well, sample, field_id = _tracked_analysis(calcite, dolomite)
     content_revision = well.content_revision
     reviewed = well.translation_statuses[field_id]["kk"]
-    dialog = SampleAnalysisDialog(
+    dialog = own_analysis_widget(SampleAnalysisDialog(
         sample.top_depth, sample.bottom_depth, language=AppLanguage.EN, sample=sample
-    )
+    ))
     try:
         values = dialog.values()
         assert (values["calcite_percent"], values["dolomite_percent"]) == (calcite, dolomite)
@@ -192,13 +193,13 @@ def test_untouched_calcimetry_keeps_precision_and_review(
 
 @pytest.mark.parametrize("replacement", [42.4, 0.0, None], ids=["change", "zero", "clear"])
 def test_editing_one_calcimetry_value_preserves_the_other(
-    qapp, replacement: float | None
+    own_analysis_widget, replacement: float | None
 ) -> None:
     dolomite = 20.5689
     controller, well, sample, field_id = _tracked_analysis(34.1264, dolomite)
-    dialog = SampleAnalysisDialog(
+    dialog = own_analysis_widget(SampleAnalysisDialog(
         sample.top_depth, sample.bottom_depth, language=AppLanguage.EN, sample=sample
-    )
+    ))
     try:
         dialog.calcite_input.setValue(-1.0 if replacement is None else replacement)
         controller.update_analysis(
@@ -215,13 +216,13 @@ def test_editing_one_calcimetry_value_preserves_the_other(
     assert controller.session.dirty
 
 
-def test_set_analysis_accepts_a_precise_total_that_display_rounding_exceeds(qapp) -> None:
+def test_set_analysis_accepts_a_precise_total_that_display_rounding_exceeds(own_analysis_widget) -> None:
     calcite, dolomite = 0.05, 99.95
     controller, well, sample, _ = _tracked_analysis(calcite, dolomite)
     content_revision = well.content_revision
-    dialog = SampleAnalysisDialog(
+    dialog = own_analysis_widget(SampleAnalysisDialog(
         sample.top_depth, sample.bottom_depth, language=AppLanguage.EN, sample=sample
-    )
+    ))
     try:
         saved = controller.set_analysis(dialog.top_depth, dialog.bottom_depth, **dialog.values())
     finally:
@@ -232,14 +233,14 @@ def test_set_analysis_accepts_a_precise_total_that_display_rounding_exceeds(qapp
     assert not controller.session.dirty
 
 
-def test_set_analysis_rejects_an_edit_exceeding_the_precise_total(qapp) -> None:
+def test_set_analysis_rejects_an_edit_exceeding_the_precise_total(own_analysis_widget) -> None:
     calcite, dolomite = 60.0, 35.149
     controller, well, sample, field_id = _tracked_analysis(calcite, dolomite)
     content_revision = well.content_revision
     reviewed = well.translation_statuses[field_id]["kk"]
-    dialog = SampleAnalysisDialog(
+    dialog = own_analysis_widget(SampleAnalysisDialog(
         sample.top_depth, sample.bottom_depth, language=AppLanguage.EN, sample=sample
-    )
+    ))
     try:
         dialog.calcite_input.setValue(64.9)
         with pytest.raises(ValueError, match="100%"):

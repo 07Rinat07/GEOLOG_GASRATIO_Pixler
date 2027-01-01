@@ -12,6 +12,13 @@ class EngineeringExpressionError(ValueError):
     """Raised when an engineering expression is invalid or unsafe."""
 
 
+class EngineeringDivisionError(EngineeringExpressionError):
+    """Division or a mixed fraction has a zero denominator."""
+
+    def __init__(self) -> None:
+        super().__init__("Деление на ноль невозможно.")
+
+
 class EngineeringNumericDomainError(EngineeringExpressionError):
     """A value is outside the finite, real floating-point domain."""
 
@@ -19,7 +26,32 @@ class EngineeringNumericDomainError(EngineeringExpressionError):
         super().__init__("Допустимы только конечные действительные числа.")
 
 
+class EngineeringAmbiguityError(EngineeringExpressionError):
+    """A compact comma could be a decimal point or an argument separator."""
+
+    def __init__(self) -> None:
+        super().__init__("Неоднозначная запись. Используйте точку или разделитель ;.")
+
+
+class EngineeringFractionAmbiguityError(EngineeringAmbiguityError):
+    """A compact hyphen fraction could mean subtraction or a mixed number."""
+
+    def __init__(self) -> None:
+        EngineeringExpressionError.__init__(
+            self, "Неоднозначная дробь. Введите 7 1/2 или 7 - 1/2."
+        )
+
+
+class EngineeringPrecisionError(EngineeringExpressionError):
+    """Rounding precision must be an integer."""
+
+    def __init__(self) -> None:
+        super().__init__("Точность округления должна быть целым числом.")
+
+
 def _finite_real(value: float | int) -> float:
+    if isinstance(value, bool):
+        raise EngineeringNumericDomainError()
     try:
         numeric = float(value)
     except (OverflowError, TypeError, ValueError) as exc:
@@ -66,10 +98,10 @@ _ALLOWED_UNARYOPS: dict[type[ast.unaryop], Callable[[float], float]] = {
     ast.USub: lambda value: -value,
 }
 _MIXED_FRACTION_RE = re.compile(
-    r"(?<![\w.])(?P<whole>[+-]?\d+)\s+(?P<numerator>\d+)\s*/\s*(?P<denominator>\d+)(?![\w.])"
+    r"(?<![\w.])(?P<whole>\d+)\s+(?P<numerator>\d+)\s*/\s*(?P<denominator>\d+)(?![\w.])"
 )
 _HYPHEN_FRACTION_RE = re.compile(
-    r"(?<![\w.])(?P<whole>[+-]?\d+)\s*-\s*(?P<numerator>\d+)\s*/\s*(?P<denominator>\d+)(?![\w.])"
+    r"(?<![\w.])(?P<whole>[+-]?\d+)-(?P<numerator>\d+)/(?P<denominator>\d+)(?![\w.])"
 )
 _UNICODE_FRACTIONS = {
     "¼": Fraction(1, 4),
@@ -98,37 +130,159 @@ def _replace_mixed_fraction(match: re.Match[str]) -> str:
     numerator = int(match.group("numerator"))
     denominator = int(match.group("denominator"))
     if denominator == 0:
-        raise EngineeringExpressionError("Знаменатель дроби не может быть равен нулю")
-    sign = -1 if whole < 0 else 1
+        raise EngineeringDivisionError()
+    sign = -1 if match.group("whole").startswith("-") else 1
     absolute = abs(whole) + numerator / denominator
     return f"({sign * absolute:.17g})"
 
 
-def normalize_number_expression(value: str) -> str:
-    normalized = value.strip().replace(",", ".").replace("×", "*").replace("÷", "/")
+_EXPRESSION_TOKEN_RE = re.compile(
+    r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+−-]?[0-9]+)?|[A-Za-z_]\w*|\s+|.",
+    re.DOTALL,
+)
+_DECIMAL_TAIL_RE = re.compile(r"[0-9]+(?:[eE][+−-]?[0-9]+)?\Z")
+_MULTI_ARGUMENT_FUNCTIONS = frozenset({"max", "min", "pow", "round"})
+
+
+def _normalize_separators(value: str) -> str:
+    """Normalize local decimals and explicit function separators without guessing.
+
+    Compact commas between integer digit runs can be decimal marks. Semicolon
+    is the unambiguous argument separator. A whitespace-separated comma or one
+    adjacent to a number already containing a point/exponent is a delimiter.
+    """
+    tokens = _EXPRESSION_TOKEN_RE.findall(value)
+    frames: list[tuple[str, list[int], list[int]]] = [("", [], [])]
+
+    def decimal_comma(index: int) -> bool:
+        return (
+            0 < index < len(tokens) - 1
+            and tokens[index - 1].isascii()
+            and tokens[index - 1].isdigit()
+            and _DECIMAL_TAIL_RE.fullmatch(tokens[index + 1]) is not None
+        )
+
+    def neighboring_token(index: int, direction: int) -> str:
+        index += direction
+        while 0 <= index < len(tokens) and tokens[index].isspace():
+            index += direction
+        return tokens[index] if 0 <= index < len(tokens) else ""
+
+    def finish(frame: tuple[str, list[int], list[int]]) -> None:
+        name, commas, semicolons = frame
+        # Leading decimal comma cannot be a separator when an operand is
+        # expected. A trailing comma inside a call could hide an empty
+        # argument, even if other arguments are separated by semicolons.
+        forced: list[int] = []
+        for index in commas:
+            if (
+                index + 1 < len(tokens)
+                and _DECIMAL_TAIL_RE.fullmatch(tokens[index + 1]) is not None
+                and neighboring_token(index, -1) in {"", "(", ";", "+", "-", "−", "*", "/", "%"}
+            ) or (
+                not name
+                and index > 0
+                and tokens[index - 1].isascii()
+                and tokens[index - 1].isdigit()
+                and neighboring_token(index, 1) in {"", ")", "+", "-", "−", "*", "/", "%"}
+            ):
+                forced.append(index)
+        compact = [index for index in commas if index not in forced and decimal_comma(index)]
+        explicit = [index for index in commas if index not in forced and index not in compact]
+        for index in forced:
+            tokens[index] = "."
+        if not name:
+            for index in compact:
+                tokens[index] = "."
+            return
+        # Python permits a trailing argument separator. Here a missing
+        # operand could otherwise change the arity and meaning of round().
+        if any(neighboring_token(i, 1) == ")" for i in (*explicit, *semicolons)):
+            raise EngineeringAmbiguityError()
+        if semicolons:
+            if explicit:
+                raise EngineeringAmbiguityError()
+            for index in semicolons:
+                tokens[index] = ","
+        elif name in _MULTI_ARGUMENT_FUNCTIONS and compact:
+            if len(compact) == 1 and not explicit and name != "round":
+                # One argument is invalid for min/max/pow, so two is the only
+                # interpretation of this comma that can give a real result.
+                return
+            if not (name in {"round", "pow"} and len(compact) == len(explicit) == 1):
+                raise EngineeringAmbiguityError()
+            # Exactly one explicit delimiter in a two-argument function:
+            # the compact comma must be the decimal mark.
+        for index in compact:
+            tokens[index] = "."
+
+    prior = ""
+    for index, token in enumerate(tokens):
+        if token == "(":
+            name = prior if prior in _ALLOWED_FUNCTIONS else ""
+            frames.append((name, [], []))
+        elif token == ")":
+            if len(frames) == 1:
+                raise EngineeringExpressionError("Некорректное выражение")
+            finish(frames.pop())
+        elif token == ",":
+            frames[-1][1].append(index)
+        elif token == ";":
+            frames[-1][2].append(index)
+        if not token.isspace():
+            prior = token
+    if len(frames) != 1:
+        raise EngineeringExpressionError("Некорректное выражение")
+    finish(frames[0])
+    return "".join(tokens)
+
+
+def normalize_number_expression(value: str, *, inch_measurement: bool = False) -> str:
+    normalized = value.strip().replace("×", "*").replace("÷", "/")
+    if inch_measurement:
+        if normalized.endswith(('"', '″')):
+            normalized = normalized[:-1].rstrip()
+        if '"' in normalized or '″' in normalized:
+            raise EngineeringExpressionError("Знак дюйма допустим только в конце размера")
+        mixed = _HYPHEN_FRACTION_RE.fullmatch(normalized)
+        if mixed is not None:
+            return _replace_mixed_fraction(mixed)
     for symbol, fraction in _UNICODE_FRACTIONS.items():
-        pattern = re.compile(rf"(?<!\d)([+-]?\d+)?\s*{re.escape(symbol)}")
+        pattern = re.compile(rf"(?<![\w.])(?P<whole>\d+)?\s*{re.escape(symbol)}")
 
         def replace_unicode(match: re.Match[str], part: Fraction = fraction) -> str:
-            whole_text = match.group(1)
-            if not whole_text:
-                return f"({float(part):.17g})"
-            whole = int(whole_text)
-            sign = -1 if whole < 0 else 1
-            return f"({sign * (abs(whole) + float(part)):.17g})"
+            whole = int(match.group("whole") or "0")
+            return f"({whole + float(part):.17g})"
 
         normalized = pattern.sub(replace_unicode, normalized)
     normalized = _MIXED_FRACTION_RE.sub(_replace_mixed_fraction, normalized)
-    normalized = _HYPHEN_FRACTION_RE.sub(_replace_mixed_fraction, normalized)
-    return normalized
+    normalized = _normalize_separators(normalized)
+    # Only an integer token can start a mixed dimension. In 1/2-1/4 the
+    # left 2 is a denominator, and in 1e-3-1/2 the 3 belongs to the exponent.
+    previous = ""
+    for token in _EXPRESSION_TOKEN_RE.finditer(normalized):
+        text = token.group()
+        if text.isspace():
+            continue
+        if (
+            text.isdecimal()
+            and previous != "/"
+            and _HYPHEN_FRACTION_RE.match(normalized, token.start())
+        ):
+            raise EngineeringFractionAmbiguityError()
+        previous = text
+    # U+2212 explicitly denotes subtraction, never an inch separator.
+    return normalized.replace("−", "-")
 
 
 class EngineeringCalculator:
     """Small AST-based calculator that never executes arbitrary Python code."""
 
-    def evaluate(self, expression: str) -> float:
+    def evaluate(self, expression: str, *, inch_measurement: bool = False) -> float:
+        if len(expression.strip()) > 500:
+            raise EngineeringExpressionError("Выражение слишком длинное")
         try:
-            normalized = normalize_number_expression(expression)
+            normalized = normalize_number_expression(expression, inch_measurement=inch_measurement)
         except OverflowError as exc:
             raise EngineeringNumericDomainError() from exc
         if not normalized:
@@ -161,10 +315,12 @@ class EngineeringCalculator:
                 raise EngineeringExpressionError("Слишком большая степень")
             try:
                 result = binary_operation(left, right)
+            except ZeroDivisionError as exc:
+                raise EngineeringDivisionError() from exc
             except OverflowError as exc:
                 raise EngineeringNumericDomainError() from exc
             except (ArithmeticError, ValueError) as exc:
-                raise EngineeringExpressionError(str(exc)) from exc
+                raise EngineeringExpressionError("Проверьте операцию и её аргументы") from exc
             return _finite_real(result)
         if isinstance(node, ast.UnaryOp):
             unary_operation = _ALLOWED_UNARYOPS.get(type(node.op))
@@ -180,12 +336,23 @@ class EngineeringCalculator:
             arguments = [self._evaluate_node(item, depth=depth + 1) for item in node.args]
             if len(arguments) > 16:
                 raise EngineeringExpressionError("Слишком много аргументов")
+            if node.func.id == "pow" and len(arguments) >= 2 and abs(arguments[1]) > 1000:
+                raise EngineeringExpressionError("Слишком большая степень")
             try:
-                result = function(*arguments)
+                if node.func.id == "round" and len(arguments) == 2:
+                    if not arguments[1].is_integer():
+                        raise EngineeringPrecisionError()
+                    result = round(arguments[0], int(arguments[1]))
+                else:
+                    result = function(*arguments)
+            except ZeroDivisionError as exc:
+                raise EngineeringDivisionError() from exc
             except OverflowError as exc:
                 raise EngineeringNumericDomainError() from exc
+            except EngineeringPrecisionError:
+                raise
             except (ArithmeticError, TypeError, ValueError) as exc:
-                raise EngineeringExpressionError(str(exc)) from exc
+                raise EngineeringExpressionError("Проверьте операцию и её аргументы") from exc
             return _finite_real(result)
         raise EngineeringExpressionError("В выражении присутствует запрещённая конструкция")
 
@@ -361,11 +528,11 @@ class UnitConverter:
             raise KeyError(f"Неизвестная категория единиц: {category}") from exc
         return tuple((item.key, item.label) for item in definitions)
 
-    def parse_value(self, value: str) -> float:
-        return EngineeringCalculator().evaluate(value)
+    def parse_value(self, value: str, *, source: str | None = None) -> float:
+        return EngineeringCalculator().evaluate(value, inch_measurement=source == "in")
 
     def convert(self, value: str | float, category: str, source: str, target: str) -> float:
-        numeric = self.parse_value(value) if isinstance(value, str) else _finite_real(value)
+        numeric = self.parse_value(value, source=source) if isinstance(value, str) else _finite_real(value)
         definitions = {item.key: item for item in self._categories[category][1]}
         try:
             source_definition = definitions[source]

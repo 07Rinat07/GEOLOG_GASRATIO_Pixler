@@ -19,7 +19,7 @@ from geoworkbench.files.archive_service import ArchiveError, ArchiveFormat
 from geoworkbench.files.datum import calculate_datum_elevations
 from geoworkbench.files.document_service import DocumentError, DocumentKind
 from geoworkbench.files.engineering import (
-    EngineeringExpressionError, EngineeringNumericDomainError, format_engineering_value,
+    EngineeringExpressionError, format_engineering_value,
 )
 from geoworkbench.files.logo_service import LogoDesignError
 from geoworkbench.files.pdf_tools import PdfTools, PdfToolsError
@@ -295,7 +295,7 @@ class FileWorkspaceWidget(_ReleaseWorkspace):
         return _RUNTIME[language][key].format(**values)
 
     def _localized_error(self, error: Exception | str) -> str:
-        if isinstance(error, EngineeringNumericDomainError):
+        if isinstance(error, EngineeringExpressionError):
             return self._engineering_error_text(error)
         message = str(error)
         if self.language == "ru":
@@ -638,25 +638,14 @@ class FileWorkspaceWidget(_ReleaseWorkspace):
             self._show_error(self._rt("archive_extract_title"), error)
 
     def _calculate_expression(self) -> None:
-        try:
-            result = self.calculator.evaluate(self.expression_input.text())
-            self.expression_result.setText(format_engineering_value(result))
-        except EngineeringExpressionError as error:
-            self._show_error(self._rt("calculator_title"), error)
+        self._calculate_expression_live()
+        if message := self._calculator_error.text():
+            QMessageBox.warning(self, self._rt("calculator_title"), message)
 
     def _convert_units(self) -> None:
-        category = self.converter_category.currentData()
-        source = self.converter_source.currentData()
-        target = self.converter_target.currentData()
-        if not all(isinstance(item, str) for item in (category, source, target)):
-            return
-        try:
-            result = self.converter.convert(
-                self.converter_value.text(), category, source, target
-            )
-            self.converter_result.setText(format_engineering_value(result))
-        except (EngineeringExpressionError, KeyError, ValueError) as error:
-            self._show_error(self._rt("converter_title"), error)
+        self._convert_units_live()
+        if message := self._converter_error.text():
+            QMessageBox.warning(self, self._rt("converter_title"), message)
 
     def _calculate_datum(self) -> None:
         values = [control.value() for control in self.datum_inputs]

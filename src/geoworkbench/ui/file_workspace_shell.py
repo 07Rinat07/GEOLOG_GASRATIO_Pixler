@@ -25,8 +25,12 @@ from PySide6.QtWidgets import (
 
 from geoworkbench.files.document_service import DocumentError, DocumentKind
 from geoworkbench.files.engineering import (
+    EngineeringAmbiguityError,
+    EngineeringDivisionError,
     EngineeringExpressionError,
+    EngineeringFractionAmbiguityError,
     EngineeringNumericDomainError,
+    EngineeringPrecisionError,
     format_engineering_value,
 )
 from geoworkbench.ui.file_workspace_i18n import text as workspace_text
@@ -970,7 +974,15 @@ class FileWorkspaceWidget(_LegacyFileWorkspaceWidget):
     def _engineering_error_text(self, error: Exception) -> str:
         if isinstance(error, EngineeringNumericDomainError):
             return workspace_text(self.language, "engineering_numeric_domain_error")
-        return str(error)
+        if isinstance(error, EngineeringFractionAmbiguityError):
+            return workspace_text(self.language, "engineering_fraction_ambiguity_error")
+        if isinstance(error, EngineeringAmbiguityError):
+            return workspace_text(self.language, "engineering_ambiguity_error")
+        if isinstance(error, EngineeringPrecisionError):
+            return workspace_text(self.language, "engineering_precision_error")
+        if isinstance(error, EngineeringDivisionError):
+            return workspace_text(self.language, "engineering_division_error")
+        return workspace_text(self.language, "engineering_expression_error")
 
     def _calculate_expression_live(self, *_args: object) -> None:
         expression = self.expression_input.text().strip()
@@ -1011,13 +1023,12 @@ class FileWorkspaceWidget(_LegacyFileWorkspaceWidget):
             self._converter_error.clear()
             return
         try:
-            numeric = self.converter.parse_value(value_text)
+            numeric = self.converter.parse_value(value_text, source=source)
             result = self.converter.convert(
                 numeric, category, source, target
             )
         except (
             EngineeringExpressionError,
-    EngineeringNumericDomainError,
             KeyError,
             ValueError,
         ) as error:

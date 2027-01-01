@@ -40,7 +40,11 @@ The logo designer provides text, image and font size, colors, background, border
 
 ## Engineering calculations
 
-The general calculator accepts ordinary numbers, decimal dots or commas, mixed fractions such as `7 1/2`, and symbols such as `7½`. The unit converter displays standardized unit symbols.
+The general calculator accepts ordinary numbers, decimal dots or commas, mixed fractions such as `7 1/2`, and symbols such as `7½`. The unit converter displays standardized unit symbols. Separate function arguments with `;`, e.g. `round(2.75;1)`. Use `7 - 1/2` for subtraction; compact `7-1/2` is accepted only as a standalone inch value.
+
+The minus sign `−` between numbers always means subtraction. For example, `1/2-1/4` gives `0.25` and `7−1/2` gives `6.5`. Inch fields allow one optional trailing inch mark, as in `7-1/2″` (190.5 mm). The entry `7″1/2` is rejected.
+
+Inside a function call, follow a decimal comma with a digit. Empty arguments are rejected. Use `max(,5;2,0)` or `max(0.5;2)`.
 
 Additional calculators cover:
 

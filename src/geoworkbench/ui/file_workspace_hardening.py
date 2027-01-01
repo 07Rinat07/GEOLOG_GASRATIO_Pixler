@@ -355,6 +355,8 @@ class FileWorkspaceWidget(_DepthWorkspace):
             self._fix_help_cards()
             self._fix_document_panels()
             self._refresh_localized_document_labels()
+            self._calculate_expression_live()
+            self._convert_units_live()
             self._update_pipe_calculator()
             self._update_drilling_calculator()
             self._update_mud_calculator()
