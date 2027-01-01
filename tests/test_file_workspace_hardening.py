@@ -239,3 +239,26 @@ def test_language_action_rebuilds_workspace_and_preserves_state(tmp_path: Path) 
 
     window.close()
     window.deleteLater()
+
+
+def test_standalone_drilling_errors_follow_language_without_retyping(qapp):
+    widget = FileWorkspaceWidget(language="ru")
+    try:
+        widget.pipe_od_in.setText("1e307")
+        widget.drill_pipe_d.setValue(220)
+        widget.mix_v1.setValue(0)
+        widget.mix_v2.setValue(0)
+        widget.geo_top_tvd.setValue(widget.geo_bottom_tvd.value() + 1)
+        for language, prefix in (
+            ("kk", "Бастапқы деректер қатесі"),
+            ("en", "Input error"),
+            ("ru", "Ошибка исходных данных"),
+        ):
+            widget.set_language(language)
+            assert widget.pipe_od_in.text() == "1e307"
+            assert widget.drill_pipe_d.value() == 220
+            for result in (widget.pipe_result, widget.drill_result, widget.mud_result, widget.geo_result):
+                assert result.text().startswith(prefix)
+    finally:
+        widget.close()
+        widget.deleteLater()

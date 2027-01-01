@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 from geoworkbench.files.document_service import DocumentError, DocumentKind
 from geoworkbench.files.enhanced_document_service import EnhancedDocumentService
 from geoworkbench.files.petroleum_calculations import (
+    PetroleumInputError,
     annular_volume,
     circulation_time_minutes,
     equivalent_circulating_density,
@@ -870,6 +871,10 @@ class FileWorkspaceWidget(_ExpertFileWorkspaceWidget):
             return
         super()._selection_changed(selection)
 
+    def _calculation_error(self, error: Exception) -> str:
+        key = error.key if isinstance(error, PetroleumInputError) else "calc_range"
+        return self._t("invalid_data", error=self._t(key))
+
     def _update_pipe_calculator(self, *_args: object) -> None:
         try:
             result = pipe_geometry(
@@ -887,7 +892,7 @@ class FileWorkspaceWidget(_ExpertFileWorkspaceWidget):
                 f"{self._t('total')} {result.total_mass_kg:.3f} kg"
             )
         except Exception as error:
-            self.pipe_result.setText(self._t("invalid_data", error=error))
+            self.pipe_result.setText(self._calculation_error(error))
 
     def _update_drilling_calculator(self, *_args: object) -> None:
         try:
@@ -912,7 +917,7 @@ class FileWorkspaceWidget(_ExpertFileWorkspaceWidget):
                 f"{self._t('circulation_time')}: {minutes:.2f} min"
             )
         except Exception as error:
-            self.drill_result.setText(self._t("invalid_data", error=error))
+            self.drill_result.setText(self._calculation_error(error))
 
     def _update_mud_calculator(self, *_args: object) -> None:
         try:
@@ -933,7 +938,7 @@ class FileWorkspaceWidget(_ExpertFileWorkspaceWidget):
                 f"{self._t('ecd_note')}"
             )
         except Exception as error:
-            self.mud_result.setText(self._t("invalid_data", error=error))
+            self.mud_result.setText(self._calculation_error(error))
 
     def _update_geology_calculator(self, *_args: object) -> None:
         try:
@@ -948,7 +953,7 @@ class FileWorkspaceWidget(_ExpertFileWorkspaceWidget):
                 f"{self._t('vertical_thickness')}: {result.vertical_thickness_m:.3f} m"
             )
         except Exception as error:
-            self.geo_result.setText(self._t("invalid_data", error=error))
+            self.geo_result.setText(self._calculation_error(error))
 
     def _install_main_toolbar_entry(self) -> None:
         super()._install_main_toolbar_entry()
