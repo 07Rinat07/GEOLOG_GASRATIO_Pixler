@@ -1182,3 +1182,57 @@ def test_analysis_save_on_existing_sample_uses_authoritative_interval(qapp) -> N
     assert saved is sample
     assert (saved.top_depth, saved.bottom_depth) == (101.0001, 101.0004)
     assert not session.dirty
+
+
+@pytest.mark.parametrize("entry", ["tablet-create", "tablet-edit", "masterlog"])
+@pytest.mark.parametrize("accepted", [False, True])
+def test_analysis_entry_releases_owned_dialog_after_modal_exit(qapp, monkeypatch, entry, accepted):
+    """A finished modal analysis must not remain a child of a live application window."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QWidget
+    from shiboken6 import isValid
+
+    session = _session()
+    controller = CuttingsController(session)
+    sample = controller.set_analysis(150.0, 151.0, calcite_percent=30.0)
+    opened = []
+    children = []
+
+    def exec_dialog(dialog):
+        opened.append(dialog)
+        children.extend(dialog.findChildren(QWidget))
+        assert children
+        if accepted:
+            dialog.calcite_input.setValue(42.0)
+            return QDialog.DialogCode.Accepted
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(SampleAnalysisDialog, "exec", exec_dialog)
+    window = QMainWindow()
+    try:
+        window.session = session
+        window.cuttings_controller = controller
+        window.language = AppLanguage.EN
+        window._t = Localizer.create(window.language).text
+        window._refresh_cuttings_after_edit = lambda: None
+        if entry == "tablet-create":
+            MainWindow._create_analysis_interval_from_tablet(window, 150.0, 151.0)
+        elif entry == "tablet-edit":
+            MainWindow._edit_analysis_interval_from_tablet(window, sample.sample_id)
+        else:
+            MasterlogPreviewDialog._fill_analysis(window, 150.0, 151.0)
+        assert len(opened) == 1
+        assert sample.calcite_percent == (42.0 if accepted else 30.0)
+        QCoreApplication.sendPostedEvents(opened[0], QEvent.Type.DeferredDelete)
+        assert not isValid(opened[0])
+        assert not any(isValid(child) for child in children)
+        assert isValid(window)
+    finally:
+        for dialog in opened:
+            if isValid(dialog):
+                dialog.close()
+                dialog.deleteLater()
+                QCoreApplication.sendPostedEvents(dialog, QEvent.Type.DeferredDelete)
+        window.close()
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)

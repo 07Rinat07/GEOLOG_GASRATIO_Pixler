@@ -9278,32 +9278,35 @@ class MainWindow(QMainWindow):
             sample=sample,
             parent=self,
         )
-        if sample is None:
-            dialog.top_input.load_stored_value(top_depth)
-            dialog.bottom_input.load_stored_value(bottom_depth)
-        opened_interval = (dialog.top_depth, dialog.bottom_depth)
-        while dialog.exec() == QDialog.DialogCode.Accepted:
-            try:
-                saved = self.cuttings_controller.save_selected_analysis(
-                    opened_interval,
-                    (dialog.top_depth, dialog.bottom_depth),
-                    sample_id=sample.sample_id if sample is not None else None,
-                    **dialog.values(),
-                    content_language=self.language.value,
+        try:
+            if sample is None:
+                dialog.top_input.load_stored_value(top_depth)
+                dialog.bottom_input.load_stored_value(bottom_depth)
+            opened_interval = (dialog.top_depth, dialog.bottom_depth)
+            while dialog.exec() == QDialog.DialogCode.Accepted:
+                try:
+                    saved = self.cuttings_controller.save_selected_analysis(
+                        opened_interval,
+                        (dialog.top_depth, dialog.bottom_depth),
+                        sample_id=sample.sample_id if sample is not None else None,
+                        **dialog.values(),
+                        content_language=self.language.value,
+                    )
+                except (KeyError, RuntimeError, ValueError) as exc:
+                    message = cuttings_interval_error_message(exc, self._t)
+                    QMessageBox.warning(self, self._t("cuttings.create_title"), message)
+                    continue
+                self._refresh_cuttings_after_edit()
+                self.statusBar().showMessage(
+                    self._t(
+                        "analysis.created",
+                        top=f"{saved.top_depth:g}",
+                        bottom=f"{saved.bottom_depth:g}",
+                    )
                 )
-            except (KeyError, RuntimeError, ValueError) as exc:
-                message = cuttings_interval_error_message(exc, self._t)
-                QMessageBox.warning(self, self._t("cuttings.create_title"), message)
-                continue
-            self._refresh_cuttings_after_edit()
-            self.statusBar().showMessage(
-                self._t(
-                    "analysis.created",
-                    top=f"{saved.top_depth:g}",
-                    bottom=f"{saved.bottom_depth:g}",
-                )
-            )
-            break
+                break
+        finally:
+            dialog.deleteLater()
 
     def _edit_analysis_interval_from_tablet(self, sample_id: str) -> None:
         """Reopen saved calcimetry/LBA and persist corrections on the same sample."""
@@ -9323,28 +9326,31 @@ class MainWindow(QMainWindow):
             sample=sample,
             parent=self,
         )
-        while dialog.exec() == QDialog.DialogCode.Accepted:
-            try:
-                updated = self.cuttings_controller.update_analysis(
-                    sample_id,
-                    top_depth=dialog.top_depth,
-                    bottom_depth=dialog.bottom_depth,
-                    **dialog.values(),
-                    content_language=self.language.value,
+        try:
+            while dialog.exec() == QDialog.DialogCode.Accepted:
+                try:
+                    updated = self.cuttings_controller.update_analysis(
+                        sample_id,
+                        top_depth=dialog.top_depth,
+                        bottom_depth=dialog.bottom_depth,
+                        **dialog.values(),
+                        content_language=self.language.value,
+                    )
+                except (KeyError, RuntimeError, ValueError) as exc:
+                    message = cuttings_interval_error_message(exc, self._t)
+                    QMessageBox.warning(self, self._t("analysis.edit_title"), message)
+                    continue
+                self._refresh_cuttings_after_edit()
+                self.statusBar().showMessage(
+                    self._t(
+                        "analysis.updated",
+                        top=f"{updated.top_depth:g}",
+                        bottom=f"{updated.bottom_depth:g}",
+                    )
                 )
-            except (KeyError, RuntimeError, ValueError) as exc:
-                message = cuttings_interval_error_message(exc, self._t)
-                QMessageBox.warning(self, self._t("analysis.edit_title"), message)
-                continue
-            self._refresh_cuttings_after_edit()
-            self.statusBar().showMessage(
-                self._t(
-                    "analysis.updated",
-                    top=f"{updated.top_depth:g}",
-                    bottom=f"{updated.bottom_depth:g}",
-                )
-            )
-            break
+                break
+        finally:
+            dialog.deleteLater()
 
     def _edit_cuttings_sample_from_tablet(
         self, sample_id: str, *, allow_delete: bool = True
