@@ -46,7 +46,11 @@ ZIP и TAR, TAR.GZ, TAR.BZ2, TAR.XZ создаются и распаковыва
 ### Инженерные расчёты
 
 Калькулятор поддерживает арифметику, безопасный набор математических функций, `pi`, `e`, а также
-обычные, смешанные и Unicode-дроби: `1/2`, `2 1/2`, `2-1/2`, `½`. Произвольный Python-код не
+обычные, смешанные и Unicode-дроби: `1/2`, `2 1/2`, `½`. Десятичная точка и запятая
+допустимы; аргументы функций разделяются `;` (например, `round(2,75;1)`).
+Для вычитания используйте `2 - 1/2` или `2-(1/2)`; неоднозначное `2-1/2`
+сохраняется как смешанная дробь только для отдельного значения в дюймовых полях.
+Произвольный Python-код не
 выполняется. Конвертер охватывает длину, давление, температуру, площадь, объём, массу, силу,
 крутящий момент, плотность, расход, скорость, энергию и угол. Блок вертикальных отметок строит
 цепочку `datum → GL → wellhead/DF → RT → KB/RKB` в метрах и допускает отрицательные смещения.
@@ -62,6 +66,8 @@ ZIP и TAR, TAR.GZ, TAR.BZ2, TAR.XZ создаются и распаковыва
 қолжетімді; 7Z/RAR тиісті backend табылғанда ғана қосылады. Архив жолдары мен көлемдері шығарудан
 бұрын тексеріледі. Инженерлік бөлім қауіпсіз калькуляторды, бөлшек дюймдерді, өлшем бірліктерін
 және datum, GL, wellhead, DF, RT, KB/RKB белгілерін есептеуді қамтиды.
+Функция аргументтерін `;` арқылы бөліңіз: `round(2,75;1)`. Аралас бөлшек `2 1/2`,
+азайту `2 - 1/2`; `2-1/2` тек жеке дюймдік мән үшін қабылданады.
 
 ## English
 
@@ -75,7 +81,9 @@ borders and transparency. ZIP and TAR-family archives are always available, whil
 enabled only when a compatible backend is detected. Extraction rejects traversal paths, links and
 resource-limit violations before moving staged files to the destination. Engineering tools provide
 a restricted-expression calculator, mixed and Unicode fractions, unit conversion and a vertical
-reference chain for datum, GL, wellhead, DF, RT and KB/RKB elevations.
+reference chain for datum, GL, wellhead, DF, RT and KB/RKB elevations. Use `;` between
+function arguments, e.g. `round(2.75;1)`. Use `2 1/2` for a mixed fraction or
+`2 - 1/2` for subtraction; compact `2-1/2` is accepted only as a standalone inch input.
 
 ## Проверка и ограничения
 

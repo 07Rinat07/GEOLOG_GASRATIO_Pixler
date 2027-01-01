@@ -301,18 +301,12 @@ class FileWorkspaceWidget(_V2FileWorkspaceWidget):
             label.setText(" &nbsp; · &nbsp; ".join(items))
 
     def _set_field_help(self) -> None:
+        self.expression_input.setToolTip(self._t("calculator_hint"))
+        self.converter_value.setToolTip(self._t("converter_input_hint"))
         if self.language == "ru":
             return
         kk = self.language == "kk"
         tips = {
-            "expression_input": (
-                "Қауіпсіз математикалық өрнек енгізіңіз: sqrt(144) + 2 1/2. Нүкте немесе үтір қолдануға болады.",
-                "Enter a safe expression: sqrt(144) + 2 1/2. Decimal dots and commas are supported.",
-            ),
-            "converter_value": (
-                "Санды, 7 1/2 аралас бөлшегін немесе 7½ таңбасын енгізіңіз.",
-                "Enter a number, a mixed fraction such as 7 1/2, or 7½.",
-            ),
             "pipe_od_in": (
                 "Құбырдың нақты сыртқы диаметрін дюйммен енгізіңіз; бұл шартты DN емес.",
                 "Enter the actual pipe outer diameter in inches; this is not nominal DN.",

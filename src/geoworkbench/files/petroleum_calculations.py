@@ -72,7 +72,7 @@ def parse_inches(value: str) -> float:
 
     cleaned = value.strip().replace('"', "").replace("″", "")
     try:
-        inches = _finite(EngineeringCalculator().evaluate(cleaned))
+        inches = _finite(EngineeringCalculator().evaluate(cleaned, inch_measurement=True))
     except (ValueError, ArithmeticError, TypeError) as exc:
         raise PetroleumInputError("calc_inches", "Проверьте диаметр в дюймах") from exc
     if inches <= 0:
