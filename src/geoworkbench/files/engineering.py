@@ -12,6 +12,13 @@ class EngineeringExpressionError(ValueError):
     """Raised when an engineering expression is invalid or unsafe."""
 
 
+class EngineeringDivisionError(EngineeringExpressionError):
+    """Division or a mixed fraction has a zero denominator."""
+
+    def __init__(self) -> None:
+        super().__init__("Деление на ноль невозможно.")
+
+
 class EngineeringNumericDomainError(EngineeringExpressionError):
     """A value is outside the finite, real floating-point domain."""
 
@@ -123,17 +130,17 @@ def _replace_mixed_fraction(match: re.Match[str]) -> str:
     numerator = int(match.group("numerator"))
     denominator = int(match.group("denominator"))
     if denominator == 0:
-        raise EngineeringExpressionError("Знаменатель дроби не может быть равен нулю")
+        raise EngineeringDivisionError()
     sign = -1 if match.group("whole").startswith("-") else 1
     absolute = abs(whole) + numerator / denominator
     return f"({sign * absolute:.17g})"
 
 
 _EXPRESSION_TOKEN_RE = re.compile(
-    r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|[A-Za-z_]\w*|\s+|.",
+    r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+−-]?[0-9]+)?|[A-Za-z_]\w*|\s+|.",
     re.DOTALL,
 )
-_DECIMAL_TAIL_RE = re.compile(r"[0-9]+(?:[eE][+-]?[0-9]+)?\Z")
+_DECIMAL_TAIL_RE = re.compile(r"[0-9]+(?:[eE][+−-]?[0-9]+)?\Z")
 _MULTI_ARGUMENT_FUNCTIONS = frozenset({"max", "min", "pow", "round"})
 
 
@@ -171,13 +178,13 @@ def _normalize_separators(value: str) -> str:
             if (
                 index + 1 < len(tokens)
                 and _DECIMAL_TAIL_RE.fullmatch(tokens[index + 1]) is not None
-                and neighboring_token(index, -1) in {"", "(", ";", "+", "-", "*", "/", "%"}
+                and neighboring_token(index, -1) in {"", "(", ";", "+", "-", "−", "*", "/", "%"}
             ) or (
                 (not name or semicolons)
                 and index > 0
                 and tokens[index - 1].isascii()
                 and tokens[index - 1].isdigit()
-                and neighboring_token(index, 1) in {"", ")", ";", "+", "-", "*", "/", "%"}
+                and neighboring_token(index, 1) in {"", ")", ";", "+", "-", "−", "*", "/", "%"}
             ):
                 forced.append(index)
         compact = [index for index in commas if index not in forced and decimal_comma(index)]
@@ -229,11 +236,13 @@ def _normalize_separators(value: str) -> str:
 def normalize_number_expression(value: str, *, inch_measurement: bool = False) -> str:
     normalized = value.strip().replace("×", "*").replace("÷", "/")
     if inch_measurement:
+        if normalized.endswith(('"', '″')):
+            normalized = normalized[:-1].rstrip()
+        if '"' in normalized or '″' in normalized:
+            raise EngineeringExpressionError("Знак дюйма допустим только в конце размера")
         mixed = _HYPHEN_FRACTION_RE.fullmatch(normalized)
         if mixed is not None:
             return _replace_mixed_fraction(mixed)
-    if _HYPHEN_FRACTION_RE.search(normalized):
-        raise EngineeringFractionAmbiguityError()
     for symbol, fraction in _UNICODE_FRACTIONS.items():
         pattern = re.compile(rf"(?<![\w.])(?P<whole>\d+)?\s*{re.escape(symbol)}")
 
@@ -243,7 +252,23 @@ def normalize_number_expression(value: str, *, inch_measurement: bool = False) -
 
         normalized = pattern.sub(replace_unicode, normalized)
     normalized = _MIXED_FRACTION_RE.sub(_replace_mixed_fraction, normalized)
-    return _normalize_separators(normalized)
+    normalized = _normalize_separators(normalized)
+    # Only an integer token can start a mixed dimension. In 1/2-1/4 the
+    # left 2 is a denominator, and in 1e-3-1/2 the 3 belongs to the exponent.
+    previous = ""
+    for token in _EXPRESSION_TOKEN_RE.finditer(normalized):
+        text = token.group()
+        if text.isspace():
+            continue
+        if (
+            text.isdecimal()
+            and previous != "/"
+            and _HYPHEN_FRACTION_RE.match(normalized, token.start())
+        ):
+            raise EngineeringFractionAmbiguityError()
+        previous = text
+    # U+2212 explicitly denotes subtraction, never an inch separator.
+    return normalized.replace("−", "-")
 
 
 class EngineeringCalculator:
@@ -286,10 +311,12 @@ class EngineeringCalculator:
                 raise EngineeringExpressionError("Слишком большая степень")
             try:
                 result = binary_operation(left, right)
+            except ZeroDivisionError as exc:
+                raise EngineeringDivisionError() from exc
             except OverflowError as exc:
                 raise EngineeringNumericDomainError() from exc
             except (ArithmeticError, ValueError) as exc:
-                raise EngineeringExpressionError(str(exc)) from exc
+                raise EngineeringExpressionError("Проверьте операцию и её аргументы") from exc
             return _finite_real(result)
         if isinstance(node, ast.UnaryOp):
             unary_operation = _ALLOWED_UNARYOPS.get(type(node.op))
@@ -314,12 +341,14 @@ class EngineeringCalculator:
                     result = round(arguments[0], int(arguments[1]))
                 else:
                     result = function(*arguments)
+            except ZeroDivisionError as exc:
+                raise EngineeringDivisionError() from exc
             except OverflowError as exc:
                 raise EngineeringNumericDomainError() from exc
             except EngineeringPrecisionError:
                 raise
             except (ArithmeticError, TypeError, ValueError) as exc:
-                raise EngineeringExpressionError(str(exc)) from exc
+                raise EngineeringExpressionError("Проверьте операцию и её аргументы") from exc
             return _finite_real(result)
         raise EngineeringExpressionError("В выражении присутствует запрещённая конструкция")
 

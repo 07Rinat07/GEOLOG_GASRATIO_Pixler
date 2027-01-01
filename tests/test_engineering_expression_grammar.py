@@ -98,3 +98,91 @@ def test_live_grammar_and_button_conversion_agree(qapp, language: str, token: st
         assert not widget._converter_error.text()
     finally:
         widget.deleteLater()
+
+
+@pytest.mark.parametrize(("expression", "expected"), [
+    ("1/2-1/4", 0.25), ("1 / 2-1/4", 0.25), ("-1/2-1/4", -0.75),
+    ("1 1/2-1/4", 1.25), ("1½-1/4", 1.25), ("1e-3-1/2", -0.499),
+    ("1,2e−3-1/2", -0.4988), ("1−,5", 0.5), ("−,5", -0.5),
+    ("1,2-1/2", 0.7), ("1.2-1/2", 0.7), ("1,2e+3-1/2", 1199.5),
+    ("1,2e-3-1/2", -0.4988), ("1−1/2", 0.5), ("−0½", -0.5),
+    ("max(1/2-1/4; 0,1)", 0.25), ("-1½**2", -2.25),
+])
+def test_fraction_subtraction_uses_complete_operands(expression, expected):
+    assert EngineeringCalculator().evaluate(expression) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("value", ['7"1/2', '7″1/2', '7"2', '7″2', '7""', '7″"', '"7',
+                                   '7 1/2″″', '7″-1/2', '7" 1/2'])
+def test_inch_mark_cannot_join_or_split_digits(value):
+    with pytest.raises(ValueError):
+        parse_inches(value)
+    with pytest.raises(ValueError):
+        UnitConverter().convert(value, "length", "in", "mm")
+
+
+@pytest.mark.parametrize("value", ['7-1/2"', '7 1/2″', '7½″', '7.5"', '7,5″'])
+def test_single_trailing_inch_mark(value):
+    assert parse_inches(value) == pytest.approx(7.5)
+    assert UnitConverter().convert(value, "length", "in", "mm") == pytest.approx(190.5)
+    with pytest.raises(ValueError):
+        UnitConverter().convert(value, "length", "m", "mm")
+
+
+def test_mathematical_minus_is_not_an_inch_hyphen():
+    assert parse_inches("7−1/2") == pytest.approx(6.5)
+    assert parse_inches("7-1/2") == pytest.approx(7.5)
+
+
+@pytest.mark.parametrize(("language", "zero", "invalid"), [
+    ("ru", "Деление на ноль невозможно.", "Проверьте выражение"),
+    ("kk", "Нөлге бөлуге болмайды.", "Өрнекті"),
+    ("en", "Cannot divide by zero.", "Check the expression"),
+])
+def test_live_and_explicit_errors_recover_in_both_fields(qapp, monkeypatch, language, zero, invalid):
+    from PySide6.QtWidgets import QMessageBox
+
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda parent, title, text: warnings.append(text))
+    widget = FileWorkspaceWidget(language=language)
+    try:
+        widget.converter_category.setCurrentIndex(widget.converter_category.findData("length"))
+        widget.converter_source.setCurrentIndex(widget.converter_source.findData("in"))
+        widget.converter_target.setCurrentIndex(widget.converter_target.findData("mm"))
+        for expression, expected in [
+            ("1/0", zero), ("7 1/0", zero), ("sqrt(-1)", invalid),
+            ("1,2,3", invalid), ("1,5.2", invalid), ("1;2", invalid),
+        ]:
+            widget.expression_input.setText("1/2-1/4")
+            widget.converter_value.setText("7-1/2")
+            qapp.processEvents()
+            assert widget.expression_result.text() == "0.25"
+            assert widget.converter_result.text() == "190.5"
+            assert widget._converter_equation.text()
+            assert not widget._calculator_error.text() and not widget._converter_error.text()
+            widget.expression_input.setText(expression)
+            widget.converter_value.setText(expression)
+            qapp.processEvents()
+            assert widget._calculator_error.text().startswith(expected)
+            assert widget._converter_error.text() == widget._calculator_error.text()
+            assert not widget.expression_result.text() and not widget.converter_result.text()
+            assert not widget._converter_equation.text()
+            warnings.clear()
+            widget._calculate_expression()
+            widget._convert_units()
+            assert warnings == [widget._calculator_error.text()] * 2
+        widget.converter_value.setText("7-1/2")
+        widget.converter_source.setCurrentIndex(widget.converter_source.findData("m"))
+        qapp.processEvents()
+        assert not widget.converter_result.text() and not widget._converter_equation.text()
+        assert "7 - 1/2" in widget._converter_error.text()
+        widget.converter_source.setCurrentIndex(widget.converter_source.findData("in"))
+        qapp.processEvents()
+        assert widget.converter_result.text() == "190.5"
+        widget.pipe_od_in.setText('7″1/2')
+        assert " mm" not in widget.pipe_result.text()
+        widget.pipe_od_in.setText('7-1/2"')
+        assert "190.500 mm" in widget.pipe_result.text()
+    finally:
+        widget.close()
+        widget.deleteLater()

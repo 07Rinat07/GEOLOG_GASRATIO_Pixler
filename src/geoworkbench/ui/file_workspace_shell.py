@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 from geoworkbench.files.document_service import DocumentError, DocumentKind
 from geoworkbench.files.engineering import (
     EngineeringAmbiguityError,
+    EngineeringDivisionError,
     EngineeringExpressionError,
     EngineeringFractionAmbiguityError,
     EngineeringNumericDomainError,
@@ -979,7 +980,9 @@ class FileWorkspaceWidget(_LegacyFileWorkspaceWidget):
             return workspace_text(self.language, "engineering_ambiguity_error")
         if isinstance(error, EngineeringPrecisionError):
             return workspace_text(self.language, "engineering_precision_error")
-        return str(error)
+        if isinstance(error, EngineeringDivisionError):
+            return workspace_text(self.language, "engineering_division_error")
+        return workspace_text(self.language, "engineering_expression_error")
 
     def _calculate_expression_live(self, *_args: object) -> None:
         expression = self.expression_input.text().strip()
