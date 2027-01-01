@@ -115,9 +115,9 @@ def geology_metadata_from_las_bytes(raw: bytes) -> LasGeologyMetadata | None:
                 if index + 1 < len(section_matches)
                 else len(raw)
             )
-            section = raw[start:end]
-            if _MARKER not in section:
+            if raw.find(_MARKER, start, end) < 0:
                 continue
+            section = raw[start:end]
             try:
                 encoded = _payload_from_section(section)
                 if encoded is None:
@@ -680,8 +680,7 @@ def append_las_geology_metadata(
             if index + 1 < len(section_matches)
             else len(raw)
         )
-        section = raw[start:end]
-        if _MARKER in section:
+        if raw.find(_MARKER, start, end) >= 0:
             parts.append(raw[cursor:start])
             cursor = end
     if cursor:
@@ -693,7 +692,12 @@ def append_las_geology_metadata(
         raise ValueError("LAS ASCII section is missing")
     section = render_las_geology_metadata_section(metadata, newline=newline)
     offset = data_section.start()
-    target.write_bytes(raw[:offset] + section + raw[offset:])
+    # Avoid materializing multiple full-size copies of a potentially large LAS.
+    with target.open("wb") as stream:
+        view = memoryview(raw)
+        stream.write(view[:offset])
+        stream.write(section)
+        stream.write(view[offset:])
     return target
 
 
