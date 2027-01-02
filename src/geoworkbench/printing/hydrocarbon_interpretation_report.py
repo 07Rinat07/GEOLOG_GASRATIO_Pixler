@@ -369,13 +369,17 @@ def export_hydrocarbon_interpretation_pdf_with_passport(
             if preview_marks:
                 unmarked.unlink(missing_ok=True)
 
-    return execute_report_output_transaction(
+    # Preserve the original call signature for programmatic exports without a UI choice.
+    publish = (
+        partial(execute_report_output_transaction, consent=consent)
+        if consent is not None else execute_report_output_transaction
+    )
+    return publish(
         destination,
         produce_staged_pdf,
         passport,
         overwrite=overwrite,
         single_file_only=True,
-        consent=consent,
     )
 
 
