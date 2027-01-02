@@ -24,7 +24,7 @@ from geoworkbench.services.report_passport import (
     write_report_passport,
 )
 
-REPORT_OUTPUT_TRANSACTION_SCHEMA_VERSION = 2
+REPORT_OUTPUT_TRANSACTION_SCHEMA_VERSION = 3
 REPORT_OUTPUT_TRANSACTION_SUFFIX = ".report-transaction.json"
 _MAX_JOURNAL_BYTES = 64 * 1024 * 1024
 _MAX_OPERATIONS = 200_002
@@ -57,6 +57,8 @@ class _Operation:
     backup: Path
     existed: bool
     exclusive_sha256: str | None = None
+    original_stamp: _JournalStamp | None = None
+    staged_stamp: _JournalStamp | None = None
 
     def payload(self) -> dict[str, object]:
         return {
@@ -65,6 +67,8 @@ class _Operation:
             "backup": str(self.backup),
             "existed": self.existed,
             "exclusive_sha256": self.exclusive_sha256,
+            "original_stamp": self.original_stamp,
+            "staged_stamp": self.staged_stamp,
         }
 
 
@@ -159,13 +163,14 @@ def _execute_report_output_transaction(
     target.parent.mkdir(parents=True, exist_ok=True)
     _recover_from_journal(report_transaction_journal_path(target))
     sidecar = passport_sidecar_path(target)
-    for existing in (target, sidecar):
-        if existing.is_symlink() or (existing.exists() and not existing.is_file()):
-            raise FileExistsError(existing)
+    # Consent is limited to the exact files present before rendering.
+    approved = {path: _file_stamp(path) for path in (target, sidecar)}
     if not overwrite:
-        for existing in (target, sidecar):
-            if existing.exists():
-                raise FileExistsError(existing)
+        for path, stamp in approved.items():
+            if stamp is not None:
+                raise FileExistsError(path)
+    owned = _verified_series_paths(target, sidecar) if overwrite and not single_file_only else ()
+    approved.update((path, _file_stamp(path)) for path in owned)
 
     workspace = Path(
         tempfile.mkdtemp(prefix=f".{target.name}.report-txn-", dir=target.parent)
@@ -188,9 +193,8 @@ def _execute_report_output_transaction(
             raise ReportOutputTransactionError("Page-series transaction produced unexpected output names")
         if len(set(final_outputs)) != len(final_outputs):
             raise ReportOutputTransactionError("Транзакция содержит повторяющиеся output-файлы")
-        owned = (
-            _verified_series_paths(target, sidecar) if overwrite and not single_file_only else ()
-        )
+        if owned and _verified_series_paths(target, sidecar) != owned:
+            raise FileExistsError(sidecar)
         for destination in final_outputs:
             if destination.is_symlink() or (destination.exists() and not destination.is_file()):
                 raise FileExistsError(destination)
@@ -224,15 +228,24 @@ def _execute_report_output_transaction(
         destinations: list[tuple[Path, Path | None]] = list(zip(final_outputs, staged_outputs, strict=True))
         destinations.append((sidecar, staged_sidecar))
         destinations.extend((path, None) for path in obsolete)
-        operations = _build_operations(workspace, destinations, overwrite=overwrite)
+        operations = _build_operations(workspace, destinations, approved=approved)
         if validate_before_publish is not None:
             validate_before_publish()
+        for operation in operations:
+            if _file_stamp(operation.destination) != operation.original_stamp:
+                raise FileExistsError(operation.destination)
         journal_stamp = _write_journal(journal, target, workspace, "prepared", operations, expected=journal_stamp)
 
         for operation in operations:
             if operation.existed:
                 operation.backup.parent.mkdir(parents=True, exist_ok=True)
-                _replace_file(operation.destination, operation.backup)
+                if _file_stamp(operation.destination) != operation.original_stamp:
+                    raise FileExistsError(operation.destination)
+                os.link(operation.destination, operation.backup)
+                if (_file_stamp(operation.backup) != operation.original_stamp
+                        or not operation.destination.samefile(operation.backup)):
+                    raise ReportOutputRecoveryError("Backup changed before publication")
+                operation.destination.unlink()
         _sync_directory(target.parent)
         journal_stamp = _write_journal(journal, target, workspace, "backed-up", operations, expected=journal_stamp)
 
@@ -245,6 +258,7 @@ def _execute_report_output_transaction(
         journal_stamp = _write_journal(journal, target, workspace, "committed", operations, expected=journal_stamp)
         _require_owned_journal(journal, workspace, journal_stamp)
         _cleanup_committed_transaction(journal, workspace, operations)
+        _remove_journal(journal, workspace, journal_stamp)
         return ReportOutputTransactionResult(
             output_paths=final_outputs,
             passport_path=sidecar,
@@ -315,18 +329,21 @@ def _normalize_staged_outputs(
 def _build_operations(
     workspace: Path,
     destinations: Sequence[tuple[Path, Path | None]],
-    *, overwrite: bool,
+    *, approved: dict[Path, _JournalStamp | None],
 ) -> tuple[_Operation, ...]:
     backup_root = workspace / "backups"
     operations: list[_Operation] = []
     seen: set[Path] = set()
     for index, (destination, staged) in enumerate(destinations, start=1):
+        original = approved.get(destination)
         destination = destination.parent.resolve() / destination.name
         if destination.is_symlink() or (destination.exists() and not destination.is_file()):
             raise FileExistsError(destination)
-        existed = destination.exists()
-        if not overwrite and existed:
+        if _file_stamp(destination) != original:
             raise FileExistsError(destination)
+        staged_stamp = _file_stamp(staged) if staged is not None else None
+        if staged is not None and staged_stamp is None:
+            raise FileNotFoundError(staged)
         if destination in seen:
             continue
         seen.add(destination)
@@ -336,8 +353,10 @@ def _build_operations(
                 destination=destination,
                 staged=staged.resolve() if staged is not None else None,
                 backup=backup.resolve(),
-                existed=existed,
-                exclusive_sha256=_sha256_file(staged) if not overwrite and staged is not None else None,
+                existed=original is not None,
+                exclusive_sha256=staged_stamp[3] if staged_stamp else None,
+                original_stamp=original,
+                staged_stamp=staged_stamp,
             )
         )
     return tuple(operations)
@@ -474,16 +493,25 @@ def _write_journal(
             pass
 
 
-def _read_journal(journal: Path) -> tuple[str, Path, tuple[_Operation, ...]]:
+def _parse_stamp(value: object) -> _JournalStamp:
+    if (not isinstance(value, list) or len(value) != 4
+            or any(type(n) is not int or n < 0 for n in value[:3])
+            or not value[1] or not isinstance(value[3], str) or len(value[3]) != 64
+            or any(c not in "0123456789abcdef" for c in value[3])):
+        raise ReportOutputRecoveryError("Invalid report file identity")
+    return value[0], value[1], value[2], value[3]
+
+
+def _read_journal(journal: Path) -> tuple[str, Path, tuple[_Operation, ...], _JournalStamp]:
     try:
-        data, _stamp = _read_journal_bytes(journal)
+        data, stamp = _read_journal_bytes(journal)
         payload = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_json_fields)
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ReportOutputRecoveryError(
             f"Не удалось прочитать журнал report-транзакции: {journal}"
         ) from exc
     if (not isinstance(payload, dict) or type(payload.get("schema_version")) is not int
-            or payload.get("schema_version") not in (1, REPORT_OUTPUT_TRANSACTION_SCHEMA_VERSION)):
+            or payload.get("schema_version") not in (1, 2, REPORT_OUTPUT_TRANSACTION_SCHEMA_VERSION)):
         raise ReportOutputRecoveryError("Неподдерживаемый журнал report-транзакции")
     stage = payload.get("stage")
     workspace_value = payload.get("workspace")
@@ -504,15 +532,25 @@ def _read_journal(journal: Path) -> tuple[str, Path, tuple[_Operation, ...]]:
             raise ReportOutputRecoveryError("Журнал содержит неполную файловую операцию")
         if staged is not None and not isinstance(staged, str):
             raise ReportOutputRecoveryError("Журнал содержит неверный staged path")
-        if payload["schema_version"] == 2 and "exclusive_sha256" not in item:
+        if payload["schema_version"] >= 2 and "exclusive_sha256" not in item:
             raise ReportOutputRecoveryError("Invalid exclusive publication journal")
-        digest = item.get("exclusive_sha256") if payload["schema_version"] == 2 else None
+        digest = item.get("exclusive_sha256") if payload["schema_version"] >= 2 else None
         if digest is not None and (
             not isinstance(digest, str) or len(digest) != 64
             or any(char not in "0123456789abcdef" for char in digest)
-            or existed or staged is None
+            or (existed and payload["schema_version"] == 2) or staged is None
         ):
             raise ReportOutputRecoveryError("Invalid exclusive publication journal")
+        original_stamp = staged_stamp = None
+        if payload["schema_version"] == 3:
+            if existed:
+                original_stamp = _parse_stamp(item.get("original_stamp"))
+            if staged is not None:
+                staged_stamp = _parse_stamp(item.get("staged_stamp"))
+            if (digest != (staged_stamp[3] if staged_stamp else None)
+                    or (not existed and item.get("original_stamp") is not None)
+                    or (staged is None and item.get("staged_stamp") is not None)):
+                raise ReportOutputRecoveryError("Inconsistent report file identity")
         operations.append(
             _Operation(
                 destination=Path(destination),
@@ -520,11 +558,13 @@ def _read_journal(journal: Path) -> tuple[str, Path, tuple[_Operation, ...]]:
                 backup=Path(backup),
                 existed=existed,
                 exclusive_sha256=digest,
+                original_stamp=original_stamp,
+                staged_stamp=staged_stamp,
             )
         )
     result = tuple(operations)
     _validate_recovery_paths(journal, workspace, result, payload.get("primary_output"))
-    return stage, workspace, result
+    return stage, workspace, result, stamp
 
 
 def _validate_recovery_paths(
@@ -580,18 +620,55 @@ def _validate_recovery_paths(
             require_kind(operation.staged, directory=False)
 
 
+def _remove_journal(journal: Path, workspace: Path, expected: _JournalStamp) -> None:
+    # Cleanup may have taken a long time. Never rely on the pre-cleanup stamp alone.
+    _require_owned_journal(journal, workspace, expected)
+    journal.unlink()
+    _sync_directory(journal.parent)
+
+
+def _rollback_recorded(operation: _Operation) -> bool:
+    """Restore a v3 backup without reclaiming an independently occupied name."""
+    staged, destination, backup = operation.staged, operation.destination, operation.backup
+    if staged is not None and operation.staged_stamp is not None:
+        current = _file_stamp(staged)
+        if current is not None and current[:2] != operation.staged_stamp[:2]:
+            return False
+    saved = _file_stamp(backup)
+    if saved is not None and saved != operation.original_stamp:
+        return False
+    if saved is None and operation.existed:
+        # Not backed up yet, or already restored on a previous recovery pass.
+        return _file_stamp(destination) == operation.original_stamp
+    if _exclusive_output_is_owned(operation):
+        destination.unlink()
+    if saved is not None:
+        if not os.path.lexists(destination):
+            os.link(backup, destination)
+        if _file_stamp(destination) != saved or not backup.samefile(destination):
+            return False
+        backup.unlink()
+    return True
+
+
 def _recover_from_journal(journal: Path) -> None:
     if not os.path.lexists(journal):
         return
-    stage, workspace, operations = _read_journal(journal)
+    stage, workspace, operations, stamp = _read_journal(journal)
     try:
-        if stage == "committed" and all(
-            (operation.destination.exists() if operation.staged is not None else not operation.destination.exists())
-            for operation in operations
-        ):
+        if stage == "committed":
+            _verify_committed_set(journal, operations)
+            _require_owned_journal(journal, workspace, stamp)
             _cleanup_committed_transaction(journal, workspace, operations)
+            _remove_journal(journal, workspace, stamp)
             return
+        conflict = False
         for operation in reversed(operations):
+            if operation.original_stamp is not None or operation.staged_stamp is not None:
+                if not _rollback_recorded(operation):
+                    conflict = True
+                continue
+            # Compatibility with journals created before identity stamps.
             if operation.exclusive_sha256 is not None:
                 # Exclusive publication keeps the staged inode and recorded
                 # bytes until commit. Never remove a different destination.
@@ -606,13 +683,46 @@ def _recover_from_journal(journal: Path) -> None:
             elif not operation.existed and operation.destination.exists():
                 operation.destination.unlink()
         _sync_directory(journal.parent)
-        shutil.rmtree(workspace, ignore_errors=False) if workspace.exists() else None
-        journal.unlink(missing_ok=True)
-        _sync_directory(journal.parent)
+        if conflict:
+            raise ReportOutputRecoveryError("Report ownership conflict; backups retained")
+        _require_owned_journal(journal, workspace, stamp)
+        if workspace.exists():
+            shutil.rmtree(workspace)
+        _remove_journal(journal, workspace, stamp)
     except Exception as exc:
         raise ReportOutputRecoveryError(
             f"Не удалось восстановить report-транзакцию: {journal}"
         ) from exc
+
+
+def _verify_committed_set(journal: Path, operations: Sequence[_Operation]) -> None:
+    """Only retire backups when the installed set still matches its passport."""
+    target = journal.parent.resolve() / journal.name[1:-len(REPORT_OUTPUT_TRANSACTION_SUFFIX)]
+    sidecar = passport_sidecar_path(target)
+    installed: dict[Path, _JournalStamp] = {}
+    for operation in operations:
+        current = _file_stamp(operation.destination)
+        if operation.staged is None:
+            if current is not None:
+                raise ReportOutputRecoveryError("Obsolete output reappeared")
+            continue
+        if (current is None
+                or (operation.staged_stamp is not None and current != operation.staged_stamp)
+                or (operation.exclusive_sha256 is not None and current[3] != operation.exclusive_sha256)):
+            raise ReportOutputRecoveryError("Committed file missing or changed")
+        installed[operation.destination] = current
+
+    # v1 and v2 overwrite journals have no staged identities. Existence alone
+    # cannot establish that the files match the committed report.
+    if sidecar not in installed or len(installed) < 2:
+        raise ReportOutputRecoveryError("Incomplete committed report")
+    artifacts = load_report_passport(sidecar).get("artifacts")
+    expected = {path.name for path in installed if path != sidecar}
+    if (not isinstance(artifacts, list) or len(artifacts) != len(expected)
+            or {item["file_name"] for item in artifacts} != expected):
+        raise ReportOutputRecoveryError("Committed passport does not cover the report")
+    if any(_file_stamp(path) != stamp for path, stamp in installed.items()):
+        raise ReportOutputRecoveryError("Committed files changed during verification")
 
 
 def _cleanup_committed_transaction(
@@ -621,11 +731,14 @@ def _cleanup_committed_transaction(
     operations: Sequence[_Operation],
 ) -> None:
     for operation in operations:
-        operation.backup.unlink(missing_ok=True)
+        if ((operation.original_stamp is not None or operation.staged_stamp is not None)
+                and _file_stamp(operation.backup) not in (None, operation.original_stamp)):
+            raise ReportOutputRecoveryError("Backup changed during cleanup")
+        if operation.staged_stamp is not None and operation.staged is not None:
+            if _file_stamp(operation.staged) not in (None, operation.staged_stamp):
+                raise ReportOutputRecoveryError("Staging changed during cleanup")
     if workspace.exists():
         shutil.rmtree(workspace)
-    journal.unlink(missing_ok=True)
-    _sync_directory(journal.parent)
 
 
 def _verify_installed_outputs(
@@ -645,9 +758,23 @@ def _verify_installed_outputs(
         raise ReportOutputTransactionError("Установленные output-файлы не совпадают с паспортом")
 
 
-def _sha256_file(path: Path) -> str:
-    with path.open("rb") as stream:
-        return file_digest(stream, "sha256").hexdigest()
+def _file_stamp(path: Path) -> _JournalStamp | None:
+    try:
+        before = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(before.st_mode) or _is_reparse(before) or not before.st_ino:
+        raise FileExistsError(path)
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        opened = os.fstat(stream.fileno())
+        digest = file_digest(stream, "sha256").hexdigest()
+        after = os.fstat(stream.fileno())
+    identity = before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns
+    if any(_is_reparse(info) or (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns) != identity
+           for info in (opened, after, path.lstat())):
+        raise FileExistsError(path)
+    return before.st_dev, before.st_ino, before.st_size, digest
 
 
 def _exclusive_output_is_owned(operation: _Operation) -> bool:
@@ -655,10 +782,11 @@ def _exclusive_output_is_owned(operation: _Operation) -> bool:
     if staged is None or staged.is_symlink() or destination.is_symlink():
         return False
     try:
+        stamp = _file_stamp(staged)
         return (
-            staged.is_file() and destination.is_file()
+            stamp is not None and stamp[3] == operation.exclusive_sha256
+            and (operation.staged_stamp is None or stamp == operation.staged_stamp)
             and os.path.samefile(staged, destination)
-            and _sha256_file(staged) == operation.exclusive_sha256
         )
     except FileNotFoundError:
         return False
@@ -666,12 +794,9 @@ def _exclusive_output_is_owned(operation: _Operation) -> bool:
 
 def _install_operation(operation: _Operation) -> None:
     assert operation.staged is not None
-    if operation.exclusive_sha256 is not None:
-        # Atomic no-replace, retaining the staged inode as recovery evidence.
-        # If links are unsupported, fail closed; never fall back to replacement.
-        os.link(operation.staged, operation.destination)
-    else:
-        _replace_file(operation.staged, operation.destination)
+    if _file_stamp(operation.staged) != operation.staged_stamp:
+        raise ReportOutputRecoveryError("Staging changed before publication")
+    os.link(operation.staged, operation.destination)
 
 
 def _replace_file(source: Path, destination: Path) -> None:

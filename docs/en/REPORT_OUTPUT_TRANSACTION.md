@@ -1,6 +1,6 @@
 # Recoverable report-file transaction
 
-Status: implemented in version 0.7.39. Journal runtime schema: v2 (v1 remains readable). Report Passport: schema v4.
+Status: implemented in version 0.7.39. Journal runtime schema: v3 (v1, v2 remains readable). Report Passport: schema v4.
 Project format remains v16.
 
 ## Purpose
@@ -44,7 +44,7 @@ The next export to the same target recovers automatically. Manual directory reco
 
 ### Concurrent-publication protection
 
-A destination-specific OS lock guards export and recovery across processes of the same account on one computer. This is not a distributed lock across hosts. Stable empty lock files live in the local temporary directory, not beside reports. With `overwrite=False`, a late output or passport is never adopted as permission to replace it: atomic `os.link` rejects an existing name. If hard links are unsupported, export fails closed. Journal v2 records the staged SHA-256; rollback removes only a file of the same inode with unchanged contents. Independent or modified files stay intact. The legacy v1 journal is still readable but lacks this new ownership evidence. This is not a guarantee against arbitrary hostile modifications to the directory at every instant.
+A local OS lock serializes export and recovery for the same path and account on one computer. Journal v3 records the device, file ID, size and SHA-256 before rendering and for staged outputs. Even with `overwrite=True`, newly occupied names are protected by exclusive hard links. A filesystem without hard links fails closed. If rollback finds a different file blocking restoration, preserve it and the backup. Move the independent file to a safe location before retrying recovery. The journal is checked again before removal. For v1 and v2 journals, recovery checks the complete committed set against the passport before removing backups. Missing or inconsistent files stop cleanup and retain the journal and backups. These formats cannot prove the original file identity for replacements. The lock does not cover other computers or malicious changes between the last check and removal.
 
 ## Output fingerprint
 
