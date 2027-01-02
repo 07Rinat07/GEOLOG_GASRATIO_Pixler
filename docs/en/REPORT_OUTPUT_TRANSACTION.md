@@ -66,3 +66,5 @@ is detected.
 DOCX and HTML are produced only in staging and installed together with Passport v4. The
 transaction verifies a non-empty completed file, calculates MIME, size, and SHA-256, and restores
 the previous document and sidecar after a failure.
+
+The initial journal is published exclusively without replacement; temporary journal files live in the owned staging directory. Identity and SHA-256 are checked before updates or live recovery. If the journal is independently replaced, staging is retained. Recovery validates the exact report target, its workspace, allowed page names, backup paths, states and unique fields. An unrelated or malformed journal cannot authorize deletion of unrelated files. Structural validation is not cryptographic authentication of an arbitrary journal.
