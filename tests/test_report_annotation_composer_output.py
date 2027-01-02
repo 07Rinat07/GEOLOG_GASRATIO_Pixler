@@ -6,7 +6,7 @@ import fitz
 import numpy as np
 import pytest
 from PySide6.QtPrintSupport import QPrinter
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QFileDialog, QDialog
 
 from geoworkbench.printing import hydrocarbon_interpretation_chart as preview_renderer
 from geoworkbench.printing import hydrocarbon_interpretation_pdf_chart_enhanced as pdf_renderer
@@ -128,7 +128,7 @@ def test_composer_annotations_survive_reopen_in_preview_pdf_and_system_print(
             assert workspace._report_composition().annotations == records[dataset_id]
             assert any(renderer == "preview" and count == 1 for renderer, _, _, count in observed)
             pdf = tmp_path / (dataset_id + ".pdf")
-            monkeypatch.setattr(workspace, "_choose_target", lambda *args, pdf=pdf: pdf)
+            monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, pdf=pdf, **kwargs: (str(pdf), ""))
             workspace._export_pdf()
             passport = json.loads(passport_sidecar_path(pdf).read_text(encoding="utf-8"))
             assert passport["language"] == language.value

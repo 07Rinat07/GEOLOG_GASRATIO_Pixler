@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from geoworkbench.project.masterlog_template_controller import MasterlogTemplateController
 from geoworkbench.project.masterlog_symbol_controller import MasterlogSymbolController
 from geoworkbench.services.localization import AppLanguage, Localizer
+from geoworkbench.ui.report_overwrite_dialog import confirm_report_overwrite, report_overwrite_error_text
 from geoworkbench.services.report_definition import (
     ReportDefinition,
     ReportDefinitionError,
@@ -394,7 +395,7 @@ class MasterlogTemplatesDialog(QDialog):
         try:
             report, settings = self._resolve_report_definition(template, settings)
         except (ReportDefinitionError, RuntimeError, ValueError) as exc:
-            QMessageBox.critical(self, self.windowTitle(), str(exc))
+            QMessageBox.critical(self, self.windowTitle(), report_overwrite_error_text(exc, self.localizer.language))
             return
         if not self._confirm_preflight(template, settings):
             return
@@ -409,28 +410,25 @@ class MasterlogTemplatesDialog(QDialog):
         target = Path(filename)
         if target.suffix.casefold() != ".pdf":
             target = target.with_suffix(".pdf")
-        sidecar = passport_sidecar_path(target)
-        existing = target if target.exists() else sidecar if sidecar.exists() else None
-        if existing is not None:
-            answer = QMessageBox.question(
-                self,
-                self.windowTitle(),
-                self._t("masterlog_preview.overwrite", name=existing.name),
-            )
-            if answer != QMessageBox.StandardButton.Yes:
-                return
         try:
+            consent = confirm_report_overwrite(
+                self, target, language=self.localizer.language, title=self.windowTitle(),
+                single_file_only=True,
+            )
+            if consent is None:
+                return
             passport = self._build_report_passport(template, settings, report)
             export_masterlog_pdf(
                 template,
                 self.controller.session,
                 target,
-                overwrite=True,
+                overwrite=bool(consent.existing_paths),
+                consent=consent,
                 settings=settings,
                 passport=passport,
             )
         except (OSError, ValueError, MasterlogRenderError, ReportPassportError) as exc:
-            QMessageBox.critical(self, self.windowTitle(), str(exc))
+            QMessageBox.critical(self, self.windowTitle(), report_overwrite_error_text(exc, self.localizer.language))
             return
         message = self._t("masterlog_preview.exported", name=target.name)
         message += "\n" + self._t("report_passport.saved", name=passport_sidecar_path(target).name)

@@ -120,6 +120,55 @@ def _destination_lock(output: Path) -> Iterator[None]:
         os.close(descriptor)
 
 
+class ReportConsentChanged(FileExistsError):
+    """The names or file identities no longer match the user's choice."""
+
+
+@dataclass(frozen=True, slots=True)
+class ReportOverwriteConsent:
+    single_file_only: bool
+    files: tuple[tuple[Path, _JournalStamp | None], ...]
+    parent_identity: tuple[int, int] | None
+
+    @property
+    def existing_paths(self) -> tuple[Path, ...]:
+        return tuple(path for path, stamp in self.files if stamp is not None)
+
+
+def capture_report_overwrite_consent(
+    output: str | Path, *, single_file_only: bool = False,
+) -> ReportOverwriteConsent:
+    """Include absent names so a later arrival cannot inherit consent."""
+    original = Path(output)
+    target = original.parent.resolve() / original.name
+    try:
+        parent = target.parent.stat()
+    except FileNotFoundError:
+        parent_identity = None
+    else:
+        if not stat.S_ISDIR(parent.st_mode) or not parent.st_ino:
+            raise FileExistsError(target.parent)
+        parent_identity = (parent.st_dev, parent.st_ino)
+    sidecar = passport_sidecar_path(target)
+    pages = () if single_file_only else _verified_series_paths(target, sidecar)
+    return ReportOverwriteConsent(
+        single_file_only,
+        tuple((path, _file_stamp(path)) for path in (target, sidecar, *pages)),
+        parent_identity,
+    )
+
+
+def _check_consent(
+    target: Path, consent: ReportOverwriteConsent, single_file_only: bool,
+) -> None:
+    try:
+        current = capture_report_overwrite_consent(target, single_file_only=single_file_only)
+    except OSError as exc:
+        raise ReportConsentChanged("Report destination changed after overwrite confirmation") from exc
+    if current != consent:
+        raise ReportConsentChanged("Report destination changed after overwrite confirmation")
+
+
 def execute_report_output_transaction(
     output: str | Path,
     producer: Callable[[Path], Path | Sequence[Path]],
@@ -128,12 +177,13 @@ def execute_report_output_transaction(
     overwrite: bool = False,
     validate_before_publish: Callable[[], None] | None = None,
     single_file_only: bool = False,
+    consent: ReportOverwriteConsent | None = None,
 ) -> ReportOutputTransactionResult:
     """Render and publish a recoverable report under a destination-specific lock."""
     with _destination_lock(Path(output)):
         return _execute_report_output_transaction(
             output, producer, passport, overwrite=overwrite,
-            validate_before_publish=validate_before_publish, single_file_only=single_file_only,
+            validate_before_publish=validate_before_publish, single_file_only=single_file_only, consent=consent,
         )
 
 
@@ -145,6 +195,7 @@ def _execute_report_output_transaction(
     overwrite: bool = False,
     validate_before_publish: Callable[[], None] | None = None,
     single_file_only: bool = False,
+    consent: ReportOverwriteConsent | None = None,
 ) -> ReportOutputTransactionResult:
     """Render output and passport as one recoverable filesystem transaction.
 
@@ -160,17 +211,30 @@ def _execute_report_output_transaction(
     """
 
     target = Path(output)
+    if consent is not None:
+        _check_consent(target, consent, single_file_only)
     target.parent.mkdir(parents=True, exist_ok=True)
+    recovered = os.path.lexists(report_transaction_journal_path(target))
     _recover_from_journal(report_transaction_journal_path(target))
+    if consent is not None and recovered:
+        _check_consent(target, consent, single_file_only)
     sidecar = passport_sidecar_path(target)
-    # Consent is limited to the exact files present before rendering.
-    approved = {path: _file_stamp(path) for path in (target, sidecar)}
+    if consent is None:
+        # Programmatic callers authorize the set present before rendering.
+        approved = {path: _file_stamp(path) for path in (target, sidecar)}
+        owned = _verified_series_paths(target, sidecar) if overwrite and not single_file_only else ()
+        approved.update((path, _file_stamp(path)) for path in owned)
+    else:
+        # Never rebase the approved identities on a later filesystem snapshot.
+        # Use the caller spelling for internal relative-path comparisons, but
+        # retain each identity from the original confirmation without resampling.
+        paths = tuple(target.parent / path.name for path, _ in consent.files)
+        approved = {path: stamp for path, (_, stamp) in zip(paths, consent.files, strict=True)}
+        owned = paths[2:]
     if not overwrite:
         for path, stamp in approved.items():
             if stamp is not None:
                 raise FileExistsError(path)
-    owned = _verified_series_paths(target, sidecar) if overwrite and not single_file_only else ()
-    approved.update((path, _file_stamp(path)) for path in owned)
 
     workspace = Path(
         tempfile.mkdtemp(prefix=f".{target.name}.report-txn-", dir=target.parent)

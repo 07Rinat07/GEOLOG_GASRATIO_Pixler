@@ -21,7 +21,7 @@ from geoworkbench.services.interpretation_presentation_legacy_alignment import (
     ConfirmedPresentationLegacyAlignment,
 )
 from geoworkbench.services.interpretation_presentation_page_map import PresentationCardPagination, PresentationNarrativePagination
-from geoworkbench.services.report_output_transaction import ReportOutputTransactionResult
+from geoworkbench.services.report_output_transaction import ReportOverwriteConsent, ReportOutputTransactionResult
 from geoworkbench.services.report_passport import (
     ReportKind, ReportPassportBuilder, ReportPassportRequest, ReportRenderSettings,
 )
@@ -45,6 +45,7 @@ def export_linked_presentation_pptx(
     legacy_alignment: ConfirmedPresentationLegacyAlignment | None = None,
     get_active_legacy_alignment: Callable[[], ConfirmedPresentationLegacyAlignment | None] | None = None,
     overwrite: bool = False,
+    consent: ReportOverwriteConsent | None = None,
 ) -> ReportOutputTransactionResult:
     """Render the approved native linked slides and publish the final pair.
 
@@ -82,5 +83,5 @@ def export_linked_presentation_pptx(
         ),
     ))
     return publish_linked_presentation_pptx(
-        output, layout, slides, passport, validate_current_review=verify_live_review, overwrite=overwrite,
+        output, layout, slides, passport, validate_current_review=verify_live_review, overwrite=overwrite, consent=consent,
     )

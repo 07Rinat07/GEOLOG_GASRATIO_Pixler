@@ -46,6 +46,8 @@ The next export to the same target recovers automatically. Manual directory reco
 
 A local OS lock serializes export and recovery for the same path and account on one computer. Journal v3 records the device, file ID, size and SHA-256 before rendering and for staged outputs. Even with `overwrite=True`, newly occupied names are protected by exclusive hard links. A filesystem without hard links fails closed. If rollback finds a different file blocking restoration, preserve it and the backup. Move the independent file to a safe location before retrying recovery. The journal is checked again before removal. For v1 and v2 journals, recovery checks the complete committed set against the passport before removing backups. Missing or inconsistent files stop cleanup and retain the journal and backups. These formats cannot prove the original file identity for replacements. The lock does not cover other computers or malicious changes between the last check and removal.
 
+For signed report UI exports, the confirmed set is captured before asking the user: the final output, its passport, and existing verified numbered pages where applicable. The dialog lists all existing names. File identity, size, SHA-256 and parent identity are immutable until the locked transaction verifies them; a late or modified file requires a new choice. The same contract covers selection and visualization exports, Print Center files, Masterlog PDF and signed interpretation PDF/PPTX. Physical printing is unchanged. Programmatic overwrite without a UI snapshot retains its pre-render contract.
+
 ## Output fingerprint
 
 Each schema-v4 artifact records only a safe basename, `single-file` or `page` role, optional page

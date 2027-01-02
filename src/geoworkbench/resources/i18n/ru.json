@@ -517,6 +517,8 @@
   "export.continue_question": "Продолжить экспорт?",
   "export.las12_compatibility": "LAS 1.2 (совместимость)",
   "export.overwrite_question": "Файл уже существует:\n{name}\n\nЗаменить его?",
+  "export.overwrite_files_question": "Заменить следующие существующие файлы?\n\n{names}",
+  "export.overwrite_files_changed": "Файл назначения уже существует или изменился. Выберите место сохранения повторно; существующие файлы не заменены.",
   "export.destination_exists": "Файл уже существует и не был заменён: {name}. Выберите другое имя или подтвердите замену.",
   "export.plan_title": "Параметры экспорта LAS",
   "export.precision": "Знаков после запятой",

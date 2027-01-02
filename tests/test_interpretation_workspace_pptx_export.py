@@ -11,7 +11,7 @@ from shiboken6 import delete
 
 from geoworkbench.domain.depth_interval import DepthInterval
 from geoworkbench.project.interpretation_calculation_controller import InterpretationCalculationController
-from geoworkbench.services.localization import AppLanguage
+from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.services.report_passport import load_report_passport, passport_sidecar_path, verify_report_output_artifacts
 from geoworkbench.ui.interpretation_presentation_selection_dialog import (
     PresentationLegacyAlignmentDialog, PresentationPointChannelsDialog, PresentationSelectionDialog,
@@ -252,16 +252,16 @@ def test_no_overwrite_consent_for_late_appearing_same_format_report(pptx_workspa
     # the save flow observes no existing destination. Consent remains false.
     path.unlink()
     sidecar.unlink()
-    create = InterpretationReportWorkspace._choose_target_with_overwrite
+    create = InterpretationReportWorkspace._choose_signed_target
 
     def target_selector(self, *args, **kwargs):
         selected = create(self, *args, **kwargs)
-        assert selected == (path, False)
+        assert selected is not None and selected[0] == path and not selected[1].existing_paths
         path.write_bytes(before[0])
         sidecar.write_bytes(before[1])
         return selected
 
-    monkeypatch.setattr(InterpretationReportWorkspace, "_choose_target_with_overwrite", target_selector)
+    monkeypatch.setattr(InterpretationReportWorkspace, "_choose_signed_target", target_selector)
     button.click()
     assert len(errors) == 1 and isinstance(errors[0], FileExistsError)
     assert (path.read_bytes(), sidecar.read_bytes()) == before
@@ -285,7 +285,9 @@ def test_explicit_pptx_overwrite_consent(pptx_workspace, tmp_path, monkeypatch):
     assert not errors and (path.read_bytes(), sidecar.read_bytes()) == before
 
     def question(_parent, _title, text, *_):
-        if "Replace it?" in text:
+        if text == Localizer.create(AppLanguage.EN).text(
+            "export.overwrite_files_question", names=f"{path.name}\n{sidecar.name}"
+        ):
             confirm.append(True)
             return QMessageBox.StandardButton.Yes
         return QMessageBox.StandardButton.No

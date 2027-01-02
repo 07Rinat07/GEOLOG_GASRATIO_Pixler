@@ -10,7 +10,7 @@ import numpy as np
 from openpyxl import load_workbook
 import pytest
 from PySide6.QtPrintSupport import QPrinter
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QFileDialog, QDialog
 from shiboken6 import delete
 
 from geoworkbench.domain.report_composition import (
@@ -114,7 +114,7 @@ def test_ui_language_switch_controls_default_pdf_and_passport_language(
             lambda self: QDialog.DialogCode.Accepted,
         )
         target = tmp_path / f"mud-gas-{output_language.value}.pdf"
-        monkeypatch.setattr(InterpretationReportWorkspace, "_choose_target", lambda *_args: target)
+        monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_args, **kwargs: (str(target), ""))
         monkeypatch.setattr(InterpretationReportWorkspace, "_show_export_success", lambda *_args: None)
         monkeypatch.setattr(
             InterpretationReportWorkspace, "_show_export_error", lambda _self, error: pytest.fail(str(error))
@@ -239,6 +239,7 @@ def test_production_output_language_routes_all_formats_and_saved_headers(
         ):
             target = tmp_path / ("report" + suffix)
             monkeypatch.setattr(InterpretationReportWorkspace, "_choose_target", lambda *args, target=target: target)
+            monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, target=target, **kwargs: (str(target), ""))
             getattr(workspace, method)()
             text = _normalized(_file_text(target))
             for value in (

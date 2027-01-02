@@ -232,3 +232,66 @@ def test_legacy_committed_requires_complete_verified_pair(tmp_path, monkeypatch,
         assert not affected.exists()
     else:
         assert affected.read_bytes() == b"foreign"
+
+
+@pytest.mark.parametrize("which", ["primary", "passport", "series", "other-target", "parent"])
+def test_report_consent_rejects_changed_set_before_render(tmp_path, which):
+    target = tmp_path / "report.png"
+    sidecar = txn.passport_sidecar_path(target)
+    calls = []
+
+    def series(path):
+        result = tuple(path.with_stem(f"{path.stem}_page_{i:03d}") for i in (1, 2))
+        for file in result:
+            file.write_bytes(b"original")
+        return result
+
+    initial = txn.execute_report_output_transaction(target, series, _passport())
+    consent = txn.capture_report_overwrite_consent(target)
+    assert set(consent.existing_paths) == {*initial.output_paths, sidecar}
+    if which == "primary":
+        target.write_bytes(b"external")
+    elif which == "passport":
+        saved = sidecar.stat()
+        sidecar.write_bytes(b"x" * saved.st_size)
+        os.utime(sidecar, ns=(saved.st_atime_ns, saved.st_mtime_ns))
+    elif which == "series":
+        saved = initial.output_paths[0].stat()
+        initial.output_paths[0].write_bytes(b"external")
+        os.utime(initial.output_paths[0], ns=(saved.st_atime_ns, saved.st_mtime_ns))
+    elif which == "other-target":
+        target = tmp_path / "other.png"
+    elif which == "parent":
+        original_target = tmp_path / "parent" / "report.pdf"
+        original_target.parent.mkdir()
+        consent = txn.capture_report_overwrite_consent(original_target, single_file_only=True)
+        original_target.parent.rename(tmp_path / "old-parent")
+        original_target.parent.mkdir()
+        target = original_target
+
+    observed = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    with pytest.raises(txn.ReportConsentChanged):
+        txn.execute_report_output_transaction(
+            target, lambda path: (calls.append(path), series(path))[1], _passport(),
+            overwrite=True, consent=consent, single_file_only=which == "parent",
+        )
+    assert not calls
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == observed
+
+
+def test_report_consent_same_verified_series_can_replace(tmp_path):
+    target = tmp_path / "report.png"
+
+    def series(path):
+        outputs = tuple(path.with_stem(f"{path.stem}_page_{i:03d}") for i in (1, 2))
+        for item in outputs:
+            item.write_bytes(b"page")
+        return outputs
+
+    initial = txn.execute_report_output_transaction(target, series, _passport())
+    consent = txn.capture_report_overwrite_consent(target)
+    assert set(consent.existing_paths) == {*initial.output_paths, initial.passport_path}
+    result = txn.execute_report_output_transaction(target, series, _passport(),
+                                                   overwrite=True, consent=consent)
+    assert result.output_paths == initial.output_paths
+    assert all(path.read_bytes() == b"page" for path in result.output_paths)

@@ -660,10 +660,11 @@ class InterpretationReportWorkspace(_ExpertInterpretationReportWorkspace):
             layout.geology_tracks,
         ):
             return
-        target = self._choose_target(".pdf", "PDF (*.pdf)")
-        if target is None:
-            return
         try:
+            selection = self._choose_signed_target(".pdf", "PDF (*.pdf)")
+            if selection is None:
+                return
+            target, consent = selection
             with self._report_export_progress(
                 self._text(
                     "Формируется PDF-отчёт с графиками…",
@@ -780,7 +781,7 @@ class InterpretationReportWorkspace(_ExpertInterpretationReportWorkspace):
                     include_preview_marks=True,
                     target_depth_per_page=layout.target_depth_per_page,
                     **chart_panel_render_options(composition.chart_panels),
-                    overwrite=target.exists(),
+                    overwrite=bool(consent.existing_paths), consent=consent,
                 )
                 exported = export_result.primary_path
         except (OSError, FileExistsError, HydrocarbonInterpretationPdfError) as exc:

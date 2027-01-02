@@ -34,7 +34,7 @@ from geoworkbench.services.interpretation_presentation_page_map import (
     MAX_PRESENTATION_PAGES, PresentationCardPagination, PresentationNarrativePagination,
     PresentationPageMap, build_presentation_page_map,
 )
-from geoworkbench.services.report_output_transaction import ReportOutputTransactionResult
+from geoworkbench.services.report_output_transaction import ReportOverwriteConsent, ReportOutputTransactionResult
 
 _PANEL = PlacementRect(520, 82, 934, 512)
 _CARD = PlacementRect(520, 82, 934, 442)
@@ -239,6 +239,7 @@ def export_static_presentation_pptx(
     legacy_alignment: ConfirmedPresentationLegacyAlignment | None = None,
     get_active_legacy_alignment: Callable[[], ConfirmedPresentationLegacyAlignment | None] | None = None,
     overwrite: bool = False,
+    consent: ReportOverwriteConsent | None = None,
 ) -> ReportOutputTransactionResult:
     """Plan the text, capture the exact selected chart and publish the linked slides."""
     if confirmation is not get_active_confirmation():
@@ -280,5 +281,5 @@ def export_static_presentation_pptx(
         card_paginations=pagination, narrative_paginations=narratives, overview_viewport=_CHART, card_viewport=_CHART,
         render_slides=render_captured,
         legacy_alignment=legacy_alignment, get_active_legacy_alignment=get_active_legacy_alignment,
-        overwrite=overwrite,
+        overwrite=overwrite, consent=consent,
     )

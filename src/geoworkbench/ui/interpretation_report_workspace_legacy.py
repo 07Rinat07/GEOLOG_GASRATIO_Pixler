@@ -80,6 +80,8 @@ from geoworkbench.services.hydrocarbon_interpretation import (
     hydrocarbon_interpretation_html,
 )
 from geoworkbench.services.localization import AppLanguage
+from geoworkbench.services.report_output_transaction import ReportOverwriteConsent
+from geoworkbench.ui.report_overwrite_dialog import confirm_report_overwrite, report_overwrite_error_text
 from geoworkbench.services.interpretation_method_comparison import (
     MethodComparisonInterval,
     compare_standard_opus_reports,
@@ -1995,14 +1997,14 @@ class InterpretationReportWorkspace(QWidget):
                 return alignment if current() else None
 
             pptx = presentation_target == "pptx"
-            selection = self._choose_target_with_overwrite(
+            selection = self._choose_signed_target(
                 ".pptx" if pptx else ".pdf",
                 "PowerPoint (*.pptx)" if pptx else "PDF (*.pdf)",
                 report_stem="interpretation_presentation" if pptx else "interpretation_interactive",
             )
             if selection is None:
                 return
-            target, overwrite = selection
+            target, consent = selection
             title = ("PowerPoint" if pptx else {
                 AppLanguage.RU: "Интерактивный PDF",
                 AppLanguage.KK: "Интерактивті PDF",
@@ -2016,7 +2018,7 @@ class InterpretationReportWorkspace(QWidget):
                     target, session, report, approved, get_active_confirmation=active_approval,
                     report_source=source, report_name=f"{title} — {report.well_name}",
                     legacy_alignment=alignment, get_active_legacy_alignment=active_alignment,
-                    overwrite=overwrite,
+                    overwrite=bool(consent.existing_paths), consent=consent,
                 )
         except (OSError, RuntimeError, ValueError) as exc:
             self._show_export_error(exc)
@@ -2126,10 +2128,9 @@ class InterpretationReportWorkspace(QWidget):
         selection = self._choose_target_with_overwrite(suffix, file_filter, report_stem=report_stem)
         return selection[0] if selection is not None else None
 
-    def _choose_target_with_overwrite(
+    def _choose_output_path(
         self, suffix: str, file_filter: str, *, report_stem: str | None = None,
-    ) -> tuple[Path, bool] | None:
-        """Keep the actual overwrite decision; a newly appearing file is not consent."""
+    ) -> Path | None:
         report = self._require_any_report()
         if report is None:
             return None
@@ -2157,6 +2158,27 @@ class InterpretationReportWorkspace(QWidget):
         target = Path(filename)
         if target.suffix.casefold() != suffix:
             target = target.with_suffix(suffix)
+        return target
+
+    def _choose_signed_target(
+        self, suffix: str, file_filter: str, *, report_stem: str | None = None,
+    ) -> tuple[Path, ReportOverwriteConsent] | None:
+        target = self._choose_output_path(suffix, file_filter, report_stem=report_stem)
+        if target is None:
+            return None
+        consent = confirm_report_overwrite(
+            self, target, language=self.language, title=self.tab_title(self.language),
+            single_file_only=True,
+        )
+        return (target, consent) if consent is not None else None
+
+    def _choose_target_with_overwrite(
+        self, suffix: str, file_filter: str, *, report_stem: str | None = None,
+    ) -> tuple[Path, bool] | None:
+        """Keep the actual overwrite decision; a newly appearing file is not consent."""
+        target = self._choose_output_path(suffix, file_filter, report_stem=report_stem)
+        if target is None:
+            return None
         overwrite = target.exists()
         if overwrite:
             answer = QMessageBox.question(
@@ -2254,14 +2276,15 @@ class InterpretationReportWorkspace(QWidget):
         self.print_button.setEnabled(enabled)
 
     def _show_export_error(self, error: Exception) -> None:
+        message = report_overwrite_error_text(error, self.language)
         self.status.setText(
             self._text(
-                f"Ошибка формирования отчёта: {error}",
-                f"Есепті құру қатесі: {error}",
-                f"Report generation failed: {error}",
+                f"Ошибка формирования отчёта: {message}",
+                f"Есепті құру қатесі: {message}",
+                f"Report generation failed: {message}",
             )
         )
-        QMessageBox.critical(self, self.tab_title(self.language), str(error))
+        QMessageBox.critical(self, self.tab_title(self.language), message)
 
     def _show_export_success(self, path: Path) -> None:
         self.status.setText(

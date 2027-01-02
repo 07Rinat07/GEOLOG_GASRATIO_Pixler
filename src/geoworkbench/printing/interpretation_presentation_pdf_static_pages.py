@@ -45,7 +45,7 @@ from geoworkbench.services.interpretation_presentation_page_map import (
     PresentationCardPagination, PresentationNarrativePagination, PresentationPageMap,
     build_presentation_page_map, validate_presentation_narrative_pages,
 )
-from geoworkbench.services.report_output_transaction import ReportOutputTransactionResult
+from geoworkbench.services.report_output_transaction import ReportOverwriteConsent, ReportOutputTransactionResult
 
 
 _PAGE_WIDTH, _PAGE_HEIGHT = 960, 540
@@ -232,6 +232,7 @@ def export_static_presentation_pdf(
     legacy_alignment: ConfirmedPresentationLegacyAlignment | None = None,
     get_active_legacy_alignment: Callable[[], ConfirmedPresentationLegacyAlignment | None] | None = None,
     overwrite: bool = False,
+    consent: ReportOverwriteConsent | None = None,
 ) -> ReportOutputTransactionResult:
     """Measure, render and publish the link-navigation presentation PDF."""
     if confirmation is not get_active_confirmation():
@@ -272,7 +273,7 @@ def export_static_presentation_pdf(
         card_paginations=plan.measured.card_paginations, narrative_paginations=plan.measured.narrative_paginations, overview_viewport=_CHART_VIEWPORT, card_viewport=_CHART_VIEWPORT,
         render_pages=render_captured,
         legacy_alignment=legacy_alignment, get_active_legacy_alignment=get_active_legacy_alignment,
-        overwrite=overwrite,
+        overwrite=overwrite, consent=consent,
     )
 
 

@@ -281,13 +281,14 @@ from geoworkbench.services.report_passport import (
     ReportPassportRequest,
     ReportRenderSettings,
     form_document_snapshot,
-    passport_sidecar_path,
     report_definition_snapshot,
     tablet_layout_form_snapshot,
 )
 from geoworkbench.services.report_output_transaction import (
+    ReportOverwriteConsent,
     execute_report_output_transaction,
 )
+from geoworkbench.ui.report_overwrite_dialog import confirm_report_overwrite, report_overwrite_error_text
 from geoworkbench.ui.workspace_controller import (
     WorkspaceController,
     WorkspaceSurface,
@@ -4712,10 +4713,13 @@ class MainWindow(QMainWindow):
         target = Path(filename)
         if target.suffix.casefold() != suffix:
             target = target.with_suffix(suffix)
-        overwrite = self._confirm_export_overwrite(target, include_report_passport=True)
-        if overwrite is None:
-            return
         try:
+            consent = confirm_report_overwrite(
+                self, target, language=self.language, title=self._t("selection_export.title"),
+                single_file_only=True,
+            )
+            if consent is None:
+                return
             passport = self._build_tabular_report_passport(
                 resolved_report, output_format=export_format
             )
@@ -4751,7 +4755,7 @@ class MainWindow(QMainWindow):
                 )
 
             transaction = execute_report_output_transaction(
-                target, produce, passport, overwrite=overwrite, single_file_only=True
+                target, produce, passport, overwrite=bool(consent.existing_paths), consent=consent, single_file_only=True
             )
             exported = transaction.primary_path
             passport_path = transaction.passport_path
@@ -4766,8 +4770,9 @@ class MainWindow(QMainWindow):
             ReportDefinitionError,
             ReportPassportError,
         ) as exc:
-            QMessageBox.critical(self, self._t("selection_export.title"), str(exc))
-            self._log(self._t("selection_export.failed", error=str(exc)))
+            error = report_overwrite_error_text(exc, self.language)
+            QMessageBox.critical(self, self._t("selection_export.title"), error)
+            self._log(self._t("selection_export.failed", error=error))
             return
         message = self._t("selection_export.success", name=exported.name)
         message += " · " + self._t("report_passport.saved", name=passport_path.name)
@@ -4813,23 +4818,13 @@ class MainWindow(QMainWindow):
         )
         return self.report_passport_builder.build(self.session, request)
 
-    def _confirm_export_overwrite(
-        self, target: Path, *, include_report_passport: bool = False
-    ) -> bool | None:
-        sidecar = passport_sidecar_path(target) if include_report_passport else None
-        existing = (
-            target
-            if target.exists()
-            else sidecar
-            if sidecar is not None and sidecar.exists()
-            else None
-        )
-        if existing is None:
+    def _confirm_export_overwrite(self, target: Path) -> bool | None:
+        if not target.exists():
             return False
         answer = QMessageBox.question(
             self,
             self._t("selection_export.title"),
-            self._t("export.overwrite_question", name=existing.name),
+            self._t("export.overwrite_question", name=target.name),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -5266,14 +5261,15 @@ class MainWindow(QMainWindow):
             passport = self._build_print_passport(report, normalized_job, source_name)
             header_template = self._resolve_print_header(normalized_job)
             target = normalized_job.normalized_target()
-            overwrite = False
+            consent: ReportOverwriteConsent | None = None
             if normalized_job.output_format is not PrintOutputFormat.PRINTER:
                 if target is None:
                     raise ValueError(self._t("print_center.choose_file_error"))
-                overwrite_choice = self._confirm_print_overwrite(target)
-                if overwrite_choice is None:
+                consent = self._confirm_print_overwrite(
+                    target, single_file_only=normalized_job.output_format is PrintOutputFormat.PDF,
+                )
+                if consent is None:
                     return
-                overwrite = overwrite_choice
 
             status_dialog = PrintJobStatusDialog(
                 self,
@@ -5326,7 +5322,8 @@ class MainWindow(QMainWindow):
                     normalized_job,
                     source_name=source_name,
                     language=self.language,
-                    overwrite=overwrite,
+                    overwrite=bool(consent and consent.existing_paths),
+                    consent=consent,
                     passport=passport,
                     header_template=header_template,
                     session=self.session,
@@ -5350,11 +5347,12 @@ class MainWindow(QMainWindow):
             RuntimeError,
             ValueError,
         ) as exc:
+            error = report_overwrite_error_text(exc, self.language)
             if status_dialog is None:
-                QMessageBox.critical(self, self._t("print_center.title"), str(exc))
+                QMessageBox.critical(self, self._t("print_center.title"), error)
             else:
-                status_dialog.mark_failed(str(exc))
-            self._log(self._t("print_center.failed", error=str(exc)))
+                status_dialog.mark_failed(error)
+            self._log(self._t("print_center.failed", error=error))
             return
         status_dialog.mark_ready(
             page_count=result.page_count, paths=result.paths, printer_name=printer_name,
@@ -5556,19 +5554,13 @@ class MainWindow(QMainWindow):
         )
         return self.report_passport_builder.build(self.session, request)
 
-    def _confirm_print_overwrite(self, target: Path) -> bool | None:
-        sidecar = passport_sidecar_path(target)
-        existing = target if target.exists() else sidecar if sidecar.exists() else None
-        if existing is None:
-            return False
-        answer = QMessageBox.question(
-            self,
-            self._t("print_center.title"),
-            self._t("export.overwrite_question", name=existing.name),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
+    def _confirm_print_overwrite(
+        self, target: Path, *, single_file_only: bool,
+    ) -> ReportOverwriteConsent | None:
+        return confirm_report_overwrite(
+            self, target, language=self.language, title=self._t("print_center.title"),
+            single_file_only=single_file_only,
         )
-        return True if answer == QMessageBox.StandardButton.Yes else None
 
     def _print_form_from_manager(self, form) -> None:
         if not self.apply_form_to_tablet(form, mark_dirty=False, notify=False):
@@ -5611,10 +5603,13 @@ class MainWindow(QMainWindow):
         target = Path(filename)
         if target.suffix.casefold() != suffix:
             target = target.with_suffix(suffix)
-        overwrite = self._confirm_export_overwrite(target, include_report_passport=True)
-        if overwrite is None:
-            return
         try:
+            consent = confirm_report_overwrite(
+                self, target, language=self.language, title=self._t("visual_export.title"),
+                single_file_only=True,
+            )
+            if consent is None:
+                return
             passport = self._build_visualization_passport(current, export_format, view_name)
 
             def produce(staged_target: Path) -> Path:
@@ -5632,7 +5627,7 @@ class MainWindow(QMainWindow):
                 raise ValueError(f"Неподдерживаемый формат визуализации: {export_format}")
 
             transaction = execute_report_output_transaction(
-                target, produce, passport, overwrite=overwrite, single_file_only=True
+                target, produce, passport, overwrite=bool(consent.existing_paths), consent=consent, single_file_only=True
             )
             exported = transaction.primary_path
             passport_path = transaction.passport_path
@@ -5644,8 +5639,9 @@ class MainWindow(QMainWindow):
             VisualizationExportError,
             ValueError,
         ) as exc:
-            QMessageBox.critical(self, self._t("visual_export.title"), str(exc))
-            self._log(self._t("visual_export.failed", error=str(exc)))
+            error = report_overwrite_error_text(exc, self.language)
+            QMessageBox.critical(self, self._t("visual_export.title"), error)
+            self._log(self._t("visual_export.failed", error=error))
             return
         message = self._t("visual_export.success", name=exported.name)
         message += " · " + self._t("report_passport.saved", name=passport_path.name)

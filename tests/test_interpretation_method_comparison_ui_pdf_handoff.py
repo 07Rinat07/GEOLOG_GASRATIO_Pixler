@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import fitz
 import pytest
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
 
 from geoworkbench.services.localization import AppLanguage
 from geoworkbench.services.report_passport import passport_sidecar_path
@@ -71,7 +71,7 @@ def _prepare_dialogs(monkeypatch: pytest.MonkeyPatch, workspace) -> None:
 
 
 def _choose_and_capture(monkeypatch: pytest.MonkeyPatch, workspace, target: Path) -> None:
-    monkeypatch.setattr(workspace, "_choose_target", lambda *args: target)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(target), ""))
     monkeypatch.setattr(workspace, "_show_export_success", lambda path: None)
     monkeypatch.setattr(
         workspace, "_show_export_error",

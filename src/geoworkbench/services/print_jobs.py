@@ -34,6 +34,7 @@ from geoworkbench.services.report_passport import (
     ReportRenderSettings,
 )
 from geoworkbench.services.report_output_transaction import (
+    ReportOverwriteConsent,
     execute_report_output_transaction,
 )
 
@@ -205,6 +206,7 @@ class PrintJobExecutor:
         source_name: str,
         language: AppLanguage,
         overwrite: bool = False,
+        consent: ReportOverwriteConsent | None = None,
         passport: ReportPassport | None = None,
         header_template: MasterlogTemplate | None = None,
         session: ProjectSession | None = None,
@@ -219,6 +221,8 @@ class PrintJobExecutor:
         context = PrintDocumentContext(
             source_name, job.output_language or language, header_template=header_template, session=session
         )
+        if passport is None and consent is not None:
+            raise ValueError("Report consent requires a signed report")
         if passport is None:
             if job.output_format is PrintOutputFormat.PDF:
                 result = export_document_pdf(
@@ -246,7 +250,7 @@ class PrintJobExecutor:
             return rendered.paths
 
         transaction = execute_report_output_transaction(
-            target, produce, passport, overwrite=overwrite,
+            target, produce, passport, overwrite=overwrite, consent=consent,
             single_file_only=job.output_format is PrintOutputFormat.PDF,
         )
         return PrintJobResult(

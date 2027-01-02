@@ -53,6 +53,7 @@ from geoworkbench.services.hydrocarbon_interpretation import (
     hydrocarbon_interpretation_html,
 )
 from geoworkbench.services.report_output_transaction import (
+    ReportOverwriteConsent,
     ReportOutputTransactionResult,
     execute_report_output_transaction,
 )
@@ -126,6 +127,7 @@ def export_hydrocarbon_interpretation_pdf_with_passport(
     gis_source_key: tuple[object, ...] | None = None,
     current_gis_report: Callable[[], HydrocarbonInterpretationReport] | None = None,
     overwrite: bool = False,
+    consent: ReportOverwriteConsent | None = None,
 ) -> ReportOutputTransactionResult:
     labels = hydrocarbon_report_print_labels(language)
     dataset = session.current_dataset
@@ -373,6 +375,7 @@ def export_hydrocarbon_interpretation_pdf_with_passport(
         passport,
         overwrite=overwrite,
         single_file_only=True,
+        consent=consent,
     )
 
 

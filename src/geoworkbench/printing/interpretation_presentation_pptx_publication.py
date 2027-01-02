@@ -21,6 +21,7 @@ from geoworkbench.printing.interpretation_presentation_pptx_verify import verify
 from geoworkbench.services.interpretation_presentation_chart_capture import PresentationChartCapture
 from geoworkbench.services.interpretation_presentation_chart_pages import PresentationChartPages
 from geoworkbench.services.report_output_transaction import (
+    ReportOverwriteConsent,
     ReportOutputTransactionResult, execute_report_output_transaction,
 )
 from geoworkbench.services.report_passport import (
@@ -130,6 +131,7 @@ def publish_linked_presentation_pptx(
     *,
     validate_current_review: Callable[[], None],
     overwrite: bool = False,
+    consent: ReportOverwriteConsent | None = None,
 ) -> ReportOutputTransactionResult:
     """Write, reopen and fingerprint the final native PPTX before replacement.
 
@@ -172,5 +174,5 @@ def publish_linked_presentation_pptx(
 
     return execute_report_output_transaction(
         target, produce, passport, overwrite=overwrite,
-        validate_before_publish=validate_publication, single_file_only=True,
+        validate_before_publish=validate_publication, single_file_only=True, consent=consent,
     )
