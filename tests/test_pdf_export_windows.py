@@ -265,3 +265,45 @@ def test_verified_pdf_publishes_only_complete_finalized_output(qapp, tmp_path, m
     finally:
         tablet.close()
         qapp.processEvents()
+
+
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_pdf_export_respects_file_created_during_real_render(qapp, tmp_path, monkeypatch, overwrite):
+    import shiboken6
+
+    target = tmp_path / "well.pdf"
+    widget = QLabel("Synthetic depth")
+    widget.resize(250, 150)
+    job = PrintJobSettings(output_format=PrintOutputFormat.PDF, target=target, dpi=72)
+    render = document_export._render_document_pdf_file
+
+    def competing_writer(*args, **kwargs):
+        result = render(*args, **kwargs)
+        with target.open("xb") as stream:
+            stream.write(b"independent PDF")
+        return result
+
+    monkeypatch.setattr(document_export, "_render_document_pdf_file", competing_writer)
+    try:
+        if overwrite:
+            result = document_export.export_document_pdf(
+                widget, target, job, context=PrintDocumentContext("Synthetic log"), overwrite=True,
+            )
+            assert result.paths == (target,)
+            document = QPdfDocument()
+            try:
+                assert document.load(str(target)) == QPdfDocument.Error.None_
+                assert document.pageCount() == 1
+            finally:
+                document.close()
+                shiboken6.delete(document)
+        else:
+            with pytest.raises(FileExistsError):
+                document_export.export_document_pdf(
+                    widget, target, job, context=PrintDocumentContext("Synthetic log"),
+                )
+            assert target.read_bytes() == b"independent PDF"
+        assert set(tmp_path.iterdir()) == {target}
+    finally:
+        widget.close()
+        shiboken6.delete(widget)

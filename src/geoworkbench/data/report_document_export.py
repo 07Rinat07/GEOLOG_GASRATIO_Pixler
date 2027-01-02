@@ -12,6 +12,7 @@ from xml.sax.saxutils import escape as xml_escape
 import numpy as np
 
 from geoworkbench.brand import APPLICATION_DISPLAY_NAME
+from geoworkbench.storage.atomic_file_publish import publish_staged_file
 from geoworkbench.data.number_format import format_decimal_number
 from geoworkbench.domain.models import CurveData, Dataset, DatasetIndex, IndexRole, IndexType
 from geoworkbench.services.coverage import ChannelAvailability, ChannelCoverage
@@ -300,7 +301,7 @@ def export_report_html(
     _validate_destination(destination, {".html", ".htm"}, overwrite)
     model = build_report_document_model(dataset, report, language=language, document_control=document_control)
     payload = _html_document(model).encode("utf-8")
-    return _write_atomic_bytes(destination, payload, "HTML")
+    return _write_atomic_bytes(destination, payload, "HTML", overwrite=overwrite)
 
 
 def export_report_docx(
@@ -318,12 +319,13 @@ def export_report_docx(
     temporary = _temporary_path(destination)
     try:
         _write_docx_package(temporary, model)
-        os.replace(temporary, destination)
+        publish_staged_file(temporary, destination, overwrite=overwrite)
     except Exception as exc:
-        temporary.unlink(missing_ok=True)
         if isinstance(exc, (FileExistsError, ReportDocumentExportError)):
             raise
         raise ReportDocumentExportError(f"Не удалось экспортировать DOCX: {destination}") from exc
+    finally:
+        temporary.unlink(missing_ok=True)
     return destination
 
 
@@ -839,16 +841,17 @@ def _temporary_path(destination: Path) -> Path:
     return Path(name)
 
 
-def _write_atomic_bytes(destination: Path, payload: bytes, label: str) -> Path:
+def _write_atomic_bytes(destination: Path, payload: bytes, label: str, *, overwrite: bool) -> Path:
     temporary = _temporary_path(destination)
     try:
         temporary.write_bytes(payload)
-        os.replace(temporary, destination)
+        publish_staged_file(temporary, destination, overwrite=overwrite)
     except Exception as exc:
-        temporary.unlink(missing_ok=True)
         if isinstance(exc, FileExistsError):
             raise
         raise ReportDocumentExportError(
             f"Не удалось экспортировать {label}: {destination}"
         ) from exc
+    finally:
+        temporary.unlink(missing_ok=True)
     return destination

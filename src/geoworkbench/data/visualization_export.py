@@ -16,6 +16,7 @@ from PySide6.QtSvg import QSvgGenerator
 from PySide6.QtWidgets import QWidget
 
 from geoworkbench.brand import APPLICATION_DISPLAY_NAME
+from geoworkbench.storage.atomic_file_publish import publish_staged_file
 from geoworkbench.printing.document_renderer import build_document_plan
 from geoworkbench.printing.page_renderer import PageRenderError, paint_widget_page
 from geoworkbench.printing.page_settings import PrintPageSettings
@@ -42,7 +43,7 @@ def export_widget_png(widget: QWidget, target: str | Path, *, overwrite: bool = 
     buffer = QBuffer(payload)
     if not buffer.open(QIODevice.OpenModeFlag.WriteOnly) or not pixmap.save(buffer, "PNG"):
         raise VisualizationExportError("Не удалось сформировать PNG")
-    return _atomic_write(destination, payload.data(), "PNG")
+    return _atomic_write(destination, payload.data(), "PNG", overwrite=overwrite)
 
 
 def export_widget_page_image(
@@ -122,7 +123,7 @@ def export_widget_page_image(
         raise VisualizationExportError(
             f"Не удалось сформировать {output_format.value.upper()}: {writer.errorString()}"
         )
-    return _atomic_write(destination, payload.data(), output_format.value.upper())
+    return _atomic_write(destination, payload.data(), output_format.value.upper(), overwrite=overwrite)
 
 
 def export_widget_svg(
@@ -193,17 +194,9 @@ def export_widget_svg(
         generator = None
         if not temporary.exists() or temporary.stat().st_size == 0:
             raise VisualizationExportError("Не удалось сформировать SVG")
-        os.replace(temporary, destination)
+        publish_staged_file(temporary, destination, overwrite=overwrite)
     except Exception as exc:
-        if painter is not None and painter.isActive():
-            painter.end()
-        painter = None
-        generator = None
-        try:
-            temporary.unlink(missing_ok=True)
-        except OSError:
-            pass
-        if isinstance(exc, VisualizationExportError):
+        if isinstance(exc, (FileExistsError, VisualizationExportError)):
             raise
         if isinstance(exc, PageRenderError):
             raise VisualizationExportError(str(exc)) from exc
@@ -211,6 +204,9 @@ def export_widget_svg(
     finally:
         if painter is not None and painter.isActive():
             painter.end()
+        painter = None
+        generator = None
+        temporary.unlink(missing_ok=True)
     return destination
 
 
@@ -236,6 +232,7 @@ def export_widget_pdf(
     )
     temporary = _temporary_path(destination)
     painter: QPainter | None = None
+    writer: QPdfWriter | None = None
     try:
         writer = QPdfWriter(str(temporary))
         writer.setPageSize(
@@ -271,12 +268,13 @@ def export_widget_pdf(
             )
         if not painter.end():
             raise VisualizationExportError("Не удалось завершить PDF renderer")
+        painter = None
+        writer = None
         if not temporary.exists() or temporary.stat().st_size == 0:
             raise VisualizationExportError("Не удалось сформировать PDF")
-        os.replace(temporary, destination)
+        publish_staged_file(temporary, destination, overwrite=overwrite)
     except Exception as exc:
-        temporary.unlink(missing_ok=True)
-        if isinstance(exc, VisualizationExportError):
+        if isinstance(exc, (FileExistsError, VisualizationExportError)):
             raise
         if isinstance(exc, PageRenderError):
             raise VisualizationExportError(str(exc)) from exc
@@ -286,6 +284,9 @@ def export_widget_pdf(
     finally:
         if painter is not None and painter.isActive():
             painter.end()
+        painter = None
+        writer = None
+        temporary.unlink(missing_ok=True)
     return destination
 
 
@@ -360,16 +361,20 @@ def _atomic_write(
     destination: Path,
     payload: bytes | bytearray | memoryview[int],
     format_name: str,
+    *, overwrite: bool,
 ) -> Path:
     temporary = _temporary_path(destination)
     try:
         temporary.write_bytes(payload)
-        os.replace(temporary, destination)
+        publish_staged_file(temporary, destination, overwrite=overwrite)
+    except FileExistsError:
+        raise
     except Exception as exc:
-        temporary.unlink(missing_ok=True)
         raise VisualizationExportError(
             f"Не удалось экспортировать {format_name}: {destination}"
         ) from exc
+    finally:
+        temporary.unlink(missing_ok=True)
     return destination
 
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import (
@@ -1112,6 +1113,7 @@ class LasTableEditor(QWidget):
             self._t("table.export.title"),
             default_stem,
             "Excel (*.xlsx);;Text TSV (*.txt);;CSV (*.csv)",
+            options=QFileDialog.Option.DontConfirmOverwrite,
         )
         if not filename:
             return
@@ -1122,6 +1124,18 @@ class LasTableEditor(QWidget):
             target += ".txt"
         elif selected_filter.startswith("CSV") and not target.casefold().endswith(".csv"):
             target += ".csv"
+        destination = Path(target)
+        overwrite = False
+        if destination.exists() or destination.is_symlink():
+            answer = QMessageBox.question(
+                self, self._t("table.export.title"),
+                self._t("export.overwrite_question", name=destination.name),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            overwrite = True
         try:
             if target.casefold().endswith(".xlsx"):
                 exported = export_selection_excel(
@@ -1130,7 +1144,7 @@ class LasTableEditor(QWidget):
                     curve_ids,
                     top,
                     bottom,
-                    overwrite=True,
+                    overwrite=overwrite,
                     language=self.localizer.language,
                 )
             else:
@@ -1142,9 +1156,15 @@ class LasTableEditor(QWidget):
                     top,
                     bottom,
                     delimiter=delimiter,
-                    overwrite=True,
+                    overwrite=overwrite,
                 )
-        except (FileExistsError, OSError, SelectionExportError, ValueError) as exc:
+        except FileExistsError:
+            QMessageBox.critical(
+                self, self._t("table.export.title"),
+                self._t("export.destination_exists", name=destination.name),
+            )
+            return
+        except (OSError, SelectionExportError, ValueError) as exc:
             QMessageBox.critical(self, self._t("table.export.title"), str(exc))
             return
         QMessageBox.information(

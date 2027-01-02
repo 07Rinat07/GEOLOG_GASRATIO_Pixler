@@ -31,6 +31,7 @@ from geoworkbench.data.lossless_las import (
     replace_section_roles,
     section_role,
 )
+from geoworkbench.storage.atomic_file_publish import publish_staged_file
 from geoworkbench.domain.models import (
     CurveData,
     CurveMetadata,
@@ -712,8 +713,8 @@ def export_las(
             # the initial fsync. Flush the completed file before publishing it.
             with Path(temporary_name).open("r+b") as stream:
                 os.fsync(stream.fileno())
-        os.replace(temporary_name, destination)
-    except LasExportError:
+        publish_staged_file(temporary_name, destination, overwrite=overwrite)
+    except (FileExistsError, LasExportError):
         raise
     except Exception as exc:
         raise LasExportError(f"Не удалось экспортировать LAS: {destination}") from exc

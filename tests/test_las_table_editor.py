@@ -1,5 +1,6 @@
 import numpy as np
-from PySide6.QtCore import QItemSelectionModel, Qt
+import pytest
+from PySide6.QtCore import QCoreApplication, QEvent, QItemSelectionModel, Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QDialog, QPushButton
 
@@ -533,3 +534,70 @@ def test_linked_graph_shows_numbers_and_selects_problem_cell(qapp):
     editor.set_dataset(None)
     assert not panel.plot.listDataItems()
     editor.close()
+
+
+@pytest.mark.parametrize('language', list(AppLanguage))
+@pytest.mark.parametrize('allow', [False, True])
+@pytest.mark.parametrize(('extension', 'file_filter'), [
+    ('xlsx', 'Excel (*.xlsx)'), ('txt', 'Text TSV (*.txt)'), ('csv', 'CSV (*.csv)'),
+])
+def test_table_export_asks_before_replacing_final_suffixed_path(
+    qapp, tmp_path, monkeypatch, language, extension, file_filter, allow,
+):
+    from PySide6.QtWidgets import QFileDialog, QMessageBox
+
+    editor, dataset = make_editor()
+    editor.set_language(language)
+    editor.set_dataset(dataset)
+    target = tmp_path / f'final.{extension}'
+    target.write_bytes(b'original')
+    monkeypatch.setattr(QFileDialog, 'getSaveFileName', lambda *a, **k: (str(tmp_path / 'final'), file_filter))
+    questions = []
+    answer = QMessageBox.StandardButton.Yes if allow else QMessageBox.StandardButton.No
+    monkeypatch.setattr(QMessageBox, 'question', lambda *a, **k: questions.append(a[2]) or answer)
+    monkeypatch.setattr(QMessageBox, 'information', lambda *a, **k: None)
+    monkeypatch.setattr(QMessageBox, 'critical', lambda *a, **k: pytest.fail(a[2]))
+    try:
+        editor.export_all_cells()
+        assert (target.read_bytes() != b'original') == allow
+        assert questions == [editor.localizer.text('export.overwrite_question', name=target.name)]
+        assert set(tmp_path.iterdir()) == {target}
+    finally:
+        editor.close()
+        editor.deleteLater()
+        QCoreApplication.sendPostedEvents(editor, QEvent.Type.DeferredDelete)
+
+
+@pytest.mark.parametrize('language', list(AppLanguage))
+def test_table_export_never_replaces_late_file_without_confirmation(qapp, tmp_path, monkeypatch, language):
+    import tempfile
+    from PySide6.QtWidgets import QFileDialog, QMessageBox
+
+    editor, dataset = make_editor()
+    editor.set_language(language)
+    editor.set_dataset(dataset)
+    target = tmp_path / 'new.csv'
+    original_mkstemp = tempfile.mkstemp
+
+    def competing_file(*args, **kwargs):
+        descriptor, name = original_mkstemp(*args, **kwargs)
+        if kwargs.get('prefix') == f'.{target.name}.':
+            with target.open('xb') as stream:
+                stream.write(b'original')
+        return descriptor, name
+
+    monkeypatch.setattr(tempfile, 'mkstemp', competing_file)
+    monkeypatch.setattr(QFileDialog, 'getSaveFileName', lambda *a, **k: (str(target), 'CSV (*.csv)'))
+    monkeypatch.setattr(QMessageBox, 'question', lambda *a, **k: pytest.fail('no file initially existed'))
+    monkeypatch.setattr(QMessageBox, 'information', lambda *a, **k: None)
+    errors = []
+    monkeypatch.setattr(QMessageBox, 'critical', lambda *a, **k: errors.append(a[2]))
+    try:
+        editor.export_all_cells()
+        assert target.read_bytes() == b'original'
+        assert errors == [editor.localizer.text('export.destination_exists', name=target.name)]
+        assert set(tmp_path.iterdir()) == {target}
+    finally:
+        editor.close()
+        editor.deleteLater()
+        QCoreApplication.sendPostedEvents(editor, QEvent.Type.DeferredDelete)
