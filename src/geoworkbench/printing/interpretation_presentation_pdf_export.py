@@ -24,7 +24,7 @@ from geoworkbench.services.interpretation_presentation_legacy_alignment import (
     ConfirmedPresentationLegacyAlignment,
 )
 from geoworkbench.services.interpretation_presentation_page_map import PresentationCardPagination, PresentationNarrativePagination
-from geoworkbench.services.report_output_transaction import ReportOutputTransactionResult
+from geoworkbench.services.report_output_transaction import ReportOverwriteConsent, ReportOutputTransactionResult
 from geoworkbench.services.report_passport import (
     ReportKind, ReportPassportBuilder, ReportPassportRequest, ReportRenderSettings,
 )
@@ -55,6 +55,7 @@ def export_presentation_pdf(
     legacy_alignment: ConfirmedPresentationLegacyAlignment | None = None,
     get_active_legacy_alignment: Callable[[], ConfirmedPresentationLegacyAlignment | None] | None = None,
     overwrite: bool = False,
+    consent: ReportOverwriteConsent | None = None,
 ) -> ReportOutputTransactionResult:
     """Capture the approved chart, render pages and publish the signed result.
 
@@ -94,5 +95,5 @@ def export_presentation_pdf(
     return publish_presentation_pdf(
         output, rendered.pdf, layout, passport,
         overview_rows=rendered.overview_rows, card_return_areas=rendered.card_return_areas,
-        validate_current_review=verify_live_review, overwrite=overwrite,
+        validate_current_review=verify_live_review, overwrite=overwrite, consent=consent,
     )

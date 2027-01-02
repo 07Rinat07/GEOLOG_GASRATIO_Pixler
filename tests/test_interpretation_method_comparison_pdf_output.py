@@ -21,6 +21,7 @@ from geoworkbench.services.interpretation_method_comparison import (
     MethodComparisonStatus,
 )
 from geoworkbench.services.localization import AppLanguage
+from geoworkbench.services.report_output_transaction import capture_report_overwrite_consent
 
 
 def _report() -> HydrocarbonInterpretationReport:
@@ -129,10 +130,12 @@ def test_empty_comparison_preserves_legacy_pdf_html_signature(
 
 
 @pytest.mark.parametrize("with_comparison", (False, True))
+@pytest.mark.parametrize("with_consent", (False, True))
 def test_passport_export_forwards_snapshot_only_when_selected(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     with_comparison: bool,
+    with_consent: bool,
 ) -> None:
     report = _report()
     dataset = Dataset(
@@ -157,9 +160,15 @@ def test_passport_export_forwards_snapshot_only_when_selected(
         output.write_bytes(b"%PDF-1.4\n")
         return output
 
+    target = tmp_path / "passport.pdf"
+    omitted = object()
+    choice = capture_report_overwrite_consent(target, single_file_only=True) if with_consent else None
+
     def execute_transaction(
         destination: Path, produce: object, _passport: object, *, overwrite: bool, single_file_only: bool,
+        consent: object = omitted,
     ) -> Path:
+        assert consent is (choice if with_consent else omitted)
         assert not overwrite
         assert single_file_only
         return produce(destination)
@@ -169,11 +178,16 @@ def test_passport_export_forwards_snapshot_only_when_selected(
     monkeypatch.setattr(
         pdf_export, "execute_report_output_transaction", execute_transaction,
     )
-    target = tmp_path / "passport.pdf"
-    pdf_export.export_hydrocarbon_interpretation_pdf_with_passport(
-        session, report, target, language=AppLanguage.EN,
-        method_comparisons=comparison,
-    )
+    if with_consent:
+        pdf_export.export_hydrocarbon_interpretation_pdf_with_passport(
+            session, report, target, language=AppLanguage.EN,
+            method_comparisons=comparison, consent=choice,
+        )
+    else:
+        pdf_export.export_hydrocarbon_interpretation_pdf_with_passport(
+            session, report, target, language=AppLanguage.EN,
+            method_comparisons=comparison,
+        )
 
     assert len(observed) == 1
     assert observed[0].get("method_comparisons", ()) == comparison

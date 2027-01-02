@@ -18,6 +18,7 @@ from geoworkbench.services.interpretation_presentation_legacy_alignment import (
     presentation_legacy_alignment_rows,
 )
 from geoworkbench.services.report_output_transaction import (
+    ReportOverwriteConsent,
     ReportOutputTransactionResult,
     execute_report_output_transaction,
 )
@@ -163,6 +164,7 @@ def publish_presentation_pdf(
     card_return_areas: Mapping[int, PlacementRect],
     validate_current_review: Callable[[], None],
     overwrite: bool = False,
+    consent: ReportOverwriteConsent | None = None,
 ) -> ReportOutputTransactionResult:
     """Publish only if the caller's live review check still passes.
 
@@ -202,5 +204,5 @@ def publish_presentation_pdf(
 
     return execute_report_output_transaction(
         target, produce, passport, overwrite=overwrite,
-        validate_before_publish=validate_publication, single_file_only=True,
+        validate_before_publish=validate_publication, single_file_only=True, consent=consent,
     )

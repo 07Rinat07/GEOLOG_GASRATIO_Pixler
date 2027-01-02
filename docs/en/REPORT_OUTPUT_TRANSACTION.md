@@ -1,6 +1,6 @@
 # Recoverable report-file transaction
 
-Status: implemented in version 0.7.39. Journal runtime schema: v1. Report Passport: schema v4.
+Status: implemented in version 0.7.39. Journal runtime schema: v3 (v1, v2 remains readable). Report Passport: schema v4.
 Project format remains v16.
 
 ## Purpose
@@ -26,7 +26,7 @@ Covered paths:
 5. Add `artifacts` to Report Passport schema v4 and re-sign it.
 6. Write the sidecar in staging.
 7. Journal all destinations and backups.
-8. Move old files to backup and install staged files with `os.replace`.
+8. For authorized replacement, move old files to backup and install staged files with `os.replace`. Without replacement permission, use atomic exclusive `os.link` publication and retain the staged file until commit.
 9. Re-verify the installed files against passport fingerprints.
 10. Mark `committed`, then remove backups, staging, and journal.
 
@@ -41,6 +41,12 @@ The next export to the same target recovers automatically. Manual directory reco
 ```powershell
 .\.venv\Scripts\python.exe tools\recover_report_transactions.py "C:\Reports"
 ```
+
+### Concurrent-publication protection
+
+A local OS lock serializes export and recovery for the same path and account on one computer. Journal v3 records the device, file ID, size and SHA-256 before rendering and for staged outputs. Even with `overwrite=True`, newly occupied names are protected by exclusive hard links. A filesystem without hard links fails closed. If rollback finds a different file blocking restoration, preserve it and the backup. Move the independent file to a safe location before retrying recovery. The journal is checked again before removal. For v1 and v2 journals, recovery checks the complete committed set against the passport before removing backups. Missing or inconsistent files stop cleanup and retain the journal and backups. These formats cannot prove the original file identity for replacements. The lock does not cover other computers or malicious changes between the last check and removal.
+
+For signed report UI exports, the confirmed set is captured before asking the user: the final output, its passport, and existing verified numbered pages where applicable. The dialog lists all existing names. File identity, size, SHA-256 and parent identity are immutable until the locked transaction verifies them; a late or modified file requires a new choice. The same contract covers selection and visualization exports, Print Center files, Masterlog PDF and signed interpretation PDF/PPTX. Physical printing is unchanged. Programmatic overwrite without a UI snapshot retains its pre-render contract.
 
 ## Output fingerprint
 
@@ -62,3 +68,5 @@ is detected.
 DOCX and HTML are produced only in staging and installed together with Passport v4. The
 transaction verifies a non-empty completed file, calculates MIME, size, and SHA-256, and restores
 the previous document and sidecar after a failure.
+
+The initial journal is published exclusively without replacement; temporary journal files live in the owned staging directory. Identity and SHA-256 are checked before updates or live recovery. If the journal is independently replaced, staging is retained. Recovery validates the exact report target, its workspace, allowed page names, backup paths, states and unique fields. An unrelated or malformed journal cannot authorize deletion of unrelated files. Structural validation is not cryptographic authentication of an arbitrary journal.

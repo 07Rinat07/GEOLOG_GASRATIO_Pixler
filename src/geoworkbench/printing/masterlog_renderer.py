@@ -88,6 +88,7 @@ from geoworkbench.services.gas_curve_presentation import (
 )
 from geoworkbench.services.report_passport import ReportPassport
 from geoworkbench.services.report_output_transaction import (
+    ReportOverwriteConsent,
     execute_report_output_transaction,
 )
 from geoworkbench.services.interval_overlap_index import IntervalOverlapIndex
@@ -619,6 +620,7 @@ def export_masterlog_pdf(
     overwrite: bool = False,
     settings: MasterlogOutputSettings | None = None,
     passport: ReportPassport | None = None,
+    consent: ReportOverwriteConsent | None = None,
 ) -> Path:
     destination = Path(target)
     if destination.suffix.casefold() != ".pdf":
@@ -638,6 +640,7 @@ def export_masterlog_pdf(
                 passport,
                 overwrite=overwrite,
                 single_file_only=True,
+                consent=consent,
             )
         except (FileExistsError, MasterlogRenderError):
             raise
@@ -646,6 +649,8 @@ def export_masterlog_pdf(
                 f"Не удалось зафиксировать masterlog PDF и Report Passport: {destination}"
             ) from exc
         return transaction.primary_path
+    if consent is not None:
+        raise ValueError("Report consent requires a signed Masterlog PDF")
     if destination.exists() and not overwrite:
         raise FileExistsError(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)

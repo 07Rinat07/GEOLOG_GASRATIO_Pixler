@@ -18,7 +18,20 @@ def test_print_center_builds_and_writes_report_passport() -> None:
     assert "ReportPassportBuilder().build(self.session, request)" not in window
     assert "report_render_settings(job)" in window
     assert "passport=passport" in window
-    assert "passport_sidecar_path(target)" in window
+    dialog = _source("src/geoworkbench/ui/report_overwrite_dialog.py")
+    transaction = _source("src/geoworkbench/services/report_output_transaction.py")
+    print_job = window[window.index("    def _execute_print_job("):window.index("    def _release_print_status_dialog(")]
+    confirm = window[window.index("    def _confirm_print_overwrite("):window.index("    def _print_form_from_manager(")]
+    assert print_job.index("self._confirm_print_overwrite(") < print_job.index("self._print_jobs.execute_file(")
+    assert "consent=consent" in print_job and "consent=consent" in jobs
+    assert "confirm_report_overwrite(" in confirm
+    assert dialog.index("capture_report_overwrite_consent(target,") < dialog.index("QMessageBox.question(")
+    capture = transaction[transaction.index("def capture_report_overwrite_consent("):transaction.index("def _check_consent(")]
+    assert "sidecar = passport_sidecar_path(target)" in capture
+    assert "_file_stamp(path)" in capture and "(target, sidecar, *pages)" in capture
+    entry = transaction[transaction.index("def execute_report_output_transaction("):]
+    assert entry.index("with _destination_lock(") < entry.index("return _execute_report_output_transaction(")
+    assert entry.index("_check_consent(target, consent,") < entry.index("producer(staged_target)")
     assert "execute_report_output_transaction" in jobs
     assert "transaction.passport.passport_sha256" in jobs
     assert "_build_visualization_passport" in window

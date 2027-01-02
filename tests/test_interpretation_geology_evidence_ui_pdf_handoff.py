@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QComboBox, QDialog, QMessageBox, QPushButton
 
 from geoworkbench.domain.models import LithologyInterval
 from geoworkbench.services.interpretation_gis_interval_evidence_html import gis_interval_evidence_table
-from geoworkbench.services.localization import AppLanguage
+from geoworkbench.services.localization import AppLanguage, Localizer
 from geoworkbench.services.report_passport import passport_sidecar_path
 from geoworkbench.ui import interpretation_report_workspace_final as final
 from geoworkbench.ui.gis_geology_evidence_dialog import GisGeologyEvidenceDialog
@@ -476,7 +476,16 @@ def test_changed_pdf_gis_approval_preserves_existing_pdf_and_passport(
         monkeypatch.setattr(workspace, "_select_report_identity", mutate)
         errors = []
         monkeypatch.setattr(workspace, "_show_export_error", errors.append)
+        confirmations = []
+        def confirm(_parent, _title, text, *_):
+            assert text == Localizer.create(AppLanguage.EN).text(
+                "export.overwrite_files_question", names=f"{target.name}\n{sidecar.name}",
+            )
+            confirmations.append(text)
+            return QMessageBox.StandardButton.Yes
+        monkeypatch.setattr(QMessageBox, "question", confirm)
         workspace._export_pdf()
+        assert len(confirmations) == 1
         assert len(errors) == 1
         assert target.read_bytes() == b"%PDF-existing approved report"
         assert sidecar.read_bytes() == b'{"existing": "approved passport"}'
