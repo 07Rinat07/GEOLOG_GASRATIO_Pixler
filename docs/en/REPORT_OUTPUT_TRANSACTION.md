@@ -1,6 +1,6 @@
 # Recoverable report-file transaction
 
-Status: implemented in version 0.7.39. Journal runtime schema: v1. Report Passport: schema v4.
+Status: implemented in version 0.7.39. Journal runtime schema: v2 (v1 remains readable). Report Passport: schema v4.
 Project format remains v16.
 
 ## Purpose
@@ -26,7 +26,7 @@ Covered paths:
 5. Add `artifacts` to Report Passport schema v4 and re-sign it.
 6. Write the sidecar in staging.
 7. Journal all destinations and backups.
-8. Move old files to backup and install staged files with `os.replace`.
+8. For authorized replacement, move old files to backup and install staged files with `os.replace`. Without replacement permission, use atomic exclusive `os.link` publication and retain the staged file until commit.
 9. Re-verify the installed files against passport fingerprints.
 10. Mark `committed`, then remove backups, staging, and journal.
 
@@ -41,6 +41,10 @@ The next export to the same target recovers automatically. Manual directory reco
 ```powershell
 .\.venv\Scripts\python.exe tools\recover_report_transactions.py "C:\Reports"
 ```
+
+### Concurrent-publication protection
+
+A destination-specific OS lock guards export and recovery across processes of the same account on one computer. This is not a distributed lock across hosts. Stable empty lock files live in the local temporary directory, not beside reports. With `overwrite=False`, a late output or passport is never adopted as permission to replace it: atomic `os.link` rejects an existing name. If hard links are unsupported, export fails closed. Journal v2 records the staged SHA-256; rollback removes only a file of the same inode with unchanged contents. Independent or modified files stay intact. The legacy v1 journal is still readable but lacks this new ownership evidence. This is not a guarantee against arbitrary hostile modifications to the directory at every instant.
 
 ## Output fingerprint
 

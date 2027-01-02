@@ -53,5 +53,9 @@ def test_transaction_journals_before_replacing_outputs() -> None:
     committed = source.index('"committed"')
     assert prepared < backed_up < committed
     assert "operation.backup" in source
-    assert "recover_report_output_transaction(target)" in source
+    # Recovery still precedes rendering and now occurs under the same
+    # destination lock, rather than recursively acquiring a second lock.
+    assert source.index("with _destination_lock(Path(output)):") < source.index("_recover_from_journal(report_transaction_journal_path(target))") < source.index('"rendering"')
+    assert "def recover_report_output_transaction(" in source
+    assert "with _destination_lock(Path(output)):\n        journal = report_transaction_journal_path(output)" in source
     assert "_verify_installed_outputs" in source

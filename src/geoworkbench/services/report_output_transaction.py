@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+from hashlib import file_digest, sha256
 import json
 import os
 import shutil
+import stat
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterable, Sequence
+from typing import Callable, Iterable, Iterator, Sequence
 
 from geoworkbench.services.report_passport import (
     ReportPassport,
@@ -18,7 +22,7 @@ from geoworkbench.services.report_passport import (
     write_report_passport,
 )
 
-REPORT_OUTPUT_TRANSACTION_SCHEMA_VERSION = 1
+REPORT_OUTPUT_TRANSACTION_SCHEMA_VERSION = 2
 REPORT_OUTPUT_TRANSACTION_SUFFIX = ".report-transaction.json"
 
 
@@ -47,6 +51,7 @@ class _Operation:
     staged: Path | None
     backup: Path
     existed: bool
+    exclusive_sha256: str | None = None
 
     def payload(self) -> dict[str, object]:
         return {
@@ -54,6 +59,7 @@ class _Operation:
             "staged": str(self.staged) if self.staged is not None else None,
             "backup": str(self.backup),
             "existed": self.existed,
+            "exclusive_sha256": self.exclusive_sha256,
         }
 
 
@@ -62,7 +68,67 @@ def report_transaction_journal_path(output: str | Path) -> Path:
     return target.with_name(f".{target.name}{REPORT_OUTPUT_TRANSACTION_SUFFIX}")
 
 
+@contextmanager
+def _destination_lock(output: Path) -> Iterator[None]:
+    """Exclude another local process for this destination, including recovery.
+
+    Stable zero-byte lock names live in the account's local temporary directory,
+    not beside the report. Do not unlink a lock file while another process may
+    have opened it. The OS releases the lock when a process exits. Independent
+    hosts/filesystems without a shared local lock are not serialized by this.
+    """
+    account = str(os.getuid()) if hasattr(os, "getuid") else "user"
+    lock_root = Path(tempfile.gettempdir()) / f"stratovey-report-locks-v1-{account}"
+    lock_root.mkdir(mode=0o700, exist_ok=True)
+    if lock_root.is_symlink() or not lock_root.is_dir():
+        raise ReportOutputTransactionError("Unsafe report lock directory")
+    if sys.platform != "win32" and lock_root.stat().st_uid != os.getuid():
+        raise ReportOutputTransactionError("Report lock directory belongs to another account")
+    key = os.path.normcase(os.fspath(output.parent.resolve() / output.name))
+    path = lock_root / (sha256(os.fsencode(key)).hexdigest() + ".lock")
+    if path.is_symlink():
+        raise ReportOutputTransactionError("Unsafe report lock file")
+    try:
+        descriptor = os.open(path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    except OSError as exc:
+        raise ReportOutputTransactionError("Report destination lock cannot be opened") from exc
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode) or path.is_symlink():
+            raise ReportOutputTransactionError("Unsafe report lock file")
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise ReportOutputTransactionError("Report destination is already in use or cannot be locked") from exc
+        yield
+    finally:
+        os.close(descriptor)
+
+
 def execute_report_output_transaction(
+    output: str | Path,
+    producer: Callable[[Path], Path | Sequence[Path]],
+    passport: ReportPassport,
+    *,
+    overwrite: bool = False,
+    validate_before_publish: Callable[[], None] | None = None,
+    single_file_only: bool = False,
+) -> ReportOutputTransactionResult:
+    """Render and publish a recoverable report under a destination-specific lock."""
+    with _destination_lock(Path(output)):
+        return _execute_report_output_transaction(
+            output, producer, passport, overwrite=overwrite,
+            validate_before_publish=validate_before_publish, single_file_only=single_file_only,
+        )
+
+
+def _execute_report_output_transaction(
     output: str | Path,
     producer: Callable[[Path], Path | Sequence[Path]],
     passport: ReportPassport,
@@ -86,7 +152,7 @@ def execute_report_output_transaction(
 
     target = Path(output)
     target.parent.mkdir(parents=True, exist_ok=True)
-    recover_report_output_transaction(target)
+    _recover_from_journal(report_transaction_journal_path(target))
     sidecar = passport_sidecar_path(target)
     for existing in (target, sidecar):
         if existing.is_symlink() or (existing.exists() and not existing.is_file()):
@@ -153,7 +219,7 @@ def execute_report_output_transaction(
         destinations: list[tuple[Path, Path | None]] = list(zip(final_outputs, staged_outputs, strict=True))
         destinations.append((sidecar, staged_sidecar))
         destinations.extend((path, None) for path in obsolete)
-        operations = _build_operations(workspace, destinations)
+        operations = _build_operations(workspace, destinations, overwrite=overwrite)
         if validate_before_publish is not None:
             validate_before_publish()
         _write_journal(journal, target, workspace, "prepared", operations)
@@ -192,11 +258,12 @@ def recover_report_output_transaction(output: str | Path) -> bool:
     Returns ``True`` when a journal was found and recovered or cleaned up.
     """
 
-    journal = report_transaction_journal_path(output)
-    if not journal.exists():
-        return False
-    _recover_from_journal(journal)
-    return True
+    with _destination_lock(Path(output)):
+        journal = report_transaction_journal_path(output)
+        if not journal.exists():
+            return False
+        _recover_from_journal(journal)
+        return True
 
 
 def recover_report_output_transactions(directory: str | Path) -> tuple[Path, ...]:
@@ -206,8 +273,9 @@ def recover_report_output_transactions(directory: str | Path) -> tuple[Path, ...
         return ()
     pattern = f".*{REPORT_OUTPUT_TRANSACTION_SUFFIX}"
     for journal in sorted(root.glob(pattern)):
-        _recover_from_journal(journal)
-        recovered.append(journal)
+        output = root / journal.name[1:-len(REPORT_OUTPUT_TRANSACTION_SUFFIX)]
+        if recover_report_output_transaction(output):
+            recovered.append(journal)
     return tuple(recovered)
 
 
@@ -240,12 +308,18 @@ def _normalize_staged_outputs(
 def _build_operations(
     workspace: Path,
     destinations: Sequence[tuple[Path, Path | None]],
+    *, overwrite: bool,
 ) -> tuple[_Operation, ...]:
     backup_root = workspace / "backups"
     operations: list[_Operation] = []
     seen: set[Path] = set()
     for index, (destination, staged) in enumerate(destinations, start=1):
-        destination = destination.resolve()
+        destination = destination.parent.resolve() / destination.name
+        if destination.is_symlink() or (destination.exists() and not destination.is_file()):
+            raise FileExistsError(destination)
+        existed = destination.exists()
+        if not overwrite and existed:
+            raise FileExistsError(destination)
         if destination in seen:
             continue
         seen.add(destination)
@@ -255,7 +329,8 @@ def _build_operations(
                 destination=destination,
                 staged=staged.resolve() if staged is not None else None,
                 backup=backup.resolve(),
-                existed=destination.exists(),
+                existed=existed,
+                exclusive_sha256=_sha256_file(staged) if not overwrite and staged is not None else None,
             )
         )
     return tuple(operations)
@@ -340,7 +415,7 @@ def _read_journal(journal: Path) -> tuple[str, Path, tuple[_Operation, ...]]:
         raise ReportOutputRecoveryError(
             f"Не удалось прочитать журнал report-транзакции: {journal}"
         ) from exc
-    if not isinstance(payload, dict) or payload.get("schema_version") != REPORT_OUTPUT_TRANSACTION_SCHEMA_VERSION:
+    if not isinstance(payload, dict) or payload.get("schema_version") not in (1, REPORT_OUTPUT_TRANSACTION_SCHEMA_VERSION):
         raise ReportOutputRecoveryError("Неподдерживаемый журнал report-транзакции")
     stage = payload.get("stage")
     workspace_value = payload.get("workspace")
@@ -360,12 +435,22 @@ def _read_journal(journal: Path) -> tuple[str, Path, tuple[_Operation, ...]]:
             raise ReportOutputRecoveryError("Журнал содержит неполную файловую операцию")
         if staged is not None and not isinstance(staged, str):
             raise ReportOutputRecoveryError("Журнал содержит неверный staged path")
+        if payload["schema_version"] == 2 and "exclusive_sha256" not in item:
+            raise ReportOutputRecoveryError("Invalid exclusive publication journal")
+        digest = item.get("exclusive_sha256") if payload["schema_version"] == 2 else None
+        if digest is not None and (
+            not isinstance(digest, str) or len(digest) != 64
+            or any(char not in "0123456789abcdef" for char in digest)
+            or existed or staged is None
+        ):
+            raise ReportOutputRecoveryError("Invalid exclusive publication journal")
         operations.append(
             _Operation(
                 destination=Path(destination),
                 staged=Path(staged) if staged is not None else None,
                 backup=Path(backup),
                 existed=existed,
+                exclusive_sha256=digest,
             )
         )
     result = tuple(operations)
@@ -381,7 +466,10 @@ def _validate_recovery_paths(
     if resolved_workspace.parent != root or not resolved_workspace.name.startswith("."):
         raise ReportOutputRecoveryError("Журнал содержит небезопасный workspace path")
     for operation in operations:
-        destination = operation.destination.resolve()
+        destination = (
+            operation.destination.parent.resolve() / operation.destination.name
+            if operation.exclusive_sha256 is not None else operation.destination.resolve()
+        )
         if destination.parent != root:
             raise ReportOutputRecoveryError("Журнал содержит output за пределами каталога")
         for internal in (operation.staged, operation.backup):
@@ -407,6 +495,12 @@ def _recover_from_journal(journal: Path) -> None:
             _cleanup_committed_transaction(journal, workspace, operations)
             return
         for operation in reversed(operations):
+            if operation.exclusive_sha256 is not None:
+                # Exclusive publication keeps the staged inode and recorded
+                # bytes until commit. Never remove a different destination.
+                if _exclusive_output_is_owned(operation):
+                    operation.destination.unlink()
+                continue
             if operation.backup.exists():
                 if operation.destination.exists():
                     operation.destination.unlink()
@@ -454,9 +548,33 @@ def _verify_installed_outputs(
         raise ReportOutputTransactionError("Установленные output-файлы не совпадают с паспортом")
 
 
+def _sha256_file(path: Path) -> str:
+    with path.open("rb") as stream:
+        return file_digest(stream, "sha256").hexdigest()
+
+
+def _exclusive_output_is_owned(operation: _Operation) -> bool:
+    staged, destination = operation.staged, operation.destination
+    if staged is None or staged.is_symlink() or destination.is_symlink():
+        return False
+    try:
+        return (
+            staged.is_file() and destination.is_file()
+            and os.path.samefile(staged, destination)
+            and _sha256_file(staged) == operation.exclusive_sha256
+        )
+    except FileNotFoundError:
+        return False
+
+
 def _install_operation(operation: _Operation) -> None:
     assert operation.staged is not None
-    _replace_file(operation.staged, operation.destination)
+    if operation.exclusive_sha256 is not None:
+        # Atomic no-replace, retaining the staged inode as recovery evidence.
+        # If links are unsupported, fail closed; never fall back to replacement.
+        os.link(operation.staged, operation.destination)
+    else:
+        _replace_file(operation.staged, operation.destination)
 
 
 def _replace_file(source: Path, destination: Path) -> None:
